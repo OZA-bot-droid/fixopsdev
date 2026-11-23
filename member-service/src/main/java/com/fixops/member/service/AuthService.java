@@ -3,6 +3,7 @@ package com.fixops.member.service;
 import com.fixops.member.model.*;
 import com.fixops.member.repo.*;
 import jakarta.transaction.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -23,6 +24,7 @@ public class AuthService {
  private final AuthSessionRepository authSessions;
  private final AuthSessionCache cache;
  private final PasswordEncoder encoder;
+ private final TransactionTemplate txTemplate;
  private final JwtEncoder jwtEncoder;
  private final SecureRandom random = new SecureRandom();
 
@@ -34,9 +36,9 @@ public class AuthService {
 
  public AuthService(MemberRepository members, OrganizationMemberRepository memberships,
                     RefreshSessionRepository sessions, AuthSessionRepository authSessions,
-                    AuthSessionCache cache, PasswordEncoder encoder, JwtEncoder jwtEncoder) {
+                    AuthSessionCache cache, PasswordEncoder encoder, JwtEncoder jwtEncoder, TransactionTemplate txTemplate) {
   this.members=members; this.memberships=memberships; this.sessions=sessions;
-  this.authSessions=authSessions; this.cache=cache; this.encoder=encoder; this.jwtEncoder=jwtEncoder;
+  this.authSessions=authSessions; this.cache=cache; this.encoder=encoder; this.jwtEncoder=jwtEncoder; this.txTemplate=txTemplate;
  }
 
  @Transactional
@@ -47,34 +49,43 @@ public class AuthService {
   return members.save(new Member(normalized, encoder.encode(password), name.trim(), demoVerify));
  }
 
- @Transactional
  public Map<String,Object> login(String email, String password) {
   Member member=members.findByEmail(email.trim().toLowerCase(Locale.ROOT))
       .orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_CREDENTIALS"));
   if (!encoder.matches(password,member.passwordHash))
    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_CREDENTIALS");
-  Instant expiresAt=Instant.now().plus(Duration.ofDays(refreshDays));
-  AuthSession session=authSessions.save(new AuthSession(UUID.randomUUID(),member.id,expiresAt));
-  Map<String,Object> tokens=issue(member,session);
-  // No access token is returned if Redis cannot confirm the new session.
+  // Commit DB state before publishing an active Redis session.
+  AuthSession session=new AuthSession(UUID.randomUUID(),member.id,
+      Instant.now().plus(Duration.ofDays(refreshDays)));
+  Map<String,Object> tokens=txTemplate.execute(status->{
+   authSessions.save(session);
+   return issue(member,session);
+  });
+  // Fail closed if Redis is unavailable: never send tokens with an inactive sid.
   cache.activate(session.id,member.id,session.expiresAt);
   return tokens;
  }
 
  @Transactional
  public Map<String,Object> refresh(String raw) {
-  RefreshSession token=sessions.findByTokenHash(sha(raw))
+  String hash=sha(raw);
+  // Resolve sid without locking the refresh row first; always acquire session lock first.
+  RefreshSession initial=sessions.findUnlockedByTokenHash(hash)
       .orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_REFRESH_TOKEN"));
-  if (token.revoked || token.authSessionId==null || !token.expiresAt.isAfter(Instant.now()))
+  if(initial.authSessionId==null)
    throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_REFRESH_TOKEN");
-  AuthSession session=authSessions.lockById(token.authSessionId)
+  AuthSession session=authSessions.lockById(initial.authSessionId)
       .orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION"));
-  if (session.revoked || !session.expiresAt.isAfter(Instant.now()) ||
-      !session.memberId.equals(token.memberId) || !cache.isActive(session.id,session.memberId))
-   throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION");
+  RefreshSession token=sessions.findByTokenHash(hash)
+      .orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_REFRESH_TOKEN"));
+  if(!session.id.equals(token.authSessionId) || !session.memberId.equals(token.memberId) ||
+     session.revoked || !session.expiresAt.isAfter(Instant.now()) ||
+     token.revoked || !token.expiresAt.isAfter(Instant.now()) ||
+     !cache.isActive(session.id,session.memberId))
+   throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_REFRESH_TOKEN");
   token.revoked=true;
   sessions.saveAndFlush(token);
-  Member member=members.findById(token.memberId)
+  Member member=members.findById(session.memberId)
       .orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION"));
   return issue(member,session);
  }
