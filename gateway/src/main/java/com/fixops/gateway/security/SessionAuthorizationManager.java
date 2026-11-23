@@ -19,7 +19,8 @@ public class SessionAuthorizationManager implements ReactiveAuthorizationManager
             .flatMap(auth -> {
                 if (!(auth.getPrincipal() instanceof Jwt jwt))
                     return Mono.just(new AuthorizationDecision(false));
-                return sessions.isActive(jwt).map(AuthorizationDecision::new);
+                return sessions.isActive(jwt).map(AuthorizationDecision::new)
+                    .onErrorReturn(new AuthorizationDecision(false));
             })
             .defaultIfEmpty(new AuthorizationDecision(false));
     }
