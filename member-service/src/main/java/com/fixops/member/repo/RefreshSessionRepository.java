@@ -14,6 +14,9 @@ public interface RefreshSessionRepository extends JpaRepository<RefreshSession,U
  @Lock(LockModeType.PESSIMISTIC_WRITE)
  Optional<RefreshSession> findByTokenHash(String tokenHash);
 
+ @Query("select s from RefreshSession s where s.tokenHash = :tokenHash")
+ Optional<RefreshSession> findUnlockedByTokenHash(@Param("tokenHash") String tokenHash);
+
  @Modifying
  @Query("update RefreshSession s set s.revoked = true where s.authSessionId = :sid and s.revoked = false")
  int revokeByAuthSessionId(@Param("sid") UUID sid);
