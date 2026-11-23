@@ -62,8 +62,29 @@ public class AuthService {
    return issue(member,session);
   });
   // Fail closed if Redis is unavailable: never send tokens with an inactive sid.
-  cache.activate(session.id,member.id,session.expiresAt);
-  return tokens;
+  try {
+   cache.activate(session.id,member.id,session.expiresAt);
+   return tokens;
+  } catch (RuntimeException redisFailure) {
+   // DB already committed. Compensate persistently so cache rebuild cannot revive it.
+   try {
+    txTemplate.execute(status -> {
+     AuthSession stored=authSessions.lockById(session.id).orElse(null);
+     if (stored!=null) {
+      stored.revoked=true;
+      stored.revokedAt=Instant.now();
+      sessions.revokeByAuthSessionId(stored.id);
+     }
+     return null;
+    });
+   } catch (RuntimeException compensationFailure) {
+    redisFailure.addSuppressed(compensationFailure);
+   }
+   // A previous Redis write might have succeeded before reporting an error.
+   try { cache.revoke(session.id); }
+   catch (RuntimeException cleanupFailure) { redisFailure.addSuppressed(cleanupFailure); }
+   throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"SESSION_STORE_UNAVAILABLE",redisFailure);
+  }
  }
 
  @Transactional
