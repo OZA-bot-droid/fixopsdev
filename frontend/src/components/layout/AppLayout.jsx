@@ -14,6 +14,7 @@ const nav = [
   { name: "조직 개설", url: "/organizations/apply", icon: "⚙" },
   { name: "조직 가입·초대", url: "/organizations/join", icon: "+" },
   { name: "단지 등록·관리", url: "/complexes/manage", icon: "◇" },
+  { name: "입주자 명부", url: "/roster", icon: "▤", roles: ["ADMIN"], buildingOnly: true },
   { name: "단지 접근 권한", url: "/complexes/access", icon: "♙", roles: ["ADMIN"], buildingOnly: true },
   { name: "구성원 관리", url: "/members/manage", icon: "♙", roles: ["ADMIN"] },
   { name: "감사 로그", url: "/audit", icon: "≡", roles: ["ADMIN"] },
@@ -30,6 +31,7 @@ const titles = {
   "/complexes/register": "단지 등록·관리권 신청",
   "/complexes/manage": "단지 관리",
   "/complexes/access": "단지 접근 권한",
+  "/roster": "입주자 명부 관리",
   "/platform/complex-managements": "플랫폼 단지 심사",
 };
 export default function AppLayout() {
