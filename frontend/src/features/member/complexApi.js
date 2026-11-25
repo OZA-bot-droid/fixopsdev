@@ -16,3 +16,6 @@ export const decideComplex = async (managementId, approve, reason, confirmDistin
   unwrap(await api.patch(`/platform/complex-managements/${managementId}/decision`, { approve, reason, confirmDistinctAddress }));
 export const changeComplexAccess = async (organizationId, complexId, memberId, grant) =>
   unwrap(await api.patch(`/organizations/${organizationId}/complexes/${complexId}/members/${memberId}/access`, { grant }));
+
+export const listComplexManagements = async (organizationId, page = 0, size = 20, signal) =>
+  unwrap(await api.get(`/organizations/${organizationId}/complex-managements`, { params: { page, size }, signal }));
