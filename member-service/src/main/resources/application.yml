@@ -26,6 +26,10 @@ spring:
     baseline-on-migrate: false
     locations: classpath:db/migration
 fixops:
+  asset:
+    url: ${ASSET_SERVICE_URL:http://127.0.0.1:8082}
+  internal:
+    member-unit-key: ${MEMBER_UNIT_INTERNAL_KEY:}
   verification:
     provider: ${VERIFICATION_PROVIDER:disabled}
     hash-key: ${VERIFICATION_HASH_KEY:}
