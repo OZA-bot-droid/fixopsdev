@@ -51,3 +51,8 @@ export const decideOrg = async (id, approve, reason) =>
       reason,
     }),
   );
+
+export const requestEmailVerification = async () =>
+  unwrap(await api.post("/members/email-verification/request"));
+export const verifyEmail = async (challengeId, code) =>
+  unwrap(await api.post("/members/email-verification/verify", { challengeId, code }));
