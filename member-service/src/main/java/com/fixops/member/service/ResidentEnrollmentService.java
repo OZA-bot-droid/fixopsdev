@@ -93,6 +93,9 @@ public class ResidentEnrollmentService {
         if(db.update("update resident_registration_codes set revoked_at=now() where id=? and organization_id=? and complex_id=? and consumed_at is null and revoked_at is null",id,org,complex)!=1)throw conflict();
         codeAudit(actor,org,id,"RESIDENT_CODE_REVOKE","ISSUED","REVOKED");
     }
+    public Map<String,Object> verificationMethods(){
+        return Map.of("registrationCodeEnabled",true,"smsEnabled",verification.residentSmsEnabled());
+    }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> enrollable(long actor,String q,int page,int size){
         if(!exists("select exists(select 1 from members where id=? and email_verified=true)",actor))throw denied();
