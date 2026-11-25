@@ -30,6 +30,7 @@ public class VerificationService {
         }catch(GeneralSecurityException|IllegalArgumentException e){throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");}
     }
     private ResponseStatusException limited(){return new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"RATE_LIMITED");}
+    public boolean residentSmsEnabled(){return delivery.residentSmsEnabled();}
     public record Issued(UUID challengeId,String demoCode){}
     @Transactional
     public Issued issue(long member,String purpose,String destination){
