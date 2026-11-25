@@ -3,7 +3,7 @@ import { StatusBadge } from "../../components/ui";
 import { LOCATION_LABELS, locationForest } from "./locationRules";
 
 function Node({ node, selectedId, onSelect, depth = 0 }) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(node.locationType !== "BUILDING");
   return <li>
     <div className={`flex items-center gap-2 rounded-lg px-2 py-2 ${String(selectedId) === String(node.id) ? "bg-blue-50" : "hover:bg-fixops-background"}`}>
       {node.children.length > 0 ? <button type="button" className="h-8 w-8 shrink-0" aria-label={node.name + (expanded ? " 접기" : " 펼치기")} aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>{expanded ? "▾" : "▸"}</button> : <span className="w-8 shrink-0" />}
