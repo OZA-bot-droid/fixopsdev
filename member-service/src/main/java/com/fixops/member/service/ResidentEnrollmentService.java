@@ -7,6 +7,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.*;
+import java.security.SecureRandom;
+import java.util.HexFormat;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import org.springframework.beans.factory.annotation.Value;
 
 @Service
 public class ResidentEnrollmentService {
@@ -15,6 +21,16 @@ public class ResidentEnrollmentService {
     private final RosterCrypto crypto;
     private final AssetUnitClient asset;
     private final AuthService auth;
+    private final SecureRandom registrationRandom=new SecureRandom();
+    @Value("${fixops.verification.hash-key:}") private String registrationSecret;
+    private String registrationHash(String code){
+        try {
+            byte[] key=Base64.getDecoder().decode(registrationSecret);
+            if(key.length!=32)throw new IllegalArgumentException();
+            Mac mac=Mac.getInstance("HmacSHA256");mac.init(new SecretKeySpec(key,"HmacSHA256"));
+            return HexFormat.of().formatHex(mac.doFinal(("resident-registration:"+code).getBytes(StandardCharsets.UTF_8)));
+        } catch(Exception ex){throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");}
+    }
     public ResidentEnrollmentService(JdbcTemplate db,VerificationService verification,RosterCrypto crypto,AssetUnitClient asset,AuthService auth){
         this.db=db;this.verification=verification;this.crypto=crypto;this.asset=asset;this.auth=auth;
     }
@@ -37,6 +53,38 @@ public class ResidentEnrollmentService {
     }
     private void audit(long actor,long org,long id,String operation,String before,String after){
         db.update("insert into audit_logs(actor_id,operation,target_type,target_id,organization_id,before_state,after_state) values (?,?,'resident_enrollment',?,?,?,?)",actor,operation,Long.toString(id),org,before,after);
+    }
+    @Transactional
+    public Map<String,Object> issueRegistrationCode(long actor,long complex,long entry){
+        long org=lockScope(complex);admin(actor,org,complex);
+        var rows=db.queryForList("select e.id from roster_entries e join resident_rosters r on r.id=e.roster_id where e.id=? and r.organization_id=? and r.complex_id=? and r.status='ACTIVE' and e.status='ACTIVE' for update of e",entry,org,complex);
+        if(rows.isEmpty())throw missing();
+        if(exists("select exists(select 1 from resident_units where roster_entry_id=? and status='ACTIVE')",entry))throw conflict();
+        db.update("update resident_registration_codes set revoked_at=now() where roster_entry_id=? and consumed_at is null and revoked_at is null",entry);
+        byte[] random=new byte[16];registrationRandom.nextBytes(random);
+        String code=HexFormat.of().withUpperCase().formatHex(random);
+        Long id=db.queryForObject("insert into resident_registration_codes(roster_entry_id,organization_id,complex_id,code_hash,issued_by,expires_at) values (?,?,?,?,?,now()+interval '24 hours') returning id",Long.class,entry,org,complex,registrationHash(code),actor);
+        audit(actor,org,id,"RESIDENT_CODE_ISSUE",null,"ISSUED");
+        return Map.of("id",id,"code",code,"expiresInSeconds",86400);
+    }
+    @Transactional
+    public List<Map<String,Object>> registrationEntries(long actor,long complex,int page,int size){
+        long org=lockScope(complex);admin(actor,org,complex);
+        return db.queryForList("""
+            select e.id,e.building_no,e.unit_no,e.name,
+              exists(select 1 from resident_units u where u.roster_entry_id=e.id and u.status='ACTIVE') as linked,
+              c.id as code_id,c.expires_at
+            from roster_entries e join resident_rosters r on r.id=e.roster_id
+            left join resident_registration_codes c on c.roster_entry_id=e.id and c.consumed_at is null and c.revoked_at is null and c.expires_at>now()
+            where r.organization_id=? and r.complex_id=? and r.status='ACTIVE' and e.status='ACTIVE'
+            order by e.id limit ? offset ?
+            """,org,complex,size,(long)page*size);
+    }
+    @Transactional
+    public void revokeRegistrationCode(long actor,long complex,long id){
+        long org=lockScope(complex);admin(actor,org,complex);
+        if(db.update("update resident_registration_codes set revoked_at=now() where id=? and organization_id=? and complex_id=? and consumed_at is null and revoked_at is null",id,org,complex)!=1)throw conflict();
+        audit(actor,org,id,"RESIDENT_CODE_REVOKE","ISSUED","REVOKED");
     }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> enrollable(long actor,String q,int page,int size){
