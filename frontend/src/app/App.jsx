@@ -98,11 +98,13 @@ export default function App() {
               <Route path="/audit" element={<UnavailablePage title="권한 변경 감사 로그" />} />
             </Route>
             <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} />}>
-              <Route path="/asset" element={<ComingSoon name="설비·위치" />} />
               <Route path="/inventory" element={<ComingSoon name="부품·재고" />} />
               <Route path="/ai" element={<ComingSoon name="AI 점검센터" />} />
             </Route>
-            <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN", "USER"]} />}>
+            <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} requireComplex />}>
+              <Route path="/asset" element={<ComingSoon name="설비·위치" />} />
+            </Route>
+            <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN", "USER"]} requireComplex />}>
               <Route path="/workorder" element={<ComingSoon name="작업 관리" />} />
               <Route path="/booking" element={<ComingSoon name="예약 일정" />} />
             </Route>
