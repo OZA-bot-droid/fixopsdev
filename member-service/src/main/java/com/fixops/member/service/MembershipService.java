@@ -128,13 +128,46 @@ public class MembershipService {
         if(rows.isEmpty()) throw missing();
         String before=(String)rows.getFirst().get("role");
         if(before.equals(role)) return Map.of("memberId",target,"role",role);
-        protectLastAdmin(org,before);
+        protectLastAdmin(org,before,target);
+        // Never inherit a different role's scope. Reassignment requires explicit approval.
+        revokeScopes(org,target);
         db.update("update organization_members set role=? where organization_id=? and member_id=?",role,org,target);
         audit(org,actor,"MEMBER_ROLE_CHANGE",Long.toString(target),before,role);
         auth.revokeMemberSessions(target);
         return Map.of("memberId",target,"role",role);
     }
-    private void protectLastAdmin(long org,String before) {
+    @Transactional
+    public Map<String,Object> deactivate(long org,long actor,long target) {
+        lockOrg(org);
+        if(actor!=target)admin(org,actor);
+        var rows=db.queryForList("select role,status from organization_members where organization_id=? and member_id=? for update",org,target);
+        if(rows.isEmpty())throw missing();
+        var row=rows.getFirst();
+        if("INACTIVE".equals(row.get("status")))return Map.of("memberId",target,"status","INACTIVE");
+        protectLastAdmin(org,(String)row.get("role"),target);
+        revokeScopes(org,target);
+        db.update("update organization_members set status='INACTIVE' where organization_id=? and member_id=?",org,target);
+        db.update("update join_requests set status='REJECTED',reviewed_by=?,reviewed_at=now() where organization_id=? and member_id=? and status='PENDING_APPROVAL'",actor,org,target);
+        db.update("update resident_enrollments set status='REJECTED',reviewed_by=?,reviewed_at=now() where organization_id=? and member_id=? and status in ('PENDING_VERIFICATION','PENDING_REVIEW')",actor,org,target);
+        db.update("update invitations set expires_at=now() where organization_id=? and email=(select email from members where id=?) and accepted_at is null and expires_at>now()",org,target);
+        audit(org,actor,"MEMBER_DEACTIVATE",Long.toString(target),"ACTIVE","INACTIVE");
+        auth.revokeMemberSessions(target);
+        return Map.of("memberId",target,"status","INACTIVE");
+    }
+    private void revokeScopes(long org,long target){
+        db.update("update member_complex_access a set status='REVOKED' from organization_members om where a.organization_member_id=om.id and om.organization_id=? and om.member_id=? and a.status='ACTIVE'",org,target);
+        db.update("update resident_units u set status='REVOKED',revoked_at=now() from organization_members om where u.organization_member_id=om.id and om.organization_id=? and om.member_id=? and u.status='ACTIVE'",org,target);
+    }
+    private void protectLastAdmin(long org,String before,long target) {
         if ("ADMIN".equals(before) && db.queryForObject("select count(*) from organization_members where organization_id=? and status='ACTIVE' and role='ADMIN'",Long.class,org)<=1) throw conflict();
+        if ("ADMIN".equals(before) && Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select 1 from member_complex_access a
+              join organization_members om on om.id=a.organization_member_id
+              join complex_managements m on m.complex_id=a.complex_id and m.organization_id=om.organization_id and m.status='ACTIVE'
+              where om.organization_id=? and om.member_id=? and a.status='ACTIVE' and a.access_scope='ADMIN'
+              and not exists(select 1 from member_complex_access b join organization_members other on other.id=b.organization_member_id
+                where b.complex_id=a.complex_id and b.status='ACTIVE' and b.access_scope='ADMIN'
+                and other.organization_id=om.organization_id and other.member_id<>om.member_id and other.role='ADMIN' and other.status='ACTIVE'))
+            """,Boolean.class,org,target)))throw conflict();
     }
 }
