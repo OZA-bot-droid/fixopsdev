@@ -49,7 +49,15 @@
 | POST | `/api/complexes/{complexId}/roster-imports` | 해당 단지 ADMIN, XLSX | P0 |
 | GET | `/api/complexes/{complexId}/roster-imports/{jobId}` | 해당 단지 ADMIN | P0 |
 | POST | `/api/complexes/{complexId}/roster-imports/{jobId}/commit` | 해당 단지 ADMIN, 멱등 | P0 |
-| POST | `/api/resident-enrollments` | USER 본인 세대 연결 신청 | P0 |
+| GET | `/api/resident-enrollments/verification-methods` | 인증 계정, 활성 인증 방식 조회 | P0 |
+| GET | `/api/resident-enrollments/complexes` | 이메일 검증 계정, 등록 가능한 단지 검색 | P0 |
+| POST | `/api/resident-enrollments/redeem-code` | 이메일 검증 계정, 일회용 등록 코드 인증 | P0 |
+| GET | `/api/resident-enrollments/mine` | 본인 신청 목록 | P0 |
+| GET | `/api/resident-enrollments/pending` | 해당 단지 ADMIN | P0 |
+| GET | `/api/complexes/{complexId}/resident-registration-codes` | 해당 단지 ADMIN, 발급 대상 조회 | P0 |
+| POST | `/api/complexes/{complexId}/resident-registration-codes` | 해당 단지 ADMIN, 발급·재발급 | P0 |
+| DELETE | `/api/complexes/{complexId}/resident-registration-codes/{codeId}` | 해당 단지 ADMIN, 미사용 코드 회수 | P0 |
+| POST | `/api/resident-enrollments` | 이메일 검증 계정, 선택적 SMS 신청 | P0 |
 | POST | `/api/resident-enrollments/{id}/verify` | 인증 및 명부 대조 | P0 |
 | PATCH | `/api/resident-enrollments/{id}/decision` | 해당 단지 ADMIN | P0 |
 | GET/POST | `/api/locations` | Asset 소유, org/complex 검증 | P0 |
@@ -96,6 +104,20 @@
 - `clear-cookie`는 서버 세션 회수 API가 아니다. 프론트의 다시 로그인 버튼은 이 API를 자동 호출하지 않으며 로컬 인증을 폐기하고 명시적 로그인으로 전환한다.
 - Web Locks/BroadcastChannel은 동일 Origin 범위만 지원한다. Cookie는 포트로 분리되지 않는다. 독립 Vite/Compose 시험은 localhost와 127.0.0.1 등 호스트를 분리한다.
 - 운영 HTTPS 필수, `AUTH_COOKIE_SECURE=true`, 실제 서비스 HTTPS Origin만 allowlist. 기존 브라우저 `fixops_demo_refresh` 등 과거 저장 토큰은 사용하지 않는다. 배포 시 저장값 정리 및 재로그인 안내.
+
+### 2.2 주민 인증 방식 및 등록 코드 (2026-11-25 구현 개정)
+
+- GET verification-methods: 200, data = { "registrationCodeEnabled": true, "smsEnabled": false }. SMS 값은 Provider 설정 여부이며 발송 성공 보장이 아니다.
+- GET complexes: q, page=0, size=20 (최대 100). 활성 관리관계 및 명부가 있는 검증 단지를 조회한다.
+- GET resident-registration-codes: page, size. data 배열 항목은 id, building_no, unit_no, name, linked, pending_review, code_id, expires_at. 연락처 및 코드 원문은 목록에 포함하지 않는다.
+- POST resident-registration-codes: { "rosterEntryId": 123 } → 201, data = { "id": 456, "code": "<32자리 16진수>", "expiresInSeconds": 86400 }. 재발급 시 기존 미사용 코드를 회수한다. 원문은 발급 응답에서만 제공하며 자동 재시도 금지.
+- DELETE resident-registration-codes/{codeId}: 204, 본문 없음.
+- POST redeem-code: { "complexId": 44, "code": "<32자리 16진수>" } → 200, data = { "verified": true, "id": 789, "status": "PENDING_REVIEW", "verificationMethod": "REGISTRATION_CODE" }. 자동 연결 성공 시 APPROVED. 승인 후 세션 회수 및 재로그인 필요.
+- POST 기존 SMS 신청: complexId, buildingNo, unitNo, contact → 201; POST /{id}/verify는 6자리 code, 200 또는 계약 오류. SMS는 Provider 활성화 시 발송 가능.
+- GET mine 및 pending 목록에는 verification_method 포함. PATCH /{id}/decision의 본문은 { "approve": true }.
+- 등록 코드·인증 방식 조회 응답은 Cache-Control: no-store. 코드 원문, OTP, 연락처를 로그에 남기지 않는다.
+- 오류: 유효하지 않거나 만료/회수/사용된 코드 400 INVALID_INPUT; 범위 위반 또는 이메일 미검증 403 ORG_ACCESS_DENIED; 리소스 부재 404 RESOURCE_NOT_FOUND; 이미 연결/중복 심사/회수 불가 상태 409 INVALID_STATE_TRANSITION; 계정별 15분 실패 5회 이후 429 RATE_LIMITED; 인증 발송 또는 필수 의존성 장애 503 DEPENDENCY_UNAVAILABLE. 기존 오류 코드를 재사용하며 신규 오류 코드 파일을 만들지 않는다.
+- 본 절은 fixopsdev 구현 브랜치의 Controller/Service 계약을 문서화한 것으로 실제 HTTP·DB 회귀 검증 및 팀 승인은 별도이다.
 
 ## 3. DTO 예시
 
