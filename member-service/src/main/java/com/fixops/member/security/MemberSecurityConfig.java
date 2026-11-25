@@ -52,7 +52,7 @@ public class MemberSecurityConfig {
         decoder.setJwtValidator(jwt -> {
             var a = issuerValidator.validate(jwt);
             if (a.hasErrors()) return a;
-            if (!jwt.getAudience().contains(audience))
+            if (jwt.getAudience() == null || !jwt.getAudience().contains(audience))
                 return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "Invalid audience", null));
             return OAuth2TokenValidatorResult.success();
         });
