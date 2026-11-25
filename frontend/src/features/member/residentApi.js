@@ -1,0 +1,18 @@
+import api, { unwrap } from "../../api/client";
+
+const base = "/resident-enrollments";
+
+export const applyResident = async ({ complexId, buildingNo, unitNo, contact }) =>
+  unwrap(await api.post(base, { complexId, buildingNo, unitNo, contact }));
+
+export const verifyResident = async (id, code) =>
+  unwrap(await api.post(`${base}/${id}/verify`, { code }));
+
+export const myResidentEnrollments = async (page = 0, size = 20, signal) =>
+  unwrap(await api.get(`${base}/mine`, { params: { page, size }, signal }));
+
+export const pendingResidentEnrollments = async (complexId, page = 0, size = 20, signal) =>
+  unwrap(await api.get(`${base}/pending`, { params: { complexId, page, size }, signal }));
+
+export const decideResident = async (id, approve) =>
+  unwrap(await api.patch(`${base}/${id}/decision`, { approve }));
