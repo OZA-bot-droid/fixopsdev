@@ -19,3 +19,13 @@ export const decideResident = async (id, approve) =>
 
 export const searchResidentComplexes = async (q = "", page = 0, size = 20, signal) =>
   unwrap(await api.get(`${base}/complexes`, { params: { q, page, size }, signal }));
+
+const registrationBase = complexId => `/complexes/${complexId}/resident-registration-codes`;
+export const listRegistrationEntries = async (complexId, page = 0, size = 20, signal) =>
+  unwrap(await api.get(registrationBase(complexId), { params: { page, size }, signal }));
+export const issueRegistrationCode = async (complexId, rosterEntryId) =>
+  unwrap(await api.post(registrationBase(complexId), { rosterEntryId }));
+export const revokeRegistrationCode = async (complexId, codeId) =>
+  api.delete(`${registrationBase(complexId)}/${codeId}`);
+export const redeemRegistrationCode = async (complexId, code) =>
+  unwrap(await api.post(`${base}/redeem-code`, { complexId, code }));
