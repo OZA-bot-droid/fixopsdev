@@ -56,8 +56,6 @@ fixops:
     public-key-path: ${JWT_PUBLIC_KEY_PATH:./local-secrets/jwt/public_key.pem}
     access-minutes: 15
     refresh-days: 7
-  demo:
-    building-approval-bypass: ${DEMO_BUILDING_APPROVAL_BYPASS:false}
   bootstrap:
     platform-email: ${PLATFORM_ADMIN_EMAIL:}
     platform-password: ${PLATFORM_ADMIN_PASSWORD:}
