@@ -1,7 +1,8 @@
 name: FixOps CI
 on:
+  workflow_dispatch:
   push:
-    branches: [main, develop, docs, 'feature/**', 'release/**', 'hotfix/**']
+    branches: [main, develop, docs, 'feature/**', 'release/**', 'hotfix/**', 'fix/**']
   pull_request:
     branches: [main, develop]
 permissions:
