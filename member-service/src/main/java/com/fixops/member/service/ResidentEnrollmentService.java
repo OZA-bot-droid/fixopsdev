@@ -101,6 +101,44 @@ public class ResidentEnrollmentService {
             """,q,q,size,(long)page*size);
     }
     @Transactional
+    public Map<String,Object> redeemRegistrationCode(long actor,long complex,String rawCode){
+        long org=lockScope(complex);
+        db.queryForList("select id from members where id=? for update",actor);
+        if(!exists("select exists(select 1 from members where id=? and email_verified=true)",actor))throw denied();
+        db.update("insert into resident_registration_attempts(member_id) values (?) on conflict do nothing",actor);
+        db.update("update resident_registration_attempts set attempts=0,window_started_at=now() where member_id=? and window_started_at<=now()-interval '15 minutes'",actor);
+        int attempts=db.queryForObject("select attempts from resident_registration_attempts where member_id=? for update",Integer.class,actor);
+        if(attempts>=5)throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"RATE_LIMITED");
+        var rows=db.queryForList("""
+            select c.id as registration_code_id,e.id as entry_id,e.roster_id,e.building_no,e.unit_no,e.contact_lookup_hmac
+            from resident_registration_codes c join roster_entries e on e.id=c.roster_entry_id
+            join resident_rosters r on r.id=e.roster_id
+            where c.code_hash=? and c.organization_id=? and c.complex_id=?
+              and c.consumed_at is null and c.revoked_at is null and c.expires_at>now()
+              and r.organization_id=? and r.complex_id=? and r.status='ACTIVE' and e.status='ACTIVE'
+              and not exists(select 1 from resident_units u where u.roster_entry_id=e.id and u.status='ACTIVE')
+            for update of c,e
+            """,registrationHash(rawCode.trim().toUpperCase(Locale.ROOT)),org,complex,org,complex);
+        if(rows.isEmpty()){
+            db.update("update resident_registration_attempts set attempts=attempts+1 where member_id=?",actor);
+            return Map.of("verified",false);
+        }
+        var row=rows.getFirst();
+        long codeId=number(row,"registration_code_id"),entry=number(row,"entry_id");
+        // Reject incompatible memberships before consuming the credential.
+        if(exists("select exists(select 1 from organization_members where organization_id=? and member_id=? and (role<>'USER' or status<>'ACTIVE'))",org,actor))throw conflict();
+        db.update("update resident_registration_codes set consumed_by=?,consumed_at=now() where id=?",actor,codeId);
+        Long id=db.queryForObject("""
+            insert into resident_enrollments(member_id,organization_id,complex_id,roster_id,building_no,unit_no,contact_lookup_hmac,verification_method,registration_code_id,status,verified_at)
+            values (?,?,?,?,?,?,?,'REGISTRATION_CODE',?,'PENDING_REVIEW',now()) returning id
+            """,Long.class,actor,org,complex,row.get("roster_id"),row.get("building_no"),row.get("unit_no"),row.get("contact_lookup_hmac"),codeId);
+        db.update("update resident_registration_attempts set attempts=0,window_started_at=now() where member_id=?",actor);
+        audit(actor,org,id,"RESIDENT_CODE_VERIFIED",null,"PENDING_REVIEW");
+        var enrollment=db.queryForMap("select * from resident_enrollments where id=?",id);
+        boolean approved=connect(actor,org,complex,id,enrollment,true);
+        return Map.of("verified",true,"id",id,"status",approved?"APPROVED":"PENDING_REVIEW","verificationMethod","REGISTRATION_CODE");
+    }
+    @Transactional
     public Map<String,Object> start(long actor,long complex,String building,String unit,String contact){
         long org=lockScope(complex);
         if(!exists("select exists(select 1 from members where id=? and email_verified=true)",actor))throw denied();
@@ -136,7 +174,7 @@ public class ResidentEnrollmentService {
         boolean approved=connect(actor,org,complex,id,row,true);
         return Map.of("verified",true,"id",id,"status",approved?"APPROVED":"PENDING_REVIEW");
     }
-    // Caller holds organization and complex locks. OTP verification and exact roster match are mandatory.
+    // Caller holds organization and complex locks. Verified proof and exact roster match are mandatory.
     private boolean connect(long actor,long org,long complex,long id,Map<String,Object> row,boolean automatic){
         long member=number(row,"member_id"),roster=number(row,"roster_id");
         db.queryForList("select id from members where id=? for update",member);
@@ -144,6 +182,7 @@ public class ResidentEnrollmentService {
         var matches=db.queryForList("select e.id from roster_entries e join resident_rosters r on r.id=e.roster_id where e.roster_id=? and r.organization_id=? and r.complex_id=? and r.status='ACTIVE' and e.building_no=? and e.unit_no=? and e.contact_lookup_hmac=? and e.status='ACTIVE' for update of e",roster,org,complex,row.get("building_no"),row.get("unit_no"),row.get("contact_lookup_hmac"));
         if(matches.size()!=1)return false;
         long entry=number(matches.getFirst(),"id");
+        if("REGISTRATION_CODE".equals(row.get("verification_method"))&&!exists("select exists(select 1 from resident_registration_codes where id=? and roster_entry_id=? and organization_id=? and complex_id=? and consumed_by=? and consumed_at is not null and revoked_at is null)",row.get("registration_code_id"),entry,org,complex,member))return false;
         if(exists("select exists(select 1 from resident_units where roster_entry_id=? and status='ACTIVE')",entry))return false;
         var membership=db.queryForList("select id,role,status from organization_members where organization_id=? and member_id=? for update",org,member);
         if(!membership.isEmpty()&&(!"USER".equals(membership.getFirst().get("role"))||!"ACTIVE".equals(membership.getFirst().get("status"))))return false;
@@ -163,12 +202,12 @@ public class ResidentEnrollmentService {
     }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> mine(long actor,int page,int size){
-        return db.queryForList("select id,complex_id,building_no,unit_no,status,created_at,verified_at,reviewed_at from resident_enrollments where member_id=? order by id desc limit ? offset ?",actor,size,(long)page*size);
+        return db.queryForList("select id,complex_id,building_no,unit_no,status,verification_method,created_at,verified_at,reviewed_at from resident_enrollments where member_id=? order by id desc limit ? offset ?",actor,size,(long)page*size);
     }
     @Transactional
     public List<Map<String,Object>> pending(long actor,long complex,int page,int size){
         long org=lockScope(complex);admin(actor,org,complex);
-        return db.queryForList("select e.id,e.member_id,e.building_no,e.unit_no,e.status,e.verified_at,(select count(*) from roster_entries r where r.roster_id=e.roster_id and r.building_no=e.building_no and r.unit_no=e.unit_no and r.contact_lookup_hmac=e.contact_lookup_hmac and r.status='ACTIVE') as match_count from resident_enrollments e where e.organization_id=? and e.complex_id=? and e.status='PENDING_REVIEW' order by e.id limit ? offset ?",org,complex,size,(long)page*size);
+        return db.queryForList("select e.id,e.member_id,e.building_no,e.unit_no,e.status,e.verification_method,e.verified_at,(select count(*) from roster_entries r where r.roster_id=e.roster_id and r.building_no=e.building_no and r.unit_no=e.unit_no and r.contact_lookup_hmac=e.contact_lookup_hmac and r.status='ACTIVE') as match_count from resident_enrollments e where e.organization_id=? and e.complex_id=? and e.status='PENDING_REVIEW' order by e.id limit ? offset ?",org,complex,size,(long)page*size);
     }
     @Transactional
     public Map<String,Object> decide(long actor,long id,boolean approve){
