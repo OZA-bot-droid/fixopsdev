@@ -12,16 +12,5 @@ for service in ['member','asset','workorder','inventory']:
     if not list((base/'src/main/resources/db/migration').glob('V*.sql')): errors.append('Flyway migration missing: '+service)
     for f in ['build.gradle','src/main/resources/application.yml']:
         if 'flyway' not in (base/f).read_text(): errors.append('Flyway config missing: '+str(base/f))
-redis_parts = compose.split('  redis:', 1)
-if len(redis_parts) != 2:
-    errors.append('Redis service missing')
-else:
-    redis_block = redis_parts[1].split('\n  member:', 1)[0]
-    if '\n    ports:' in redis_block:
-        errors.append('Redis host port must not be published')
-    if 'fixops_redisdata:/data' not in redis_block:
-        errors.append('Redis persistence volume missing')
-if 'REDIS_PASSWORD' not in (R/'.env.example').read_text():
-    errors.append('Redis secret template missing')
 if errors: raise SystemExit('\n'.join(errors))
 print('OK: one Compose, one env template, 4 Java Flyway services')

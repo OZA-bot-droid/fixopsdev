@@ -1,0 +1,177 @@
+# FixOps v1.1 — REST API·DTO·오류·서비스 간 계약
+
+> 기준: 2026-11-25, `feature/member-front-auth@3b7d7eac3e6edc76ea83b119d7c617e3b7ddcaa9` 및 인증 안정화 교체안.
+> 상태: 적용·팀 승인 후보. v1.0의 업무 API 및 권한 계약은 유지한다. 승인 후 이 문서 하나를 공식 오류 계약으로 사용하며 v1.0은 이력으로 보관한다. `contracts/error-codes.md`는 사용하지 않는다.
+> P0=시연 핵심, P1=안정화, P2=후속 확장. 실제 통합 테스트 전이다.
+
+## 1. 공통 규칙
+
+- 외부 API prefix `/api`, 보호 API는 Bearer JWT와 활성 Redis SID를 검증한다. 내부 서비스는 호출자 신원과 사용자 위임 검증.
+- 성공: `200/201/204`, 실패: 실제 `4xx/5xx` (200에 `success:false` 넣지 않음).
+- 시간은 ISO8601 UTC Z, 서버 저장 Java `Instant`/Postgres `TIMESTAMPTZ`.
+- 커서/페이지 목록: `page`, `size`, `sort` 규격 통일 (size 상한 100), 전체 출력 제한.
+- 생성/정정 중복 방지에 `Idempotency-Key` 헤더 사용; `organization_id + actor_id + operation + key` 조합으로 단일성 확인.
+- 외부 값의 `orgId`, `complexId`, `memberId`를 요청 경로·본문으로 받더라도 권한 DB와 다시 대조.
+- 권한이 없는 ID의 존재가 드러나면 안 되는 경우 404로 응답 가능; 정책을 서비스별로 일관되게 적용.
+
+### 응답 예시
+
+```json
+{"success":true,"data":{"id":1001,"status":"ACTIVE"},"timestamp":"2026-11-18T01:00:00Z"}
+```
+
+```json
+{"success":false,"error":{"code":"ORG_ACCESS_DENIED","message":"접근할 수 없습니다."},"traceId":"trace-id-example","timestamp":"2026-11-18T01:00:00Z"}
+```
+
+## 2. 필수 API 목록
+
+| Method | Route | 대상 / 핵심 권한 | 상태 |
+|---|---|---|---|
+| POST | `/api/members/signup` | 공개(역할 입력 무시/거부), Origin/CSRF | P0 |
+| POST | `/api/members/login` | 계정 인증, HttpOnly Cookie 발급, Origin/CSRF | P0 |
+| POST | `/api/members/refresh` | Cookie 검증·회전, 예상 회원/SID 검증, Origin/CSRF | P0 |
+| POST | `/api/members/logout` | Bearer+동일 SID Cookie, 해당 세션 회수 | P0 |
+| POST | `/api/members/logout-all` | Bearer+동일 SID Cookie, 회원 전체 활성 세션 회수 | P1 |
+| POST | `/api/members/clear-cookie` | Origin/CSRF, 로컬 Cookie 삭제만 수행 | P1 |
+| GET | `/api/members/me` | 인증된 회원 | P0 |
+| POST | `/api/organizations` | 인증 계정의 조직 개설 신청 | P0 |
+| GET | `/api/platform/organizations/pending` | PLATFORM_ADMIN | P0 |
+| PATCH | `/api/platform/organizations/{id}/decision` | PLATFORM_ADMIN 승인/거절 | P0 |
+| GET | `/api/complexes/search?regionCode=...&q=...` | K-apt 후보, 서버 키 보유 | P0 |
+| POST | `/api/organizations/{id}/complexes` | 조직 ADMIN 또는 조직신청 흐름, 중복 검증 | P0 |
+| POST | `/api/organizations/{id}/join-requests` | 인증 사용자 | P0 |
+| POST | `/api/organizations/{id}/invitations` | ADMIN | P0 |
+| POST | `/api/invitations/accept` | 초대된 계정 | P0 |
+| PATCH | `/api/organizations/{id}/members/{memberId}/role` | ADMIN, 마지막 ADMIN 보호 | P0 |
+| POST | `/api/complexes/{complexId}/roster-imports` | 해당 단지 ADMIN, XLSX | P0 |
+| GET | `/api/complexes/{complexId}/roster-imports/{jobId}` | 해당 단지 ADMIN | P0 |
+| POST | `/api/complexes/{complexId}/roster-imports/{jobId}/commit` | 해당 단지 ADMIN, 멱등 | P0 |
+| POST | `/api/resident-enrollments` | USER 본인 세대 연결 신청 | P0 |
+| POST | `/api/resident-enrollments/{id}/verify` | 인증 및 명부 대조 | P0 |
+| PATCH | `/api/resident-enrollments/{id}/decision` | 해당 단지 ADMIN | P0 |
+| GET/POST | `/api/locations` | Asset 소유, org/complex 검증 | P0 |
+| GET/POST | `/api/assets` | Asset 소유 | P0 |
+| POST | `/api/work-orders` | 신고 권한 및 위치 확인 | P0 |
+| PATCH | `/api/work-orders/{id}/assignment` | 해당 단지 ADMIN, 배정 | P0 |
+| PATCH | `/api/work-orders/{id}/status` | 역할·배정·상태 전이 검증 | P0 |
+| GET | `/api/schedules/available` | 가용 슬롯 조회(REST fallback) | P0 |
+| POST | `/api/schedules` | 사용자 확정 + Idempotency-Key | P0 |
+| POST | `/api/schedules/{id}/cancel` | 해당 예약 권한·상태 | P0 |
+| GET/POST | `/api/inventory/parts` | Inventory 범위 권한 | P0 |
+| POST | `/api/inventory/receipts` | ADMIN 입고 | P0 |
+| POST | `/api/inventory/usages` | 배정 작업·멱등성 검증 | P0 |
+| POST | `/api/ai/chat` | 권한·RAG 문서 스코프 확인 | P0 |
+| POST | `/api/ai/documents` | 문서 업로드 권한 | P0 |
+
+`GET/POST`처럼 합쳐진 표기는 두 메서드의 서로 다른 계약을 뜻하며 실제 OpenAPI에서 분리한다.
+
+### 2.1 인증 전달 및 Cookie
+
+로그인·Refresh 응답 JSON은 Access Token만 포함한다. Refresh Token 원문은 JSON·Storage·로그에 노출하지 않는다. 예시:
+
+```json
+{"success":true,"data":{"accessToken":"<access-jwt>","tokenType":"Bearer","expiresIn":900,"sessionId":"11111111-2222-4333-8444-555555555555","member":{"id":1,"email":"member@example.com","name":"테스트","platformAdmin":false,"memberships":[]}},"timestamp":"2026-11-25T05:00:00Z"}
+```
+
+`sessionId`는 JWT `sid`와 같은 UUID이며 비밀 인증값이 아니다. `expiresIn`은 실제 JWT 수명(초)이며 인증 세션 잔여 수명을 초과하지 않는다.
+
+| 속성 | 값 |
+|---|---|
+| Name | `fixops_refresh` |
+| HttpOnly | true |
+| Secure | 운영 HTTPS true, 로컬 HTTP false |
+| SameSite | Lax |
+| Path | `/api/members` |
+| Domain | 생략(host-only) |
+| Max-Age | 최초 로그인 기준 최대 7일 세션의 잔여 시간 |
+
+- 인증 POST 6개 모두 정확한 Origin allowlist 및 `X-FixOps-CSRF: 1` 검사. 누락/불일치 403 `CSRF_REJECTED`.
+- 동일 Origin `/api` 프록시; 인증 Axios `withCredentials:true` 및 CSRF 헤더 사용. 공개 로그인·갱신에 Bearer 자동 첨부 금지.
+- 최초 인증 복원은 `/members/refresh`에 body 없음 또는 null. 기존 인증 갱신은 `{ "sessionId": "<UUID>", "memberId": 1 }`을 보낸다. 둘 중 하나만 지정하면 400. 서버가 Cookie에서 얻은 회원·SID와 일치하는지 회전 전에 확인하고 불일치 시 403, Cookie/DB 변경 금지. 이 값들은 인증 수단이 아니라 일치 제약이다.
+- 로그아웃/전체 로그아웃은 둘 다 인증된 JWT의 `sub`/`sid`와 Cookie 소유자를 서버에서 비교한다. 성공할 때만 동일 Name/Path/Domain의 `Max-Age=0` Cookie를 반환한다.
+- 회전된 토큰을 활성 세션에서 만료 전 다시 제출하면 해당 SID 전체 회수 후 401 `REFRESH_TOKEN_REUSED`. 다른 기기 SID는 유지. 응답 유실/비정상 동시 갱신도 재사용으로 감지될 수 있으므로 재로그인 정책 적용.
+- `clear-cookie`는 서버 세션 회수 API가 아니다. 프론트의 다시 로그인 버튼은 이 API를 자동 호출하지 않으며 로컬 인증을 폐기하고 명시적 로그인으로 전환한다.
+- Web Locks/BroadcastChannel은 동일 Origin 범위만 지원한다. Cookie는 포트로 분리되지 않는다. 독립 Vite/Compose 시험은 localhost와 127.0.0.1 등 호스트를 분리한다.
+- 운영 HTTPS 필수, `AUTH_COOKIE_SECURE=true`, 실제 서비스 HTTPS Origin만 allowlist. 기존 브라우저 `fixops_demo_refresh` 등 과거 저장 토큰은 사용하지 않는다. 배포 시 저장값 정리 및 재로그인 안내.
+
+## 3. DTO 예시
+
+```json
+{"organizationId":12,"complexId":44,"locationId":1203,"title":"수도 누수","description":"욕실 천장 누수"}
+```
+
+작업 생성 시 서버는 `reportedBy`를 JWT에서 얻고 조직/단지/세대 위치를 재검증한다.
+
+```json
+{"workOrderId":811,"technicianId":32,"startAt":"2026-12-18T04:00:00Z","endAt":"2026-12-18T05:00:00Z"}
+```
+
+예약 생성 시 `Idempotency-Key` 필수. 작업자·예약 시간 충돌은 WorkOrder DB에서 제약으로 재검증.
+
+```json
+{"workOrderId":811,"partId":92,"quantity":2,"operationKey":"usage-811-92-a"}
+```
+
+재고 사용은 Inventory가 작업 상태·조직·배정 관계 검증 후 단일 재고 트랜잭션 수행.
+
+## 4. 오류 코드 매핑
+
+| HTTP | 코드 | 의미 / 처리 |
+|---|---|---|
+| 400 | INVALID_INPUT | 유효하지 않은 입력 |
+| 401 | UNAUTHENTICATED | 로그인·JWT 부재/만료/검증 실패 |
+| 401 | INVALID_CREDENTIALS | 로그인 자격증명 오류 |
+| 401 | REFRESH_COOKIE_MISSING | Refresh Cookie 없음 |
+| 401 | INVALID_REFRESH_TOKEN | 유효하지 않거나 만료된 Refresh Token |
+| 401 | INVALID_SESSION | 세션 불일치/부재/폐기 등 |
+| 401 | SESSION_NOT_ACTIVE | 활성 Redis SID 없음 또는 회원 불일치 |
+| 401 | SESSION_EXPIRED | 세션 잔여 수명 부족 |
+| 401 | REFRESH_TOKEN_REUSED | 회전 토큰 재사용 탐지, 해당 SID 회수 |
+| 403 | CSRF_REJECTED | Origin/CSRF 헤더 검증 실패 |
+| 403 | SESSION_SCOPE_DENIED | 예상/인증 회원 또는 SID와 Cookie 불일치 |
+| 403 | ORG_ACCESS_DENIED | 조직 또는 단지·세대·작업 권한 없음 |
+| 404 | RESOURCE_NOT_FOUND | 리소스 미존재 또는 비공개 정책 |
+| 409 | EMAIL_ALREADY_EXISTS | 이메일 중복 |
+| 409 | COMPLEX_ALREADY_REGISTERED | K-apt 중복 단지 |
+| 409 | ROSTER_IMPORT_CONFLICT | 동시 갱신/중복 커밋 |
+| 409 | BOOKING_CONFLICT | 작업자 겹침·작업당 활성 예약 중복 |
+| 409 | INVALID_STATE_TRANSITION | 상태 전이 불허 |
+| 409 | INSUFFICIENT_STOCK | 차감 가능한 재고 부족(업무 충돌) |
+| 409 | IDEMPOTENCY_KEY_REUSE | 동일 키로 다른 요청 본문 재사용 |
+| 422 | ROSTER_VALIDATION_FAILED | 명부 행 검증 실패 |
+| 429 | RATE_LIMITED | OTP·가입·조회 과다 |
+| 503 | SESSION_STORE_UNAVAILABLE | Redis 인증 조회/회수 장애; 보호 요청 차단 |
+| 503 | DEPENDENCY_UNAVAILABLE | 외부 K-apt/내부 DB·gRPC 의존성 장애 |
+| 503 | AI_PROVIDER_UNAVAILABLE | LLM 응답 불가 |
+
+프론트는 503을 세션 만료로 간주하지 않는다. 403 업무 권한 거부를 자동 Refresh로 처리하지 않는다. 잘못된 세션 오류가 확인되면 로컬 인증 폐기. `SESSION_REVOKED`는 기존 호환 처리 코드로 프론트에서 인식하지만 이번 교체안은 별도 발급하지 않는다. 위 표는 목표 계약과 이번 인증 코드의 주요 반환값을 명시한 것이며 모든 서비스의 오류 핸들러를 실제 실행 검증했다는 의미가 아니다.
+
+## 5. 참조 데이터·상태 정책
+
+- Asset의 위치/설비 삭제는 다른 서비스의 이력 참조가 있으면 `INACTIVE` 처리.
+- WorkOrder가 참조하는 `locationId`/`assetId`는 조직/단지 소속 검증 후 저장.
+- WORK_ORDER: `REPORTED→ASSIGNED→IN_PROGRESS→COMPLETED`, `REJECTED/CANCELLED` 종료; 재작업은 새 ID.
+- MAINTENANCE_SCHEDULE: `CONFIRMED→CANCELLED/COMPLETED`. 사용자에게 표시된 빈 슬롯은 확정 보장 아님.
+- Inventory는 사용 확정 전 WorkOrder 상태와 TECHNICIAN 권한 확인. 외부 API 장애 시 무조건 성공 처리 금지.
+
+## 6. 통신 시간 제한·재시도
+
+| 통신 | 초기 제한 | 재시도 |
+|---|---|---|
+| Gateway→Java REST | 총 3~5초 제안, API별 조정 | 조회만 제한 |
+| AI→MCP | 5초 제안, LLM 별도 상한 | 조회 Tool 제한 |
+| MCP→WorkOrder gRPC | Deadline 2초 제안 | UNAVAILABLE 등 조회만 |
+| MCP→REST 대체 | 동일 사용자·서비스 인증 재검증 | 인증 실패 시 절대 대체 금지 |
+| 예약 확정·재고 사용 | 멱등 키 + DB 제약 | 동일 키로 제한적 재시도 |
+
+- 처리 시간이 긴 LLM 응답은 별도 서버 타임아웃·추후 SSE 정책으로 분리.
+- 타임아웃 시간은 실측 후 동결할 초기 제안값.
+- 인증 갱신 자동 재시도는 기존 안전한 조회 API 원칙을 따른다. 로그아웃 실패는 동일 페이지에서 명시적 재시도, F5 이후 안전한 재로그인. 자동 복구·요청 ID 기반 멱등성은 P2.
+
+## 7. 구현 전 계약 검증
+
+- 각 서비스 OpenAPI 스펙 문서와 예시 요청/응답 작성, Mock Server로 상호 점검.
+- Contract CI: API 성공·오류 스키마, JWT 권한 오류, 날짜 포맷, `Idempotency-Key`, 페이징.
+- Cookie/Origin, 다중 탭, SID 검증, Redis 장애, 재사용 및 로그아웃 시험은 09/10 문서 참조.
+- 변경 시 해당 서비스 담당자·팀장 리뷰 후 스키마 버전/호환성 확인.
