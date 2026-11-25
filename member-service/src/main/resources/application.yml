@@ -26,6 +26,8 @@ spring:
     baseline-on-migrate: false
     locations: classpath:db/migration
 fixops:
+  kapt:
+    service-key: ${KAPT_SERVICE_KEY:}
   asset:
     url: ${ASSET_SERVICE_URL:http://127.0.0.1:8082}
   internal:
