@@ -168,6 +168,14 @@ public class AuthService {
         for (AuthSession session : active) revokeSession(session);
     }
 
+    // Internal authorization-change revocation; never expose as a public endpoint.
+    @Transactional
+    public void revokeMemberSessions(Long memberId) {
+        for (AuthSession session : authSessions.lockActiveByMemberId(memberId)) {
+            revokeSession(session);
+        }
+    }
+
     private void requireMatchingCookie(AuthSession session, Long memberId, UUID sid, String raw) {
         if (!session.memberId.equals(memberId) || !session.id.equals(sid))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "SESSION_SCOPE_DENIED");
