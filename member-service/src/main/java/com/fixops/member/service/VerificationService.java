@@ -44,7 +44,7 @@ public class VerificationService {
         db.update("update verification_challenges set consumed_at=now() where member_id=? and purpose=? and consumed_at is null",member,purpose);
         db.update("insert into verification_challenges(id,member_id,purpose,destination_key,code_hash,expires_at) values (?,?,?,?,?,now()+interval '5 minutes')",id,member,purpose,dest,hmac("code:"+id+":"+code));
         delivery.send(purpose,destination,code);
-        return new Issued(id,delivery.mock()?code:null);
+        return new Issued(id,delivery.mock(purpose)?code:null);
     }
     // Caller must return normally on wrong code so the attempt counter commits.
     @Transactional
