@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { useOrganization } from "./OrganizationProvider";
 import { uploadRoster, previewRoster, commitRoster } from "./rosterApi";
@@ -152,6 +153,6 @@ export default function RosterManagementPage() {
     <PageHeader title="입주자 명부 관리" description={activeOrganizationName || "업무 조직"} />
     {activeOrganizationKind !== "BUILDING" || !complex || complex.access_scope !== "ADMIN"
       ? <Alert>관리 권한이 있는 공동주택 단지를 선택해 주세요.</Alert>
-      : <><p className="mb-4 font-semibold">{complex.display_name}</p><RosterImport key={activeOrganizationId + ":" + activeComplexId} complexId={activeComplexId} /></>}
+      : <><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><p className="font-semibold">{complex.display_name}</p><Link className="rounded-lg border border-fixops-border px-4 py-3 text-sm font-semibold text-fixops-primary" to="/residents/registration-codes">입주자 등록 코드 관리</Link></div><RosterImport key={activeOrganizationId + ":" + activeComplexId} complexId={activeComplexId} /></>}
   </>;
 }
