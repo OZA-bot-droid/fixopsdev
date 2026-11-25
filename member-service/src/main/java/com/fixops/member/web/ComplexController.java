@@ -56,6 +56,11 @@ public class ComplexController {
     public Map<String,Object> mine(@PathVariable long id,JwtAuthenticationToken token){
         return Api.ok(service.mine(actor(token),id));
     }
+    @GetMapping("/organizations/{id}/complexes/{complexId}/members")
+    public Map<String,Object> accessMembers(@PathVariable long id,@PathVariable long complexId,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,JwtAuthenticationToken token){
+        if(page<0||size<1||size>100)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        return Api.ok(service.accessMembers(actor(token),id,complexId,page,size));
+    }
     @PatchMapping("/organizations/{id}/complexes/{complexId}/members/{memberId}/access")
     public Map<String,Object> access(@PathVariable long id,@PathVariable long complexId,@PathVariable long memberId,@Valid @RequestBody Access req,JwtAuthenticationToken token){
         return Api.ok(service.access(actor(token),id,complexId,memberId,req.grant()));
