@@ -24,7 +24,7 @@ public class AuthController {
         this.cookies = cookies;
     }
 
-    public record Signup(@Email @NotBlank String email, @Size(min = 12, max = 100) String password,
+    public record Signup(@Email @NotBlank String email, @NotBlank @Size(min = 12, max = 100) String password,
                          @NotBlank @Size(max = 100) String name) {}
     public record Login(@Email @NotBlank String email, @NotBlank String password) {}
     // 최초 복원은 body 없음. 기존 세션 갱신은 예상 SID/memberId를 함께 보낸다.
