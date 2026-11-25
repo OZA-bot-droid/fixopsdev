@@ -1,0 +1,97 @@
+package com.fixops.member.service;
+
+import com.fixops.member.security.RosterCrypto;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import java.util.*;
+
+@Service
+public class ResidentEnrollmentService {
+    private final JdbcTemplate db;
+    private final VerificationService verification;
+    private final RosterCrypto crypto;
+    public ResidentEnrollmentService(JdbcTemplate db,VerificationService verification,RosterCrypto crypto){
+        this.db=db;this.verification=verification;this.crypto=crypto;
+    }
+    private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
+    private ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");}
+    private ResponseStatusException conflict(){return new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");}
+    private long number(Map<String,Object> row,String key){return ((Number)row.get(key)).longValue();}
+    private boolean exists(String sql,Object... args){return Boolean.TRUE.equals(db.queryForObject(sql,Boolean.class,args));}
+    private long lockScope(long complex){
+        var owners=db.queryForList("select organization_id from complex_managements where complex_id=? and status='ACTIVE'",complex);
+        if(owners.isEmpty())throw missing();
+        long org=number(owners.getFirst(),"organization_id");
+        db.queryForList("select id from organizations where id=? for update",org);
+        db.queryForList("select id from apartment_complexes where id=? for update",complex);
+        if(!exists("select exists(select 1 from complex_managements m join organizations o on o.id=m.organization_id join apartment_complexes c on c.id=m.complex_id where m.organization_id=? and m.complex_id=? and m.status='ACTIVE' and o.status='ACTIVE' and c.verification_status='VERIFIED')",org,complex))throw missing();
+        return org;
+    }
+    private void admin(long actor,long org,long complex){
+        if(!exists("select exists(select 1 from organization_members om join member_complex_access a on a.organization_member_id=om.id where om.member_id=? and om.organization_id=? and om.role='ADMIN' and om.status='ACTIVE' and a.complex_id=? and a.access_scope='ADMIN' and a.status='ACTIVE')",actor,org,complex))throw denied();
+    }
+    private void audit(long actor,long org,long id,String operation,String before,String after){
+        db.update("insert into audit_logs(actor_id,operation,target_type,target_id,organization_id,before_state,after_state) values (?,?,'resident_enrollment',?,?,?,?)",actor,operation,Long.toString(id),org,before,after);
+    }
+    @Transactional
+    public Map<String,Object> start(long actor,long complex,String building,String unit,String contact){
+        long org=lockScope(complex);
+        if(!exists("select exists(select 1 from members where id=? and email_verified=true)",actor))throw denied();
+        String normalized;
+        try{normalized=crypto.normalize(contact);}catch(IllegalArgumentException ex){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");}
+        var rosters=db.queryForList("select id from resident_rosters where complex_id=? and organization_id=? and status='ACTIVE'",complex,org);
+        if(rosters.isEmpty())throw missing();
+        long roster=number(rosters.getFirst(),"id");
+        String lookup=crypto.lookup(roster,normalized);
+        // Challenge issuance does not reveal whether a resident entry matches.
+        var issued=verification.issue(actor,"RESIDENT",normalized);
+        db.update("update resident_enrollments set status='REJECTED' where member_id=? and status='PENDING_VERIFICATION'",actor);
+        Long id=db.queryForObject("insert into resident_enrollments(member_id,organization_id,complex_id,roster_id,building_no,unit_no,contact_lookup_hmac,challenge_id,status) values (?,?,?,?,?,?,?,?,'PENDING_VERIFICATION') returning id",Long.class,actor,org,complex,roster,building.trim(),unit.trim(),lookup,issued.challengeId());
+        audit(actor,org,id,"RESIDENT_APPLY",null,"PENDING_VERIFICATION");
+        var result=new LinkedHashMap<String,Object>();
+        result.put("id",id);result.put("challengeId",issued.challengeId());result.put("status","PENDING_VERIFICATION");
+        if(issued.demoCode()!=null)result.put("demoCode",issued.demoCode());
+        return result;
+    }
+    @Transactional
+    public Map<String,Object> verify(long actor,long id,String code){
+        var initial=db.queryForList("select complex_id from resident_enrollments where id=? and member_id=?",id,actor);
+        if(initial.isEmpty())throw missing();
+        long complex=number(initial.getFirst(),"complex_id"),org=lockScope(complex);
+        var rows=db.queryForList("select * from resident_enrollments where id=? and member_id=? and organization_id=? for update",id,actor,org);
+        if(rows.isEmpty())throw missing();
+        var row=rows.getFirst();
+        if(!"PENDING_VERIFICATION".equals(row.get("status")))throw conflict();
+        if(!verification.consume(actor,"RESIDENT",(UUID)row.get("challenge_id"),code,null))return Map.of("verified",false);
+        // Never grant access before a trusted Asset UNIT validation is implemented.
+        db.update("update resident_enrollments set status='PENDING_REVIEW',verified_at=now() where id=?",id);
+        audit(actor,org,id,"RESIDENT_OTP_VERIFIED","PENDING_VERIFICATION","PENDING_REVIEW");
+        return Map.of("verified",true,"id",id,"status","PENDING_REVIEW");
+    }
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> mine(long actor,int page,int size){
+        return db.queryForList("select id,complex_id,building_no,unit_no,status,created_at,verified_at,reviewed_at from resident_enrollments where member_id=? order by id desc limit ? offset ?",actor,size,(long)page*size);
+    }
+    @Transactional
+    public List<Map<String,Object>> pending(long actor,long complex,int page,int size){
+        long org=lockScope(complex);admin(actor,org,complex);
+        return db.queryForList("select e.id,e.member_id,e.building_no,e.unit_no,e.status,e.verified_at,(select count(*) from roster_entries r where r.roster_id=e.roster_id and r.building_no=e.building_no and r.unit_no=e.unit_no and r.contact_lookup_hmac=e.contact_lookup_hmac and r.status='ACTIVE') as match_count from resident_enrollments e where e.organization_id=? and e.complex_id=? and e.status='PENDING_REVIEW' order by e.id limit ? offset ?",org,complex,size,(long)page*size);
+    }
+    @Transactional
+    public Map<String,Object> decide(long actor,long id,boolean approve){
+        var initial=db.queryForList("select complex_id from resident_enrollments where id=?",id);
+        if(initial.isEmpty())throw missing();
+        long complex=number(initial.getFirst(),"complex_id"),org=lockScope(complex);
+        admin(actor,org,complex);
+        var rows=db.queryForList("select status from resident_enrollments where id=? and organization_id=? for update",id,org);
+        if(rows.isEmpty())throw missing();
+        if(!"PENDING_REVIEW".equals(rows.getFirst().get("status")))throw conflict();
+        if(approve)throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");
+        db.update("update resident_enrollments set status='REJECTED',reviewed_by=?,reviewed_at=now() where id=?",actor,id);
+        audit(actor,org,id,"RESIDENT_REJECT","PENDING_REVIEW","REJECTED");
+        return Map.of("id",id,"status","REJECTED");
+    }
+}
