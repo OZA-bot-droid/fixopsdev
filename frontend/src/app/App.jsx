@@ -6,6 +6,7 @@ import OrganizationJoinPage from "../features/member/OrganizationJoinPage";
 import MemberManagementPage from "../features/member/MemberManagementPage";
 import LocationManagementPage from "../features/asset/LocationManagementPage";
 import ResidentEnrollmentPage from "../features/member/ResidentEnrollmentPage";
+import ResidentRegistrationCodePage from "../features/member/ResidentRegistrationCodePage";
 import ResidentReviewPage from "../features/member/ResidentReviewPage";
 import RosterManagementPage from "../features/member/RosterManagementPage";
 import ComplexRegistrationPage from "../features/member/ComplexRegistrationPage";
@@ -109,6 +110,7 @@ export default function App() {
             <Route element={<RoleGuard roles={["ADMIN"]} requireComplex />}>
               <Route path="/complexes/access" element={<ComplexAccessPage />} />
               <Route path="/roster" element={<RosterManagementPage />} />
+              <Route path="/residents/registration-codes" element={<ResidentRegistrationCodePage />} />
               <Route path="/residents/review" element={<ResidentReviewPage />} />
             </Route>
             <Route element={<RoleGuard roles={["ADMIN"]} />}>
