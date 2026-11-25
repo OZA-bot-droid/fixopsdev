@@ -48,6 +48,11 @@ public class ComplexService {
                 normalized=null;
             }
         }
+        // Serialize address identity decisions across organizations, including manual applications.
+        db.queryForList("select pg_advisory_xact_lock(hashtextextended(regexp_replace(lower(?), '[[:space:][:punct:]]', '', 'g'), 17))",address.trim());
+        var candidates=db.queryForList("select id,kapt_code from apartment_complexes where regexp_replace(lower(road_address), '[[:space:][:punct:]]', '', 'g')=regexp_replace(lower(?), '[[:space:][:punct:]]', '', 'g') order by id limit 2",address.trim());
+        if(!candidates.isEmpty() && (normalized==null || candidates.size()!=1 || !normalized.equals(candidates.getFirst().get("kapt_code"))))
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"COMPLEX_ALREADY_REGISTERED");
         if(normalized!=null){
             db.update("insert into apartment_complexes(kapt_code,display_name,road_address,verification_status) values (?,?,?,'MANUAL_REVIEW') on conflict(kapt_code) do nothing",normalized,name.trim(),address.trim());
             id=db.queryForObject("select id from apartment_complexes where kapt_code=?",Long.class,normalized);
@@ -66,7 +71,7 @@ public class ComplexService {
     @Transactional(readOnly=true)
     public List<Map<String,Object>> pending(long actor,int page,int size){
         platform(actor);
-        return db.queryForList("select m.id as management_id,m.organization_id,c.id as complex_id,c.kapt_code,c.display_name,c.road_address,c.verification_status from complex_managements m join apartment_complexes c on c.id=m.complex_id where m.status='PENDING_APPROVAL' order by m.id limit ? offset ?",size,(long)page*size);
+        return db.queryForList("select m.id as management_id,m.organization_id,c.id as complex_id,c.kapt_code,c.display_name,c.road_address,c.verification_status,m.review_reason,m.reviewed_at from complex_managements m join apartment_complexes c on c.id=m.complex_id where m.status='PENDING_APPROVAL' order by m.id limit ? offset ?",size,(long)page*size);
     }
     @Transactional
     public Map<String,Object> decide(long actor,long management,boolean approve,String reason){
@@ -78,16 +83,17 @@ public class ComplexService {
         var organization=orgs.findByIdForUpdate(org).orElseThrow(this::missing);
         lockComplex(complex);
         if(!exists("select exists(select 1 from complex_managements where id=? and status='PENDING_APPROVAL')",management))throw conflict();
-        if(reason==null||reason.isBlank())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        if(reason==null||reason.isBlank()||reason.length()>500)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         if(approve){
             if(!Set.of("ACTIVE","PENDING_APPROVAL").contains(organization.status))throw conflict();
             if(exists("select exists(select 1 from complex_managements where complex_id=? and status='ACTIVE')",complex))
                 throw new ResponseStatusException(HttpStatus.CONFLICT,"COMPLEX_ALREADY_REGISTERED");
+            if("ACTIVE".equals(organization.status) && !exists("select exists(select 1 from organization_members where organization_id=? and role='ADMIN' and status='ACTIVE')",org))throw conflict();
             db.update("update apartment_complexes set verification_status='VERIFIED' where id=?",complex);
-            db.update("update complex_managements set status='ACTIVE',started_at=now(),reviewed_by=? where id=?",actor,management);
-            db.update("insert into member_complex_access(organization_member_id,complex_id,access_scope,status) select id,?,'ADMIN','ACTIVE' from organization_members where organization_id=? and member_id=? and role='ADMIN' and status='ACTIVE' on conflict(organization_member_id,complex_id) do update set access_scope='ADMIN',status='ACTIVE'",complex,org,organization.applicantId);
+            db.update("update complex_managements set status='ACTIVE',started_at=now(),reviewed_by=?,review_reason=?,reviewed_at=now() where id=?",actor,reason.trim(),management);
+            db.update("insert into member_complex_access(organization_member_id,complex_id,access_scope,status) select id,?,'ADMIN','ACTIVE' from organization_members where organization_id=? and role='ADMIN' and status='ACTIVE' on conflict(organization_member_id,complex_id) do update set access_scope='ADMIN',status='ACTIVE'",complex,org);
         }else{
-            db.update("update complex_managements set status='REJECTED',reviewed_by=? where id=?",actor,management);
+            db.update("update complex_managements set status='REJECTED',reviewed_by=?,review_reason=?,reviewed_at=now() where id=?",actor,reason.trim(),management);
         }
         String next=approve?"ACTIVE":"REJECTED";
         audit(actor,org,complex,"COMPLEX_DECISION","PENDING_APPROVAL",next);
