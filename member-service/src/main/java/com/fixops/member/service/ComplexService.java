@@ -127,6 +127,18 @@ public class ComplexService {
     public List<Map<String,Object>> mine(long actor,long org){
         return db.queryForList("select c.id,c.kapt_code,c.display_name,c.road_address,a.access_scope from member_complex_access a join organization_members om on om.id=a.organization_member_id join organizations o on o.id=om.organization_id join apartment_complexes c on c.id=a.complex_id join complex_managements m on m.complex_id=c.id and m.organization_id=om.organization_id and m.status='ACTIVE' where om.member_id=? and om.organization_id=? and om.status='ACTIVE' and o.status='ACTIVE' and a.status='ACTIVE' and c.verification_status='VERIFIED' and ((om.role='ADMIN' and a.access_scope='ADMIN') or (om.role='TECHNICIAN' and a.access_scope='TECHNICIAN') or (om.role='USER' and a.access_scope='RESIDENT')) order by c.id",actor,org);
     }
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> accessMembers(long actor,long org,long complex,int page,int size){
+        if(!exists("select exists(select 1 from organizations o join complex_managements cm on cm.organization_id=o.id join organization_members om on om.organization_id=o.id join member_complex_access a on a.organization_member_id=om.id and a.complex_id=cm.complex_id where o.id=? and o.status='ACTIVE' and cm.complex_id=? and cm.status='ACTIVE' and om.member_id=? and om.role='ADMIN' and om.status='ACTIVE' and a.access_scope='ADMIN' and a.status='ACTIVE')",org,complex,actor))throw denied();
+        return db.queryForList("""
+            select om.member_id,om.id as membership_id,m.display_name,m.email,om.role,
+                   coalesce(a.status,'NONE') as access_status,a.access_scope
+            from organization_members om join members m on m.id=om.member_id
+            left join member_complex_access a on a.organization_member_id=om.id and a.complex_id=?
+            where om.organization_id=? and om.status='ACTIVE' and om.role in ('ADMIN','TECHNICIAN')
+            order by om.id limit ? offset ?
+            """,complex,org,size,(long)page*size);
+    }
     @Transactional
     public Map<String,Object> access(long actor,long org,long complex,long target,boolean grant){
         var organization=orgs.findByIdForUpdate(org).orElseThrow(this::missing);
