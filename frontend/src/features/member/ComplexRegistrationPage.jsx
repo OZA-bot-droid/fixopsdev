@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useOrganization } from "./OrganizationProvider";
 import { myOrgs } from "./memberApi";
-import { searchComplexes, registerComplex, getKaptComplex } from "./complexApi";
+import { searchComplexes, registerComplex, getKaptComplex, getKaptCatalogStatus } from "./complexApi";
 import { explainError } from "../../api/errors";
 import { Alert, Button, Card, Field, Modal } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
@@ -19,6 +19,10 @@ export default function ComplexRegistrationPage() {
   const [orgId, setOrgId] = useState(() => params.get("organizationId") || "");
   const [region, setRegion] = useState("");
   const [query, setQuery] = useState("");
+  const [coverage, setCoverage] = useState(null);
+  const [coverageError, setCoverageError] = useState(false);
+  const [coverageRefresh, setCoverageRefresh] = useState(0);
+  const [searchValidation, setSearchValidation] = useState("");
   const [search, setSearch] = useState(null);
   const [results, setResults] = useState({ items: [], totalCount: 0, loading: false, error: "" });
   const [form, setForm] = useState(initialForm);
@@ -46,16 +50,31 @@ export default function ComplexRegistrationPage() {
   applications.filter(o => o.kind === "BUILDING" && o.status === "PENDING_APPROVAL").forEach(o => eligible.set(String(o.id), o));
   const selectedOrg = orgId ? eligible.get(orgId) : eligible.get(String(activeOrganizationId)) || (eligible.size === 1 ? [...eligible.values()][0] : null);
   useEffect(() => {
+    const controller = new AbortController();
+    setCoverage(null); setCoverageError(false);
+    getKaptCatalogStatus(controller.signal)
+      .then(data => { if (!controller.signal.aborted) setCoverage(data); })
+      .catch(() => { if (!controller.signal.aborted) setCoverageError(true); });
+    return () => controller.abort();
+  }, [coverageRefresh]);
+  useEffect(() => {
     if (!search) return;
     const controller = new AbortController();
     setResults({ items: [], totalCount: 0, loading: true, error: "" });
     searchComplexes(search.region, search.query, search.page, SIZE, controller.signal)
       .then(data => { if (!controller.signal.aborted) setResults({ items: data.items || [], totalCount: data.totalCount || 0, loading: false, error: "" }); })
-      .catch(e => { if (!controller.signal.aborted) setResults({ items: [], totalCount: 0, loading: false, error: explainError(e) }); });
+      .catch(e => { if (!controller.signal.aborted) setResults({ items: [], totalCount: 0, loading: false, error: !search.region && e?.response?.data?.error?.code === "DEPENDENCY_UNAVAILABLE" ? "전국 검색 데이터를 사용할 수 없습니다. 동기화 상태를 갱신하거나 지역을 선택해 주세요." : explainError(e) }); });
     return () => controller.abort();
   }, [search]);
   function submitSearch(e) {
     e.preventDefault();
+    setSearchValidation("");
+    if (!region.trim() && query.replace(/\s+/g, "").length < 2) {
+      setSearchValidation("전국 검색은 단지명을 두 글자 이상 입력해 주세요."); return;
+    }
+    if (!region.trim() && !coverage?.nationwideReady) {
+      setSearchValidation("전국 동기화가 완료되지 않았습니다. 지역을 선택해 검색해 주세요."); return;
+    }
     setSearch({ region: region.trim(), query: query.trim(), page: 1 });
   }
   function resetDetail() {
@@ -111,10 +130,15 @@ export default function ComplexRegistrationPage() {
         <h2 className="font-bold">K-apt 단지 검색</h2>
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={submitSearch}>
           <KaptRegionSelector value={region} onChange={setRegion} disabled={busy || results.loading} />
-          <Field label="단지명 (선택)" value={query} maxLength={100} onChange={e => setQuery(e.target.value)} />
+          <Field label={region ? "단지명 (선택)" : "단지명 (전국 검색 필수)"} value={query} maxLength={100} onChange={e => setQuery(e.target.value)} />
           <Button type="submit" disabled={busy || results.loading}>검색</Button>
         </form>
-        <p className="text-xs text-fixops-muted">단지명을 입력하면 선택한 행정구역 전체를 검색합니다. 조회가 오래 걸리면 시군구 또는 법정동으로 범위를 좁혀 주세요.</p>
+        <p className="text-xs text-fixops-muted">지역을 선택하지 않으면 전국 단지명을 검색합니다. 전국 검색은 모든 시·도 데이터가 준비된 경우에만 가능합니다.</p>
+        {!region && <div className="flex flex-wrap items-center gap-2">
+          <p role="status" className="text-sm">{coverage ? (coverage.nationwideReady ? "전국 검색 가능" : `전국 데이터 준비 중 (${coverage.readyCount}/${coverage.totalCount})`) : coverageError ? "동기화 상태 조회 실패" : "동기화 상태 확인 중…"}</p>
+          <Button type="button" variant="secondary" disabled={busy || results.loading} onClick={() => setCoverageRefresh(v => v + 1)}>상태 새로고침</Button>
+        </div>}
+        {searchValidation && <Alert tone="error">{searchValidation}</Alert>}
         {results.loading && <p role="status">조회 중…</p>}
         {results.error && <Alert tone="error">{results.error}</Alert>}
         {search && !results.loading && !results.error && !results.items.length && <p>일치하는 단지가 없습니다. 검색어 또는 지역을 변경하거나 직접 등록해 주세요.</p>}

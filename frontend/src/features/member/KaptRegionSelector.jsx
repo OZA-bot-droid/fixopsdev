@@ -26,8 +26,8 @@ export default function KaptRegionSelector({ value, onChange, disabled }) {
   const unmatched = value && !(value === province || value === district || value === town);
   return <div className="grid gap-3 sm:col-span-2">
     {catalog && !manual && !unmatched && <div className="grid gap-3 sm:grid-cols-3">
-      <Field label="시·도" as="select" required disabled={disabled} value={province} onChange={e => onChange(e.target.value)}>
-        <option value="">시·도 선택</option>
+      <Field label="시·도" as="select" disabled={disabled} value={province} onChange={e => onChange(e.target.value)}>
+        <option value="">전국 (지역 선택 안 함)</option>
         {provinces.map(x => <option key={x.code} value={x.code}>{x.name}</option>)}
       </Field>
       <Field label="시·군·구" as="select" disabled={disabled || !province} value={district} onChange={e => onChange(e.target.value || province)}>
@@ -39,9 +39,9 @@ export default function KaptRegionSelector({ value, onChange, disabled }) {
         {towns.map(x => <option key={x.code} value={x.code}>{x.name}</option>)}
       </Field>
     </div>}
-    {(!catalog || manual || unmatched) && <Field label="행정구역 코드" value={value} disabled={disabled} inputMode="numeric" pattern="([0-9]{2}|[0-9]{5}|[0-9]{10})" required maxLength={10} onChange={e => onChange(e.target.value.replace(/[^0-9]/g, ""))} hint="시도 2자리 / 시군구 5자리 / 법정동 10자리" />}
+    {(!catalog || manual || unmatched) && <Field label="행정구역 코드" value={value} disabled={disabled} inputMode="numeric" pattern="([0-9]{2}|[0-9]{5}|[0-9]{10})" maxLength={10} onChange={e => onChange(e.target.value.replace(/[^0-9]/g, ""))} hint="시도 2자리 / 시군구 5자리 / 법정동 10자리" />}
     {catalog && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={manual || Boolean(unmatched)} disabled={disabled} onChange={e => { setManual(e.target.checked); if (!e.target.checked && unmatched) onChange(""); }} /> 코드 직접 입력</label>}
     {missing && <p className="text-xs text-fixops-muted">법정동 코드 데이터가 준비되지 않아 직접 입력으로 전환했습니다.</p>}
-    {catalog && <p className="text-xs text-fixops-muted">선택 코드: {value || "-"} · {catalog.complete ? "공식 자료 기반" : "예시 데이터 (다른 지역은 코드 직접 입력)"}</p>}
+    {catalog && <p className="text-xs text-fixops-muted">선택 코드: {value || "전국"} · {catalog.complete ? "공식 자료 기반" : "예시 데이터 (다른 지역은 코드 직접 입력)"}</p>}
   </div>;
 }

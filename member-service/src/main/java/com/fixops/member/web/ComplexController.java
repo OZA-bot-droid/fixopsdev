@@ -21,11 +21,16 @@ public class ComplexController {
     public record Decision(@NotNull Boolean approve,@NotBlank @Size(max=500) String reason,Boolean confirmDistinctAddress){}
     public record Access(@NotNull Boolean grant){}
     @GetMapping("/complexes/search")
-    public Map<String,Object> search(@RequestParam String regionCode,@RequestParam(defaultValue="") String q,
+    public Map<String,Object> search(@RequestParam(defaultValue="") String regionCode,@RequestParam(defaultValue="") String q,
             @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int size,JwtAuthenticationToken token){
         limiter.check("kapt-global","all",120,60);
         limiter.check("kapt-member",token.getName(),20,60);
         return Api.ok(catalog.search(regionCode,q,page,size));
+    }
+    @GetMapping("/complexes/catalog/status")
+    public Map<String,Object> catalogStatus(JwtAuthenticationToken token){
+        limiter.check("kapt-status",token.getName(),20,60);
+        return Api.ok(catalog.coverage());
     }
     @GetMapping("/complexes/kapt/{kaptCode}")
     public Map<String,Object> detail(@PathVariable String kaptCode, JwtAuthenticationToken token){

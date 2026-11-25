@@ -15,7 +15,7 @@ import java.util.List;
 @ConditionalOnProperty(name="fixops.kapt.catalog-sync-enabled", havingValue="true")
 public class KaptCatalogScheduler {
     private static final Logger log=LoggerFactory.getLogger(KaptCatalogScheduler.class);
-    private static final List<String> PROVINCES=List.of("11","26","27","28","29","30","31","36","41","43","44","46","47","48","50","51","52");
+    private static final List<String> PROVINCES=KaptCatalogService.PROVINCES;
     private int cursor;
     private final KaptCatalogService catalog;
     private final JdbcTemplate db;

@@ -2,6 +2,9 @@ import api, { unwrap } from "../../api/client";
 
 const KAPT_TIMEOUT = 25000;
 
+export const getKaptCatalogStatus = async (signal) =>
+  unwrap(await api.get("/complexes/catalog/status", { signal }));
+
 export const searchComplexes = async (regionCode, q = "", page = 1, size = 20, signal) =>
   unwrap(await api.get("/complexes/search", { params: { regionCode, q, page, size }, timeout: KAPT_TIMEOUT, signal }));
 export const getKaptComplex = async (kaptCode, signal) =>

@@ -7,6 +7,8 @@ import java.util.*;
 
 @Service
 public class KaptCatalogService {
+    static final List<String> PROVINCES = List.of("11","26","27","28","29","30","31","36","41","43","44","46","47","48","50","51","52");
+    public record Coverage(int readyCount, int totalCount, boolean nationwideReady, List<String> missingProvinces) {}
     private final JdbcTemplate db;
     private final TransactionTemplate tx;
     private final KaptClient kapt;
@@ -16,6 +18,7 @@ public class KaptCatalogService {
     }
 
     public KaptClient.Search search(String region, String q, int page, int size) {
+        if (region == null || region.isBlank()) return searchNationwide(q,page,size);
         kapt.listRequest(region, q, page, size); // reuse validation
         var local = tx.execute(status -> {
             // A single read transaction with a shared advisory lock prevents a concurrent replacement.
@@ -47,6 +50,49 @@ public class KaptCatalogService {
             return Optional.of(result);
         });
         return local.orElseGet(() -> kapt.search(region,q,page,size));
+    }
+
+    public Coverage coverage() {
+        return coverageFor(db.queryForList("select province_code from kapt_catalog_sync where synced_at > now()-interval '7 days'", String.class));
+    }
+    static Coverage coverageFor(Collection<String> ready) {
+        var missing = PROVINCES.stream().filter(p -> !ready.contains(p)).toList();
+        return new Coverage(PROVINCES.size()-missing.size(),PROVINCES.size(),missing.isEmpty(),missing);
+    }
+    static String nationwideVersion(Map<String,String> versions) {
+        if (!coverageFor(versions.keySet()).nationwideReady())
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");
+        return PROVINCES.stream().map(p -> p+"-"+versions.get(p)).collect(java.util.stream.Collectors.joining("."));
+    }
+    static void validateNationwide(String q,int page,int size) {
+        if (q == null || q.length()>100 || KaptClient.normalizedName(q).length()<2 || page<1 || size<1 || size>100)
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+    }
+    KaptClient.Search searchNationwide(String q,int page,int size) {
+        validateNationwide(q,page,size);
+        return tx.execute(status -> {
+            for (String province : PROVINCES)
+                db.queryForList("select pg_advisory_xact_lock_shared(60421, ?)", Integer.parseInt(province));
+            var versions = new HashMap<String,String>();
+            db.query("select province_code,snapshot_version::text from kapt_catalog_sync where synced_at > now()-interval '7 days'",
+                (org.springframework.jdbc.core.RowCallbackHandler) rs -> versions.put(rs.getString(1),rs.getString(2)));
+            String version = nationwideVersion(versions);
+            String needle = KaptClient.normalizedName(q.trim());
+            String key = KaptSearchCache.key(version,"ALL",needle,page,size);
+            var cached = cache.get(key,page,size);
+            if (cached.isPresent()) return cached.get();
+            String filter = " where left(bjd_code,2) in ('" + String.join("','",PROVINCES) + "') and strpos(normalized_name, ?) > 0";
+            Integer total = db.queryForObject("select count(*)::int from kapt_complex_catalog"+filter,Integer.class,needle);
+            var rows = db.query("select kapt_code,kapt_name,road_address,bjd_code,region_name from kapt_complex_catalog"+filter+
+                " order by kapt_name,kapt_code limit ? offset ?",
+                (rs,n) -> new KaptClient.SearchItem(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),rs.getString(5)),
+                needle,size,(page-1L)*size);
+            var result = new KaptClient.Search(rows,page,total);
+            cache.put(key,result);
+            return result;
+        });
     }
 
     // Network requests run outside DB transactions. Only a complete validated snapshot is published.
