@@ -26,6 +26,13 @@ public class ComplexController {
         limiter.check("kapt-member",token.getName(),20,60);
         return Api.ok(kapt.search(regionCode,q,page,size));
     }
+    @GetMapping("/complexes/kapt/{kaptCode}")
+    public Map<String,Object> detail(@PathVariable String kaptCode, JwtAuthenticationToken token){
+        limiter.check("kapt-global","all",120,60);
+        limiter.check("kapt-member",token.getName(),20,60);
+        return Api.ok(kapt.detail(kaptCode).orElseThrow(() ->
+            new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND")));
+    }
     @PostMapping("/organizations/{id}/complexes")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String,Object> register(@PathVariable long id,@Valid @RequestBody Register req,JwtAuthenticationToken token){
