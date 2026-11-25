@@ -43,6 +43,7 @@ services:
     build: { context: ./member-service }
     environment:
       PORT: 8081
+      KAPT_SERVICE_KEY: ${KAPT_SERVICE_KEY:-}
       ASSET_SERVICE_URL: http://asset:8082
       MEMBER_UNIT_INTERNAL_KEY: ${MEMBER_UNIT_INTERNAL_KEY:-}
       DB_URL: jdbc:postgresql://postgres:5432/member_db
