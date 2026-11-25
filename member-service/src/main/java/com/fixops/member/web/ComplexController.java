@@ -14,7 +14,8 @@ public class ComplexController {
     private final ComplexService service;
     private final com.fixops.member.service.KaptClient kapt;
     private final com.fixops.member.service.RequestRateLimiter limiter;
-    public ComplexController(ComplexService service,com.fixops.member.service.KaptClient kapt,com.fixops.member.service.RequestRateLimiter limiter){this.service=service;this.kapt=kapt;this.limiter=limiter;}
+    private final com.fixops.member.service.KaptCatalogService catalog;
+    public ComplexController(ComplexService service,com.fixops.member.service.KaptClient kapt,com.fixops.member.service.RequestRateLimiter limiter,com.fixops.member.service.KaptCatalogService catalog){this.service=service;this.kapt=kapt;this.limiter=limiter;this.catalog=catalog;}
     private long actor(JwtAuthenticationToken token){return Long.parseLong(token.getName());}
     public record Register(@Size(max=40) String kaptCode,@NotBlank @Size(max=200) String displayName,@NotBlank @Size(max=500) String roadAddress){}
     public record Decision(@NotNull Boolean approve,@NotBlank @Size(max=500) String reason,Boolean confirmDistinctAddress){}
@@ -24,7 +25,7 @@ public class ComplexController {
             @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int size,JwtAuthenticationToken token){
         limiter.check("kapt-global","all",120,60);
         limiter.check("kapt-member",token.getName(),20,60);
-        return Api.ok(kapt.search(regionCode,q,page,size));
+        return Api.ok(catalog.search(regionCode,q,page,size));
     }
     @GetMapping("/complexes/kapt/{kaptCode}")
     public Map<String,Object> detail(@PathVariable String kaptCode, JwtAuthenticationToken token){

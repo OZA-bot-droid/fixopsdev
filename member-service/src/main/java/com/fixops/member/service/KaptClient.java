@@ -198,6 +198,12 @@ public class KaptClient {
         }
     }
     Search scanRegion(String q, int page, int size, java.util.function.IntFunction<Search> fetchPage) {
+        var all = collectRegion(q, fetchPage);
+        int from = (int)Math.min(all.size(), (page - 1L) * size);
+        int to = Math.min(all.size(), from + size);
+        return new Search(List.copyOf(all.subList(from, to)), page, all.size());
+    }
+    List<SearchItem> collectRegion(String q, java.util.function.IntFunction<Search> fetchPage) {
         var matches = new LinkedHashMap<String, SearchItem>();
         String needle = normalizedName(q);
         Search first = fetchPage.apply(1);
@@ -225,12 +231,22 @@ public class KaptClient {
         }
         var all = new ArrayList<>(matches.values());
         all.sort(Comparator.comparing(SearchItem::kaptName).thenComparing(SearchItem::kaptCode));
-        int from = (int)Math.min(all.size(), (page - 1L) * size);
-        int to = Math.min(all.size(), from + size);
-        return new Search(List.copyOf(all.subList(from, to)), page, all.size());
+        return List.copyOf(all);
     }
-    private static String normalizedName(String text) {
+    static String normalizedName(String text) {
         return text.toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
+    }
+    List<SearchItem> snapshotProvince(String region, Runnable beforeRequest) {
+        if (!region.matches("[0-9]{2}")) throw invalid();
+        long deadline = System.nanoTime() + Duration.ofMinutes(3).toNanos();
+        return collectRegion("", page -> {
+            beforeRequest.run();
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) throw unavailable();
+            var request = listRequest(region, "", page, SCAN_SIZE);
+            return parseSearch(call(request.path(), request.params(),
+                Duration.ofNanos(Math.min(remaining, REQUEST_TIMEOUT.toNanos()))), "", page);
+        });
     }
     Search parseSearch(JsonNode body, String q, int page) {
         int total;
