@@ -25,7 +25,11 @@ public class KaptClient {
     private static final String BASE = "https://apis.data.go.kr/1613000/";
     private static final int MAX_BODY = 2 * 1024 * 1024;
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
+    private static final int SCAN_SIZE = 100;
+    private static final int MAX_SCAN_PAGES = 100;
+    private static final Duration SCAN_TIMEOUT = Duration.ofSeconds(20);
     private final String key;
+    private final Semaphore scanSlots = new Semaphore(2);
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
@@ -85,6 +89,9 @@ public class KaptClient {
     }
 
     private JsonNode call(String path, Map<String,String> params) {
+        return call(path, params, REQUEST_TIMEOUT);
+    }
+    private JsonNode call(String path, Map<String,String> params, Duration timeout) {
         if (key.isBlank()) {
             log.warn("KAPT_SERVICE_KEY is not configured");
             throw unavailable();
@@ -93,9 +100,9 @@ public class KaptClient {
         CompletableFuture<HttpResponse<byte[]>> pending = null;
         try {
             var request = HttpRequest.newBuilder(requestUri(path, params))
-                .header("Accept", "application/json").timeout(REQUEST_TIMEOUT).GET().build();
+                .header("Accept", "application/json").timeout(timeout).GET().build();
             pending = client.sendAsync(request, info -> new LimitedBodySubscriber());
-            var response = pending.get(REQUEST_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            var response = pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
             String contentType = response.headers().firstValue("Content-Type").orElse("missing");
             // Log only known media types; arbitrary upstream header values may contain sensitive data.
             String mediaType = contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
@@ -172,7 +179,58 @@ public class KaptClient {
     }
     public Search search(String region, String q, int page, int size) {
         var request = listRequest(region, q, page, size);
-        return parseSearch(call(request.path(), request.params()), q, page);
+        if (q.isBlank()) return parseSearch(call(request.path(), request.params()), "", page);
+        if (!scanSlots.tryAcquire()) {
+            log.warn("KAPT regional name search concurrency limit reached");
+            throw unavailable();
+        }
+        long deadline = System.nanoTime() + SCAN_TIMEOUT.toNanos();
+        try {
+            return scanRegion(q.trim(), page, size, upstreamPage -> {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0) throw unavailable();
+                var scan = listRequest(region, "", upstreamPage, SCAN_SIZE);
+                Duration timeout = Duration.ofNanos(Math.min(remaining, REQUEST_TIMEOUT.toNanos()));
+                return parseSearch(call(scan.path(), scan.params(), timeout), "", upstreamPage);
+            });
+        } finally {
+            scanSlots.release();
+        }
+    }
+    Search scanRegion(String q, int page, int size, java.util.function.IntFunction<Search> fetchPage) {
+        var matches = new LinkedHashMap<String, SearchItem>();
+        String needle = normalizedName(q);
+        Search first = fetchPage.apply(1);
+        int total = first.totalCount();
+        long pages = Math.max(1, (total + (long) SCAN_SIZE - 1) / SCAN_SIZE);
+        if (pages > MAX_SCAN_PAGES) {
+            log.warn("KAPT regional search exceeds page limit: pages={}", pages);
+            throw unavailable();
+        }
+        var seen = new HashSet<String>();
+        for (int i = 1; i <= pages; i++) {
+            Search current = i == 1 ? first : fetchPage.apply(i);
+            int expected = (int)Math.min(SCAN_SIZE, Math.max(0L, total - (i - 1L) * SCAN_SIZE));
+            if (current.totalCount() != total || current.items().size() != expected) {
+                log.warn("KAPT regional list changed or returned incomplete page: page={}", i);
+                throw unavailable();
+            }
+            for (SearchItem item : current.items()) {
+                if (!seen.add(item.kaptCode())) {
+                    log.warn("KAPT regional list contains duplicate codes");
+                    throw unavailable();
+                }
+                if (normalizedName(item.kaptName()).contains(needle)) matches.put(item.kaptCode(), item);
+            }
+        }
+        var all = new ArrayList<>(matches.values());
+        all.sort(Comparator.comparing(SearchItem::kaptName).thenComparing(SearchItem::kaptCode));
+        int from = (int)Math.min(all.size(), (page - 1L) * size);
+        int to = Math.min(all.size(), from + size);
+        return new Search(List.copyOf(all.subList(from, to)), page, all.size());
+    }
+    private static String normalizedName(String text) {
+        return text.toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
     }
     Search parseSearch(JsonNode body, String q, int page) {
         int total;

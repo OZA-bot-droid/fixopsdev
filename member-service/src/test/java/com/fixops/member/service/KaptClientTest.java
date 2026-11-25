@@ -81,4 +81,28 @@ class KaptClientTest {
         subscriber.onComplete();
         assertEquals(2 * 1024 * 1024, subscriber.getBody().toCompletableFuture().join().length);
     }
+    @Test void searchesAcrossAllUpstreamPagesAndPaginatesMatches() {
+        var calls = new java.util.ArrayList<Integer>();
+        var result = client.scanRegion("역삼 자이", 1, 20, page -> {
+            calls.add(page);
+            var items = new java.util.ArrayList<KaptClient.SearchItem>();
+            int count = page == 1 ? 100 : 1;
+            for (int i = 0; i < count; i++) {
+                items.add(new KaptClient.SearchItem("A" + (page * 1000 + i),
+                    page == 2 ? "역삼자이아파트" : "기타단지", "", "", ""));
+            }
+            return new KaptClient.Search(items, page, 101);
+        });
+        assertEquals(List.of(1, 2), calls);
+        assertEquals(1, result.totalCount());
+        assertEquals("역삼자이아파트", result.items().getFirst().kaptName());
+    }
+    @Test void rejectsIncompleteRegionalScan() {
+        assertThrows(ResponseStatusException.class, () -> client.scanRegion("자이", 1, 20,
+            page -> new KaptClient.Search(List.of(), page, 101)));
+    }
+    @Test void rejectsRegionExceedingScanLimit() {
+        assertThrows(ResponseStatusException.class, () -> client.scanRegion("자이", 1, 20,
+            page -> new KaptClient.Search(List.of(), page, 10001)));
+    }
 }

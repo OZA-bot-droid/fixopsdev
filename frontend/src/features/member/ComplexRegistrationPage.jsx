@@ -113,15 +113,15 @@ export default function ComplexRegistrationPage() {
           <Field label="단지명 (선택)" value={query} maxLength={100} onChange={e => setQuery(e.target.value)} />
           <Button type="submit" disabled={busy || results.loading}>검색</Button>
         </form>
-        <p className="text-xs text-fixops-muted">단지명 필터는 현재 공공 API 페이지에 적용됩니다. 다음 페이지에도 검색 결과가 있을 수 있습니다.</p>
+        <p className="text-xs text-fixops-muted">단지명을 입력하면 선택한 행정구역 전체를 검색합니다. 조회가 오래 걸리면 시군구 또는 법정동으로 범위를 좁혀 주세요.</p>
         {results.loading && <p role="status">조회 중…</p>}
         {results.error && <Alert tone="error">{results.error}</Alert>}
-        {search && !results.loading && !results.error && !results.items.length && <p>현재 페이지에 일치하는 단지가 없습니다. 다른 페이지를 확인하거나 직접 등록해 주세요.</p>}
+        {search && !results.loading && !results.error && !results.items.length && <p>일치하는 단지가 없습니다. 검색어 또는 지역을 변경하거나 직접 등록해 주세요.</p>}
         {results.items.map(item => <div key={item.kaptCode} className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-3">
           <div><p className="font-semibold">{item.kaptName}</p><p className="text-sm text-fixops-muted">{item.kaptCode} · {item.regionName || item.roadAddress || "주소 확인 필요"}</p></div>
           <Button variant="secondary" disabled={busy || !selectedOrg} onClick={() => choose(item)}>선택</Button>
         </div>)}
-        {search && <div className="flex items-center justify-between"><Button variant="secondary" disabled={results.loading || busy || search.page <= 1} onClick={() => setSearch(s => ({ ...s, page: s.page - 1 }))}>이전</Button><span>{search.page} 페이지</span><Button variant="secondary" disabled={results.loading || busy || search.page * SIZE >= results.totalCount} onClick={() => setSearch(s => ({ ...s, page: s.page + 1 }))}>다음</Button></div>}
+        {search && <div className="flex items-center justify-between"><Button variant="secondary" disabled={results.loading || busy || search.page <= 1} onClick={() => setSearch(s => ({ ...s, page: s.page - 1 }))}>이전</Button><span>{search.page} 페이지 · 총 {results.totalCount}개</span><Button variant="secondary" disabled={results.loading || busy || search.page * SIZE >= results.totalCount} onClick={() => setSearch(s => ({ ...s, page: s.page + 1 }))}>다음</Button></div>}
       </Card>
       <Card className="grid gap-4 p-6">
         <div className="flex items-center justify-between"><h2 className="font-bold">단지 등록 정보</h2><Button variant="secondary" disabled={busy} onClick={() => { resetDetail(); setForm(initialForm); setError(""); }}>직접 등록</Button></div>
