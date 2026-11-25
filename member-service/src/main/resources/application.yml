@@ -31,6 +31,10 @@ fixops:
   asset:
     url: ${ASSET_SERVICE_URL:http://127.0.0.1:8082}
   internal:
+    asset-authz-key: ${ASSET_AUTHZ_KEY:}
+    workorder-authz-key: ${WORKORDER_AUTHZ_KEY:}
+    inventory-authz-key: ${INVENTORY_AUTHZ_KEY:}
+    ai-authz-key: ${AI_AUTHZ_KEY:}
     member-unit-key: ${MEMBER_UNIT_INTERNAL_KEY:}
   verification:
     provider: ${VERIFICATION_PROVIDER:disabled}
@@ -53,7 +57,6 @@ fixops:
     access-minutes: 15
     refresh-days: 7
   demo:
-    email-verification-bypass: ${DEMO_EMAIL_VERIFICATION_BYPASS:false}
     building-approval-bypass: ${DEMO_BUILDING_APPROVAL_BYPASS:false}
   bootstrap:
     platform-email: ${PLATFORM_ADMIN_EMAIL:}
