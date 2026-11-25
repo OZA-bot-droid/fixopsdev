@@ -4,6 +4,7 @@ import { OrganizationProvider } from "../features/member/OrganizationProvider";
 import RoleGuard from "../components/guards/RoleGuard";
 import OrganizationJoinPage from "../features/member/OrganizationJoinPage";
 import MemberManagementPage from "../features/member/MemberManagementPage";
+import LocationManagementPage from "../features/asset/LocationManagementPage";
 import ResidentEnrollmentPage from "../features/member/ResidentEnrollmentPage";
 import ResidentReviewPage from "../features/member/ResidentReviewPage";
 import RosterManagementPage from "../features/member/RosterManagementPage";
@@ -119,7 +120,7 @@ export default function App() {
               <Route path="/ai" element={<ComingSoon name="AI 점검센터" />} />
             </Route>
             <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} requireComplex />}>
-              <Route path="/asset" element={<ComingSoon name="설비·위치" />} />
+              <Route path="/asset" element={<LocationManagementPage />} />
             </Route>
             <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN", "USER"]} requireComplex />}>
               <Route path="/workorder" element={<ComingSoon name="작업 관리" />} />
