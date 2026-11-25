@@ -13,6 +13,8 @@ const nav = [
   { name: "AI 점검센터", url: "/ai", icon: "✧", roles: ["ADMIN", "TECHNICIAN"] },
   { name: "조직 개설", url: "/organizations/apply", icon: "⚙" },
   { name: "조직 가입·초대", url: "/organizations/join", icon: "+" },
+  { name: "단지 등록·관리", url: "/complexes/manage", icon: "◇" },
+  { name: "단지 접근 권한", url: "/complexes/access", icon: "♙", roles: ["ADMIN"], buildingOnly: true },
   { name: "구성원 관리", url: "/members/manage", icon: "♙", roles: ["ADMIN"] },
   { name: "감사 로그", url: "/audit", icon: "≡", roles: ["ADMIN"] },
 ];
@@ -25,6 +27,10 @@ const titles = {
   "/profile": "내 프로필·계정 설정",
   "/audit": "권한 변경 감사 로그",
   "/email-verification": "이메일 인증",
+  "/complexes/register": "단지 등록·관리권 신청",
+  "/complexes/manage": "단지 관리",
+  "/complexes/access": "단지 접근 권한",
+  "/platform/complex-managements": "플랫폼 단지 심사",
 };
 export default function AppLayout() {
   const { user, signOut, signingOut } = useAuth();
@@ -34,8 +40,8 @@ export default function AppLayout() {
     titles[loc.pathname] ||
     nav.find((x) => loc.pathname.startsWith(x.url))?.name ||
     "FixOps";
-  const { activeRole, activeOrganizationId, activeMembershipId, activeComplexId } = useOrganization();
-  const visibleNav = nav.filter(item => item.url === "/member" || (user?.emailVerified === true && (!item.roles || item.roles.includes(activeRole))));
+  const { activeRole, activeOrganizationId, activeMembershipId, activeComplexId, activeOrganizationKind } = useOrganization();
+  const visibleNav = nav.filter(item => item.url === "/member" || (user?.emailVerified === true && (!item.roles || item.roles.includes(activeRole)) && (!item.buildingOnly || activeOrganizationKind === "BUILDING")));
   return (
     <div className="min-h-screen bg-fixops-background text-fixops-text">
       <button
@@ -92,12 +98,17 @@ export default function AppLayout() {
               내 프로필
             </NavLink>
             {user?.platformAdmin && (
+              <>
               <NavLink
                 to="/platform/organizations"
                 className="block rounded-lg px-4 py-3 text-sm text-[#b2bed1] hover:bg-fixops-sidebar-active"
               >
                 플랫폼 조직 승인
               </NavLink>
+              <NavLink to="/platform/complex-managements" className="block rounded-lg px-4 py-3 text-sm text-[#b2bed1] hover:bg-fixops-sidebar-active">
+                플랫폼 단지 심사
+              </NavLink>
+              </>
             )}
           </div>
         </nav>
