@@ -1,5 +1,6 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "../features/member/AuthProvider";
+import EmailVerificationPage from "../features/member/EmailVerificationPage";
 import AppLayout, { ComingSoon } from "../components/layout/AppLayout";
 import {
   LoginPage, SignupPage, PasswordResetPage, MemberHome, OrganizationApply,
@@ -51,10 +52,11 @@ function AuthLifecycleGate({ children }) {
   return children;
 }
 
-function Protected({ children, platform = false }) {
+function Protected({ children, platform = false, verified = false }) {
   const { user, loggedIn } = useAuth();
   if (!loggedIn || !user) return <Navigate to="/login" replace />;
   if (platform && !user.platformAdmin) return <Navigate to="/member" replace />;
+  if (verified && !user.platformAdmin && user.emailVerified !== true) return <Navigate to="/email-verification" replace />;
   return children;
 }
 
@@ -84,6 +86,8 @@ export default function App() {
           <Route element={<Protected><AppLayout /></Protected>}>
             <Route path="/member" element={<MemberHome />} />
             <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/email-verification" element={<EmailVerificationPage />} />
+            <Route element={<Protected verified><Outlet /></Protected>}>
             <Route path="/organizations/apply" element={<OrganizationApply />} />
             <Route path="/organizations/join" element={<UnavailablePage title="조직 가입·초대 수락" />} />
             <Route path="/members/manage" element={<UnavailablePage title="회원·역할 관리" />} />
@@ -93,6 +97,7 @@ export default function App() {
             <Route path="/booking" element={<ComingSoon name="예약 일정" />} />
             <Route path="/inventory" element={<ComingSoon name="부품·재고" />} />
             <Route path="/ai" element={<ComingSoon name="AI 점검센터" />} />
+            </Route>
           </Route>
           <Route element={<Protected platform><AppLayout /></Protected>}>
             <Route path="/platform/organizations" element={<PlatformOrganizations />} />
