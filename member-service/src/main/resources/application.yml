@@ -9,6 +9,10 @@ spring:
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
       timeout: 2s
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   datasource:
     url: ${DB_URL:jdbc:postgresql://127.0.0.1:5432/member_db}
     username: ${DB_USER:member_app}
@@ -22,6 +26,9 @@ spring:
     baseline-on-migrate: false
     locations: classpath:db/migration
 fixops:
+  roster:
+    encryption-key: ${ROSTER_ENCRYPTION_KEY:}
+    lookup-key: ${ROSTER_LOOKUP_KEY:}
   cookie:
     secure: ${AUTH_COOKIE_SECURE:false}
     allowed-origins: ${AUTH_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:8088}
