@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../features/member/AuthProvider";
 import { useOrganization } from "../../features/member/OrganizationProvider";
 import OrganizationSelector from "./OrganizationSelector";
+import ComplexSelector from "./ComplexSelector";
 const nav = [
   { name: "대시보드", url: "/member", icon: "▦" },
   { name: "작업 관리", url: "/workorder", icon: "▤", roles: ["ADMIN", "TECHNICIAN", "USER"] },
@@ -23,6 +24,7 @@ const titles = {
   "/members/manage": "회원·역할 관리",
   "/profile": "내 프로필·계정 설정",
   "/audit": "권한 변경 감사 로그",
+  "/email-verification": "이메일 인증",
 };
 export default function AppLayout() {
   const { user, signOut, signingOut } = useAuth();
@@ -32,7 +34,7 @@ export default function AppLayout() {
     titles[loc.pathname] ||
     nav.find((x) => loc.pathname.startsWith(x.url))?.name ||
     "FixOps";
-  const { activeRole, activeOrganizationId, activeMembershipId } = useOrganization();
+  const { activeRole, activeOrganizationId, activeMembershipId, activeComplexId } = useOrganization();
   const visibleNav = nav.filter(item => item.url === "/member" || (user?.emailVerified === true && (!item.roles || item.roles.includes(activeRole))));
   return (
     <div className="min-h-screen bg-fixops-background text-fixops-text">
@@ -125,19 +127,20 @@ export default function AppLayout() {
         </div>
       </aside>
       <div className="lg:pl-[244px]">
-        <header className="flex min-h-[87px] items-center justify-between border-b border-fixops-border bg-white px-6 pl-16 lg:px-11">
+        <header className="flex min-h-[87px] flex-wrap items-center justify-between gap-3 py-3 border-b border-fixops-border bg-white px-6 pl-16 lg:px-11">
           <p className="text-sm text-fixops-muted">
             FixOps <span className="mx-2">/</span> {title}
           </p>
           <div className="flex flex-wrap items-center gap-3">
           <OrganizationSelector />
+          <ComplexSelector />
           <span className="rounded-full bg-fixops-background px-5 py-2.5 text-[13px] font-semibold">
             {activeRole || (user?.platformAdmin ? "플랫폼 관리자" : "조직 미선택")}
           </span>
           </div>
         </header>
         <main className="mx-auto max-w-[1480px] px-5 py-10 lg:px-11">
-          <Outlet key={`${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}`} />
+          <Outlet key={`${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`} />
         </main>
       </div>
     </div>
