@@ -296,6 +296,7 @@ export function MemberHome() {
   );
 }
 export function OrganizationApply() {
+  const navigate = useNavigate();
   const [name, setName] = useState(""),
     [kind, setKind] = useState("BUILDING"),
     [msg, setMsg] = useState(""),
@@ -327,7 +328,11 @@ export function OrganizationApply() {
               setMsg("");
               setPending(true);
               try {
-                await api.applyOrg({ name, kind });
+                const created = await api.applyOrg({ name: name.trim(), kind });
+                if (kind === "BUILDING" && created?.id != null) {
+                  navigate(`/complexes/register?organizationId=${encodeURIComponent(created.id)}`);
+                  return;
+                }
                 setMsg(
                   "조직 개설 신청이 접수되었습니다. 플랫폼 관리자 승인 후 이용할 수 있습니다.",
                 );
@@ -399,6 +404,7 @@ export function OrganizationApply() {
                   <td className={bodyCell}>{x.kind}</td>
                   <td className={bodyCell}>
                     <StatusBadge status={x.status} />
+                    {x.kind === "BUILDING" && x.status === "PENDING_APPROVAL" && <Link className="ml-3 text-fixops-primary underline" to={`/complexes/register?organizationId=${encodeURIComponent(x.id)}`}>단지 등록</Link>}
                   </td>
                 </tr>
               ))}
@@ -450,6 +456,7 @@ export function PlatformOrganizations() {
       <PageHeader
         title="조직 승인 관리"
         description="플랫폼 관리자가 접수된 조직의 개설 신청을 검토하고 결정합니다."
+        action={<Link to="/platform/complex-managements" className="font-semibold text-fixops-primary underline">단지 관리권 심사</Link>}
       />
       {error && (
         <div className="mb-5">
@@ -487,7 +494,7 @@ export function PlatformOrganizations() {
                     <div className="flex gap-2">
                       <Button
                         onClick={() =>
-                          setSelected({ id: x.id, name: x.name, approve: true })
+                          setSelected({ id: x.id, name: x.name, kind: x.kind, approve: true })
                         }
                       >
                         승인
@@ -519,10 +526,10 @@ export function PlatformOrganizations() {
         open={!!selected}
         title={selected?.approve ? "조직 개설 승인" : "조직 개설 반려"}
         description={`${selected?.name || ""} 조직에 대한 결정을 확인하세요.`}
-        onClose={() => setSelected(null)}
+        onClose={() => { if (!busy) setSelected(null); }}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setSelected(null)}>
+            <Button variant="secondary" disabled={busy} onClick={() => setSelected(null)}>
               취소
             </Button>
             <Button
@@ -541,8 +548,8 @@ export function PlatformOrganizations() {
       >
         {selected?.approve ? (
           <Alert>
-            조직 승인 시 신청자에게 첫 ADMIN 역할이 부여됩니다. 관리권 증빙을
-            반드시 검토하세요.
+            조직 승인 시 신청자에게 첫 ADMIN 역할이 부여됩니다.
+            {selected.kind === "BUILDING" && <> 공동주택 조직은 단지 관리권 심사를 먼저 완료해야 합니다. <Link to="/platform/complex-managements" className="underline">단지 심사로 이동</Link></>}
           </Alert>
         ) : (
           <Field
