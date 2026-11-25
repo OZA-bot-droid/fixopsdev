@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import * as api from "./memberApi";
+import MyOrganizationsCard from "./MyOrganizationsCard";
 import { explainError as explain } from "../../api/errors";
 import {
   Alert,
@@ -620,6 +621,7 @@ export function ProfilePage() {
             </div>
           </Card>
 
+          <MyOrganizationsCard />
           <Card className="p-7">
             <h2
               className="
