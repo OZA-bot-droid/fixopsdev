@@ -40,6 +40,8 @@
 | PATCH | `/api/platform/organizations/{id}/decision` | PLATFORM_ADMIN 승인/거절 | P0 |
 | GET | `/api/complexes/search?regionCode=...&q=...` | K-apt 후보, 서버 키 보유 | P0 |
 | POST | `/api/organizations/{id}/complexes` | 조직 ADMIN 또는 조직신청 흐름, 중복 검증 | P0 |
+| GET | `/api/platform/complex-managements/{id}/address-candidates` | PLATFORM_ADMIN, 주소 중복 후보 조회 | P0 |
+| PATCH | `/api/platform/complex-managements/{id}/decision` | PLATFORM_ADMIN, 승인/거절 및 별개 단지 확인 | P0 |
 | POST | `/api/organizations/{id}/join-requests` | 인증 사용자 | P0 |
 | POST | `/api/organizations/{id}/invitations` | ADMIN | P0 |
 | POST | `/api/invitations/accept` | 초대된 계정 | P0 |
@@ -139,7 +141,8 @@
 | 403 | PLATFORM_ADMIN_REQUIRED | 플랫폼 관리자 권한 필요 (Member) |
 | 404 | RESOURCE_NOT_FOUND | 리소스 미존재 또는 비공개 정책 |
 | 409 | EMAIL_ALREADY_EXISTS | 이메일 중복 |
-| 409 | COMPLEX_ALREADY_REGISTERED | 동일 K-apt 코드 또는 주소 중복 후보 검토 필요 (Member) |
+| 409 | COMPLEX_ALREADY_REGISTERED | 동일 단지의 활성 관리권 중복 (Member) |
+| 409 | COMPLEX_ADDRESS_REVIEW_REQUIRED | 동일 주소의 다른 단지 후보 존재; 플랫폼 관리자의 별개 단지 확인 필요 (Member) |
 | 409 | BUILDING_MANAGEMENT_VERIFICATION_REQUIRED | 검증된 단지 관리권 없이 BUILDING 조직 승인 불가 (Member) |
 | 409 | ROSTER_IMPORT_CONFLICT | 명부 버전 충돌 또는 FULL 누락 확인 미완료; 완료 작업 재커밋은 멱등 성공 (Member) |
 | 409 | BOOKING_CONFLICT | 작업자 겹침·작업당 활성 예약 중복 |
@@ -157,6 +160,10 @@
 미분류 HTTP 오류의 호환 fallback은 `REQUEST_FAILED`이며 원래 HTTP 상태를 유지한다. Member의 401은 `WWW-Authenticate: Bearer`, 오류 응답은 `Cache-Control: no-store`를 적용한다. 429는 반복 자동 재시도를 금지하고 제한 해제 후 명시적 재요청한다. 413/422는 파일 및 입력 수정 안내, 409는 상태 재조회 또는 누락 검토를 안내한다. 500/503은 인증 만료로 처리하지 않는다.
 
 프론트는 503을 세션 만료로 간주하지 않는다. 403 업무 권한 거부를 자동 Refresh로 처리하지 않는다. 잘못된 세션 오류가 확인되면 로컬 인증 폐기. `SESSION_REVOKED`는 기존 호환 처리 코드로 프론트에서 인식하지만 이번 교체안은 별도 발급하지 않는다. 위 표는 목표 계약과 이번 인증 코드의 주요 반환값을 명시한 것이며 모든 서비스의 오류 핸들러를 실제 실행 검증했다는 의미가 아니다.
+
+### 4.1 단지 주소 충돌 심사
+
+동일 주소는 중복 후보일 뿐 단지 동일성의 확정 근거가 아니다. 동일 K-apt 코드는 기존 물리 단지 ID를 재사용하며 활성 관리권 중복은 금지한다. 주소 후보가 존재하면 PLATFORM_ADMIN은 후보 조회 후 증빙을 검토하고 승인 요청에 `confirmDistinctAddress: true` 및 `reason`을 전달한다. 확인은 서버에서 승인 직전 재검증하고 V8의 `address_collision_confirmed`와 심사 이력을 저장한다. 확인값은 생략 시 false이며 자동 병합은 금지한다. 관리권 이전은 별도 계약이다.
 
 ## 5. 참조 데이터·상태 정책
 
