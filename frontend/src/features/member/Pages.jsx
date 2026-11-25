@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import * as api from "./memberApi";
+import { explainError as explain } from "../../api/errors";
 import {
   Alert,
   Button,
@@ -12,12 +13,6 @@ import {
   StatusBadge,
 } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
-const explain = (e) =>
-  e.response?.data?.error?.message ||
-  e.response?.data?.error?.code ||
-  e.response?.data?.message ||
-  e.message ||
-  "요청에 실패했습니다.";
 const titleCell = "px-5 py-4 text-left text-xs font-semibold text-fixops-muted";
 const bodyCell = "px-5 py-4 text-[13px]";
 function AuthShell({ title, description, children }) {
@@ -157,7 +152,7 @@ export function SignupPage() {
     [error, setError] = useState(""),
     [pending, setPending] = useState(false);
   return (
-    <AuthShell title="회원가입·이메일 인증">
+    <AuthShell title="회원가입">
       <form
         className="grid gap-5"
         onSubmit={async (e) => {
@@ -170,7 +165,7 @@ export function SignupPage() {
             setMsg(
               v.emailVerified
                 ? "계정이 생성되었습니다. 로그인할 수 있습니다."
-                : "계정이 생성되었습니다. 이메일 인증 기능은 추후 연동됩니다.",
+                : "계정이 생성되었습니다. 로그인 후 이메일 인증을 완료해 주세요.",
             );
           } catch (err) {
             setError(explain(err));
@@ -208,7 +203,7 @@ export function SignupPage() {
           onChange={(e) => setPassword(e.target.value)}
         />
         <p className="text-xs text-fixops-muted">
-          Figma 인증번호 입력 UI는 이메일 발송·검증 API 준비 후 활성화합니다.
+          계정 생성 후 로그인하여 이메일 인증을 완료해 주세요.
         </p>
         {error && <Alert tone="error">{error}</Alert>}
         {msg && <Alert tone="success">{msg}</Alert>}
@@ -252,6 +247,9 @@ export function MemberHome() {
         title="대시보드"
         description="조직 운영과 내 계정 상태를 한눈에 확인하세요."
       />
+      {user?.emailVerified !== true && !user?.platformAdmin && (
+        <div className="mb-5"><Alert>이메일 인증이 필요합니다. <Link to="/email-verification" className="font-semibold underline">이메일 인증하기</Link></Alert></div>
+      )}
       <div className="grid gap-5 lg:grid-cols-3">
         {[
           { name: "내 조직 수", value: user?.memberships?.length || 0 },
@@ -604,6 +602,8 @@ export function ProfilePage() {
                 readOnly
               />
 
+              <Field label="이메일 인증" value={user?.emailVerified === true ? "인증 완료" : "미인증"} disabled readOnly />
+              {user?.emailVerified !== true && <Link to="/email-verification" className="text-sm font-semibold text-fixops-primary">이메일 인증하기 →</Link>}
               <Field
                 label="플랫폼 관리자"
                 value={user?.platformAdmin ? "예" : "아니오"}
