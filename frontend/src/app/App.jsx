@@ -2,6 +2,8 @@ import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "../features/member/AuthProvider";
 import { OrganizationProvider } from "../features/member/OrganizationProvider";
 import RoleGuard from "../components/guards/RoleGuard";
+import OrganizationJoinPage from "../features/member/OrganizationJoinPage";
+import MemberManagementPage from "../features/member/MemberManagementPage";
 import EmailVerificationPage from "../features/member/EmailVerificationPage";
 import AppLayout, { ComingSoon } from "../components/layout/AppLayout";
 import {
@@ -92,9 +94,9 @@ export default function App() {
             <Route path="/email-verification" element={<EmailVerificationPage />} />
             <Route element={<Protected verified><Outlet /></Protected>}>
             <Route path="/organizations/apply" element={<OrganizationApply />} />
-            <Route path="/organizations/join" element={<UnavailablePage title="조직 가입·초대 수락" />} />
+            <Route path="/organizations/join" element={<OrganizationJoinPage />} />
             <Route element={<RoleGuard roles={["ADMIN"]} />}>
-              <Route path="/members/manage" element={<UnavailablePage title="회원·역할 관리" />} />
+              <Route path="/members/manage" element={<MemberManagementPage />} />
               <Route path="/audit" element={<UnavailablePage title="권한 변경 감사 로그" />} />
             </Route>
             <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} />}>
