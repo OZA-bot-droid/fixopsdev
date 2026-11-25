@@ -55,7 +55,7 @@ public class ResidentEnrollmentService {
         db.update("insert into audit_logs(actor_id,operation,target_type,target_id,organization_id,before_state,after_state) values (?,?,'resident_enrollment',?,?,?,?)",actor,operation,Long.toString(id),org,before,after);
     }
     private boolean pendingRegistration(long entry){
-        return exists("select exists(select 1 from resident_enrollments n join resident_registration_codes c on c.id=n.registration_code_id where c.roster_entry_id=? and n.status='PENDING_REVIEW')",entry);
+        return exists("select exists(select 1 from resident_enrollments n join roster_entries e on e.roster_id=n.roster_id and e.building_no=n.building_no and e.unit_no=n.unit_no and e.contact_lookup_hmac=n.contact_lookup_hmac where e.id=? and n.status='PENDING_REVIEW')",entry);
     }
     private void codeAudit(long actor,long org,long id,String operation,String before,String after){
         db.update("insert into audit_logs(actor_id,operation,target_type,target_id,organization_id,before_state,after_state) values (?,?,'resident_registration_code',?,?,?,?)",actor,operation,Long.toString(id),org,before,after);
@@ -79,7 +79,7 @@ public class ResidentEnrollmentService {
         return db.queryForList("""
             select e.id,e.building_no,e.unit_no,e.name,
               exists(select 1 from resident_units u where u.roster_entry_id=e.id and u.status='ACTIVE') as linked,
-              exists(select 1 from resident_enrollments n join resident_registration_codes rc on rc.id=n.registration_code_id where rc.roster_entry_id=e.id and n.status='PENDING_REVIEW') as pending_review,
+              exists(select 1 from resident_enrollments n where n.roster_id=e.roster_id and n.building_no=e.building_no and n.unit_no=e.unit_no and n.contact_lookup_hmac=e.contact_lookup_hmac and n.status='PENDING_REVIEW') as pending_review,
               c.id as code_id,c.expires_at
             from roster_entries e join resident_rosters r on r.id=e.roster_id
             left join resident_registration_codes c on c.roster_entry_id=e.id and c.consumed_at is null and c.revoked_at is null and c.expires_at>now()
@@ -180,6 +180,8 @@ public class ResidentEnrollmentService {
         if(!"PENDING_VERIFICATION".equals(row.get("status")))throw conflict();
         if(!verification.consume(actor,"RESIDENT",(UUID)row.get("challenge_id"),code,null))return Map.of("verified",false);
 
+        // Check only after proof of contact, avoiding disclosure of roster membership at issuance.
+        if(exists("select exists(select 1 from resident_enrollments where id<>? and organization_id=? and complex_id=? and roster_id=? and building_no=? and unit_no=? and contact_lookup_hmac=? and status='PENDING_REVIEW')",id,org,complex,row.get("roster_id"),row.get("building_no"),row.get("unit_no"),row.get("contact_lookup_hmac")))throw conflict();
         db.update("update resident_enrollments set status='PENDING_REVIEW',verified_at=now() where id=?",id);
         audit(actor,org,id,"RESIDENT_OTP_VERIFIED","PENDING_VERIFICATION","PENDING_REVIEW");
         boolean approved=connect(actor,org,complex,id,row,true);
