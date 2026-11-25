@@ -38,6 +38,20 @@ public class ResidentEnrollmentService {
     private void audit(long actor,long org,long id,String operation,String before,String after){
         db.update("insert into audit_logs(actor_id,operation,target_type,target_id,organization_id,before_state,after_state) values (?,?,'resident_enrollment',?,?,?,?)",actor,operation,Long.toString(id),org,before,after);
     }
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> enrollable(long actor,String q,int page,int size){
+        if(!exists("select exists(select 1 from members where id=? and email_verified=true)",actor))throw denied();
+        return db.queryForList("""
+            select c.id,c.display_name,c.road_address
+            from apartment_complexes c
+            where c.verification_status='VERIFIED'
+              and exists(select 1 from complex_managements cm join organizations o on o.id=cm.organization_id
+                  join resident_rosters r on r.organization_id=o.id and r.complex_id=c.id
+                  where cm.complex_id=c.id and cm.status='ACTIVE' and o.status='ACTIVE' and r.status='ACTIVE')
+              and (strpos(lower(c.display_name),lower(?))>0 or strpos(lower(c.road_address),lower(?))>0)
+            order by c.display_name,c.id limit ? offset ?
+            """,q,q,size,(long)page*size);
+    }
     @Transactional
     public Map<String,Object> start(long actor,long complex,String building,String unit,String contact){
         long org=lockScope(complex);
