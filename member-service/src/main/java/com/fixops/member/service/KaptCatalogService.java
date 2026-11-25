@@ -10,8 +10,9 @@ public class KaptCatalogService {
     private final JdbcTemplate db;
     private final TransactionTemplate tx;
     private final KaptClient kapt;
-    public KaptCatalogService(JdbcTemplate db, TransactionTemplate tx, KaptClient kapt) {
-        this.db = db; this.tx = tx; this.kapt = kapt;
+    private final KaptSearchCache cache;
+    public KaptCatalogService(JdbcTemplate db, TransactionTemplate tx, KaptClient kapt, KaptSearchCache cache) {
+        this.db = db; this.tx = tx; this.kapt = kapt; this.cache = cache;
     }
 
     public KaptClient.Search search(String region, String q, int page, int size) {
@@ -19,13 +20,16 @@ public class KaptCatalogService {
         var local = tx.execute(status -> {
             // A single read transaction with a shared advisory lock prevents a concurrent replacement.
             db.queryForList("select pg_advisory_xact_lock_shared(60421, ?)", Integer.parseInt(region.substring(0,2)));
-            Boolean ready = db.queryForObject("""
-                select exists(select 1 from kapt_catalog_sync
-                  where province_code=? and synced_at > now()-interval '7 days')
-                """, Boolean.class, region.substring(0,2));
-            if (!Boolean.TRUE.equals(ready)) return Optional.<KaptClient.Search>empty();
+            var versions = db.queryForList("""
+                select snapshot_version::text from kapt_catalog_sync
+                  where province_code=? and synced_at > now()-interval '7 days'
+                """, String.class, region.substring(0,2));
+            if (versions.isEmpty()) return Optional.<KaptClient.Search>empty();
             String needle = KaptClient.normalizedName(q.trim());
             String prefix = region + "%";
+            String cacheKey = KaptSearchCache.key(versions.getFirst(), region, needle, page, size);
+            var cached = cache.get(cacheKey, page, size);
+            if (cached.isPresent()) return cached;
             Integer total = db.queryForObject("""
                 select count(*)::int from kapt_complex_catalog
                  where bjd_code like ? and strpos(normalized_name, ?) > 0
@@ -38,7 +42,9 @@ public class KaptCatalogService {
                 """, (rs,n) -> new KaptClient.SearchItem(rs.getString(1),rs.getString(2),
                     rs.getString(3),rs.getString(4),rs.getString(5)),
                 prefix, needle, size, (page-1L)*size);
-            return Optional.of(new KaptClient.Search(rows,page,total));
+            var result = new KaptClient.Search(rows,page,total);
+            cache.put(cacheKey, result);
+            return Optional.of(result);
         });
         return local.orElseGet(() -> kapt.search(region,q,page,size));
     }
@@ -67,8 +73,8 @@ public class KaptCatalogService {
                     ps.setString(4,row.bjdCode()); ps.setString(5,row.regionName()); ps.setString(6,row.roadAddress());
                 });
             db.update("""
-                insert into kapt_catalog_sync(province_code,synced_at,item_count) values (?,now(),?)
-                on conflict(province_code) do update set synced_at=excluded.synced_at,item_count=excluded.item_count
+                insert into kapt_catalog_sync(province_code,synced_at,item_count,snapshot_version) values (?,now(),?,nextval('kapt_catalog_snapshot_version_seq'))
+                on conflict(province_code) do update set synced_at=excluded.synced_at,item_count=excluded.item_count,snapshot_version=excluded.snapshot_version
                 """,province,rows.size());
         });
         return rows.size();
