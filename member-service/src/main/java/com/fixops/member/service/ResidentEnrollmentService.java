@@ -54,17 +54,23 @@ public class ResidentEnrollmentService {
     private void audit(long actor,long org,long id,String operation,String before,String after){
         db.update("insert into audit_logs(actor_id,operation,target_type,target_id,organization_id,before_state,after_state) values (?,?,'resident_enrollment',?,?,?,?)",actor,operation,Long.toString(id),org,before,after);
     }
+    private boolean pendingRegistration(long entry){
+        return exists("select exists(select 1 from resident_enrollments n join resident_registration_codes c on c.id=n.registration_code_id where c.roster_entry_id=? and n.status='PENDING_REVIEW')",entry);
+    }
+    private void codeAudit(long actor,long org,long id,String operation,String before,String after){
+        db.update("insert into audit_logs(actor_id,operation,target_type,target_id,organization_id,before_state,after_state) values (?,?,'resident_registration_code',?,?,?,?)",actor,operation,Long.toString(id),org,before,after);
+    }
     @Transactional
     public Map<String,Object> issueRegistrationCode(long actor,long complex,long entry){
         long org=lockScope(complex);admin(actor,org,complex);
         var rows=db.queryForList("select e.id from roster_entries e join resident_rosters r on r.id=e.roster_id where e.id=? and r.organization_id=? and r.complex_id=? and r.status='ACTIVE' and e.status='ACTIVE' for update of e",entry,org,complex);
         if(rows.isEmpty())throw missing();
-        if(exists("select exists(select 1 from resident_units where roster_entry_id=? and status='ACTIVE')",entry))throw conflict();
+        if(pendingRegistration(entry)||exists("select exists(select 1 from resident_units where roster_entry_id=? and status='ACTIVE')",entry))throw conflict();
         db.update("update resident_registration_codes set revoked_at=now() where roster_entry_id=? and consumed_at is null and revoked_at is null",entry);
         byte[] random=new byte[16];registrationRandom.nextBytes(random);
         String code=HexFormat.of().withUpperCase().formatHex(random);
         Long id=db.queryForObject("insert into resident_registration_codes(roster_entry_id,organization_id,complex_id,code_hash,issued_by,expires_at) values (?,?,?,?,?,now()+interval '24 hours') returning id",Long.class,entry,org,complex,registrationHash(code),actor);
-        audit(actor,org,id,"RESIDENT_CODE_ISSUE",null,"ISSUED");
+        codeAudit(actor,org,id,"RESIDENT_CODE_ISSUE",null,"ISSUED");
         return Map.of("id",id,"code",code,"expiresInSeconds",86400);
     }
     @Transactional
@@ -73,6 +79,7 @@ public class ResidentEnrollmentService {
         return db.queryForList("""
             select e.id,e.building_no,e.unit_no,e.name,
               exists(select 1 from resident_units u where u.roster_entry_id=e.id and u.status='ACTIVE') as linked,
+              exists(select 1 from resident_enrollments n join resident_registration_codes rc on rc.id=n.registration_code_id where rc.roster_entry_id=e.id and n.status='PENDING_REVIEW') as pending_review,
               c.id as code_id,c.expires_at
             from roster_entries e join resident_rosters r on r.id=e.roster_id
             left join resident_registration_codes c on c.roster_entry_id=e.id and c.consumed_at is null and c.revoked_at is null and c.expires_at>now()
@@ -84,7 +91,7 @@ public class ResidentEnrollmentService {
     public void revokeRegistrationCode(long actor,long complex,long id){
         long org=lockScope(complex);admin(actor,org,complex);
         if(db.update("update resident_registration_codes set revoked_at=now() where id=? and organization_id=? and complex_id=? and consumed_at is null and revoked_at is null",id,org,complex)!=1)throw conflict();
-        audit(actor,org,id,"RESIDENT_CODE_REVOKE","ISSUED","REVOKED");
+        codeAudit(actor,org,id,"RESIDENT_CODE_REVOKE","ISSUED","REVOKED");
     }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> enrollable(long actor,String q,int page,int size){
@@ -125,6 +132,7 @@ public class ResidentEnrollmentService {
         }
         var row=rows.getFirst();
         long codeId=number(row,"registration_code_id"),entry=number(row,"entry_id");
+        if(pendingRegistration(entry))throw conflict();
         // Reject incompatible memberships before consuming the credential.
         if(exists("select exists(select 1 from organization_members where organization_id=? and member_id=? and (role<>'USER' or status<>'ACTIVE'))",org,actor))throw conflict();
         db.update("update resident_registration_codes set consumed_by=?,consumed_at=now() where id=?",actor,codeId);
