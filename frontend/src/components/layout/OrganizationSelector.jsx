@@ -7,7 +7,7 @@ export default function OrganizationSelector() {
       value={activeOrganizationId == null ? "" : String(activeOrganizationId)}
       onChange={e => selectOrganization(e.target.value)}>
       <option value="">{memberships.length ? "조직 선택" : "소속 조직 없음"}</option>
-      {memberships.map(m => <option key={m.membershipId} value={String(m.organizationId)}>{m.organizationName || "조직 #" + m.organizationId} · {m.role}</option>)}
+      {memberships.map(m => <option key={m.membershipId} value={String(m.organizationId)}>{m.organizationName || "조직 #" + m.organizationId} · {m.organizationKind === "BUILDING" ? "공동주택" : m.organizationKind === "FACTORY" ? "공장" : "유형 미확인"} · {m.role}</option>)}
     </select>
   </label>;
 }
