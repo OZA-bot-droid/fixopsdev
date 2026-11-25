@@ -28,6 +28,11 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
   },[preview]);
   const visibleUnits=useMemo(()=>groups.filter(g=>!buildingFilter||g.code===buildingFilter).flatMap(g=>g.units),[groups,buildingFilter]);
   const selectedSet=useMemo(()=>new Set(selected),[selected]);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const [page,setPage]=useState(0);
+  const [excludedPage,setExcludedPage]=useState(0);
+  const [lookedUp,setLookedUp]=useState(null);
   const blockers=[
     ...(locationsLoading?["위치 목록 조회 중"]:locationsError?["위치 목록 조회 실패 — 새로고침 필요"]:!roots.length?["단지 루트 등록 필요"]:!effectiveRoot?["등록할 단지 루트 선택 필요"]:[]),
     ...(!selected.length?["등록할 세대 선택 필요"]:[]),
@@ -41,12 +46,7 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
     setSelected(old=>checked?[...new Set([...old,...ids])]:old.filter(id=>!ids.has(id)));
     setConfirmed(false);
   }
-  const [error,setError]=useState("");
-  const [notice,setNotice]=useState("");
-  const [page,setPage]=useState(0);
-  const [excludedPage,setExcludedPage]=useState(0);
-  const [lookedUp,setLookedUp]=useState(null);
-  function change(key,value){setParcel(p=>({...p,[key]:value}));setPreview(null);setSelected([]);setConfirmed(false);setNotice("");setError("");}
+  function change(key,value){setParcel(p=>({...p,[key]:value}));setPreview(null);setSelected([]);setConfirmed(false);setLookedUp(null);setNotice("");setError("");}
   async function autoFill(){
     if(!start("hint"))return;
     setError("");setNotice("");setPreview(null);setSelected([]);setConfirmed(false);setLookedUp(null);
@@ -60,7 +60,7 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
   }
   async function lookup(e){
     e.preventDefault();if(!start("lookup"))return;
-    setError("");setNotice("");setPreview(null);setSelected([]);setConfirmed(false);setPage(0);setExcludedPage(0);setBuildingFilter("");
+    setError("");setNotice("");setPreview(null);setSelected([]);setConfirmed(false);setLookedUp(null);setPage(0);setExcludedPage(0);setBuildingFilter("");
     try{
       const params={...parcel,bun:parcel.bun.padStart(4,"0"),ji:parcel.ji.padStart(4,"0")};
       const data=await previewBuildingUnits(organizationId,complexId,params);
