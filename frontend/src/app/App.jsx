@@ -1,5 +1,7 @@
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "../features/member/AuthProvider";
+import { OrganizationProvider } from "../features/member/OrganizationProvider";
+import RoleGuard from "../components/guards/RoleGuard";
 import EmailVerificationPage from "../features/member/EmailVerificationPage";
 import AppLayout, { ComingSoon } from "../components/layout/AppLayout";
 import {
@@ -56,7 +58,7 @@ function Protected({ children, platform = false, verified = false }) {
   const { user, loggedIn } = useAuth();
   if (!loggedIn || !user) return <Navigate to="/login" replace />;
   if (platform && !user.platformAdmin) return <Navigate to="/member" replace />;
-  if (verified && !user.platformAdmin && user.emailVerified !== true) return <Navigate to="/email-verification" replace />;
+  if (verified && user.emailVerified !== true) return <Navigate to="/email-verification" replace />;
   return children;
 }
 
@@ -76,6 +78,7 @@ function AuthNotice() {
 export default function App() {
   return (
     <AuthProvider>
+      <OrganizationProvider>
       <AuthNotice />
       <AuthLifecycleGate>
         <Routes>
@@ -90,13 +93,19 @@ export default function App() {
             <Route element={<Protected verified><Outlet /></Protected>}>
             <Route path="/organizations/apply" element={<OrganizationApply />} />
             <Route path="/organizations/join" element={<UnavailablePage title="조직 가입·초대 수락" />} />
-            <Route path="/members/manage" element={<UnavailablePage title="회원·역할 관리" />} />
-            <Route path="/audit" element={<UnavailablePage title="권한 변경 감사 로그" />} />
-            <Route path="/asset" element={<ComingSoon name="설비·위치" />} />
-            <Route path="/workorder" element={<ComingSoon name="작업 관리" />} />
-            <Route path="/booking" element={<ComingSoon name="예약 일정" />} />
-            <Route path="/inventory" element={<ComingSoon name="부품·재고" />} />
-            <Route path="/ai" element={<ComingSoon name="AI 점검센터" />} />
+            <Route element={<RoleGuard roles={["ADMIN"]} />}>
+              <Route path="/members/manage" element={<UnavailablePage title="회원·역할 관리" />} />
+              <Route path="/audit" element={<UnavailablePage title="권한 변경 감사 로그" />} />
+            </Route>
+            <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} />}>
+              <Route path="/asset" element={<ComingSoon name="설비·위치" />} />
+              <Route path="/inventory" element={<ComingSoon name="부품·재고" />} />
+              <Route path="/ai" element={<ComingSoon name="AI 점검센터" />} />
+            </Route>
+            <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN", "USER"]} />}>
+              <Route path="/workorder" element={<ComingSoon name="작업 관리" />} />
+              <Route path="/booking" element={<ComingSoon name="예약 일정" />} />
+            </Route>
             </Route>
           </Route>
           <Route element={<Protected platform><AppLayout /></Protected>}>
@@ -105,6 +114,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthLifecycleGate>
+      </OrganizationProvider>
     </AuthProvider>
   );
 }
