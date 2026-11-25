@@ -1,13 +1,15 @@
 import api, { unwrap } from "../../api/client";
 
+const KAPT_TIMEOUT = 25000;
+
 export const searchComplexes = async (regionCode, q = "", page = 1, size = 20, signal) =>
-  unwrap(await api.get("/complexes/search", { params: { regionCode, q, page, size }, signal }));
+  unwrap(await api.get("/complexes/search", { params: { regionCode, q, page, size }, timeout: KAPT_TIMEOUT, signal }));
 export const getKaptComplex = async (kaptCode, signal) =>
-  unwrap(await api.get(`/complexes/kapt/${encodeURIComponent(kaptCode)}`, { signal }));
+  unwrap(await api.get(`/complexes/kapt/${encodeURIComponent(kaptCode)}`, { timeout: KAPT_TIMEOUT, signal }));
 export const registerComplex = async (organizationId, data) =>
   unwrap(await api.post(`/organizations/${organizationId}/complexes`, {
     kaptCode: data.kaptCode || null, displayName: data.displayName, roadAddress: data.roadAddress,
-  }));
+  }, { timeout: data.kaptCode ? KAPT_TIMEOUT : 10000 }));
 export const myComplexes = async (organizationId, signal) =>
   unwrap(await api.get(`/organizations/${organizationId}/complexes/mine`, { signal }));
 export const pendingComplexes = async (page = 0, size = 20, signal) =>

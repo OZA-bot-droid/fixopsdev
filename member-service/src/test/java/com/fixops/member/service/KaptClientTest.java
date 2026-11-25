@@ -2,6 +2,11 @@ package com.fixops.member.service;
 
 import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Flow;
+import java.util.concurrent.CompletionException;
 import org.springframework.web.server.ResponseStatusException;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -28,5 +33,52 @@ class KaptClientTest {
     @Test void rejectsUpstreamError() {
         assertThrows(ResponseStatusException.class, () -> client.parseBody(
             "{\"response\":{\"header\":{\"resultCode\":\"30\"}}}".getBytes(StandardCharsets.UTF_8), "list"));
+    }
+    @Test void mapsRegionCodesToCorrectRequests() {
+        String[][] cases = {{"11","getSidoAptList4","sidoCode"},
+            {"11680","getSigunguAptList4","sigunguCode"},
+            {"1168010100","getLegaldongAptList4","bjdCode"}};
+        for (String[] row : cases) {
+            var r = client.listRequest(row[0], "", 1, 20);
+            assertEquals("AptListService4/" + row[1], r.path());
+            assertEquals(Map.of(row[2],row[0],"pageNo","1","numOfRows","20"), r.params());
+            var uri = client.requestUri(r.path(), r.params());
+            assertTrue(uri.getRawQuery().contains(row[2] + "=" + row[0]));
+            assertTrue(uri.getRawQuery().contains("dataType=JSON"));
+        }
+        assertThrows(ResponseStatusException.class, () -> client.listRequest("111", "", 1, 20));
+    }
+    @Test void encodesServiceKeyExactlyOnce() {
+        var special = new KaptClient("abc+def/ghi=");
+        var uri = special.requestUri("AptListService4/getSidoAptList4", Map.of("sidoCode","11"));
+        assertTrue(uri.getRawQuery().contains("serviceKey=abc%2Bdef%2Fghi%3D"));
+        assertFalse(uri.getRawQuery().contains("%25"));
+    }
+    @Test void rejectsMalformedAndNonJsonResponses() {
+        for (String response : List.of("<html>error</html>", "{", "null", "{}")) {
+            assertThrows(ResponseStatusException.class, () ->
+                client.parseBody(response.getBytes(StandardCharsets.UTF_8), "list"));
+        }
+    }
+    @Test void rejectsOversizedBodyAndCancelsSubscription() {
+        var subscriber = new KaptClient.LimitedBodySubscriber();
+        var cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+        subscriber.onSubscribe(new Flow.Subscription() {
+            public void request(long n) {}
+            public void cancel() { cancelled.set(true); }
+        });
+        subscriber.onNext(List.of(ByteBuffer.allocate(2 * 1024 * 1024 + 1)));
+        assertTrue(cancelled.get());
+        assertThrows(CompletionException.class, () -> subscriber.getBody().toCompletableFuture().join());
+    }
+    @Test void acceptsBodyAtSizeLimit() {
+        var subscriber = new KaptClient.LimitedBodySubscriber();
+        subscriber.onSubscribe(new Flow.Subscription() {
+            public void request(long n) {}
+            public void cancel() {}
+        });
+        subscriber.onNext(List.of(ByteBuffer.allocate(2 * 1024 * 1024)));
+        subscriber.onComplete();
+        assertEquals(2 * 1024 * 1024, subscriber.getBody().toCompletableFuture().join().length);
     }
 }

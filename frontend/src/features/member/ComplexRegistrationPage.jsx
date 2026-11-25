@@ -27,6 +27,7 @@ export default function ComplexRegistrationPage() {
   const [error, setError] = useState("");
   const detailRequest = useRef(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailFailed, setDetailFailed] = useState(false);
   const pending = useRef(false);
   const mounted = useRef(false);
   useEffect(() => {
@@ -60,6 +61,7 @@ export default function ComplexRegistrationPage() {
     detailRequest.current?.abort();
     detailRequest.current = null;
     setDetailLoading(false);
+    setDetailFailed(false);
   }
   async function choose(item) {
     resetDetail();
@@ -74,19 +76,19 @@ export default function ComplexRegistrationPage() {
         setForm({ kaptCode: detail.kaptCode, displayName: detail.kaptName, roadAddress: detail.roadAddress });
       }
     } catch (e) {
-      if (!controller.signal.aborted && mounted.current) setError(explainError(e));
+      if (!controller.signal.aborted && mounted.current) { setDetailFailed(true); setError(explainError(e)); }
     } finally {
       if (!controller.signal.aborted && mounted.current) setDetailLoading(false);
     }
   }
   async function register() {
-    if (detailLoading || !selectedOrg || pending.current || !form.displayName.trim() || !form.roadAddress.trim()) return;
+    if (detailLoading || detailFailed || !selectedOrg || pending.current || !form.displayName.trim() || !form.roadAddress.trim()) return;
     pending.current = true; setBusy(true); setError(""); setNotice("");
     try {
       const data = await registerComplex(selectedOrg.id, { kaptCode: form.kaptCode, displayName: form.displayName.trim(), roadAddress: form.roadAddress.trim() });
       if (!mounted.current) return;
       setNotice("단지 관리권 신청이 접수되었습니다. 신청 #" + data.managementId + " · 플랫폼 관리자 검토 대기");
-      setForm(initialForm); setConfirming(false);
+      resetDetail(); setForm(initialForm); setConfirming(false);
       if (String(selectedOrg.id) === String(activeOrganizationId)) reloadComplexes();
     } catch (e) { if (mounted.current) setError(explainError(e)); }
     finally { pending.current = false; if (mounted.current) setBusy(false); }
@@ -123,15 +125,16 @@ export default function ComplexRegistrationPage() {
       </Card>
       <Card className="grid gap-4 p-6">
         <div className="flex items-center justify-between"><h2 className="font-bold">단지 등록 정보</h2><Button variant="secondary" disabled={busy} onClick={() => { resetDetail(); setForm(initialForm); setError(""); }}>직접 등록</Button></div>
-        <form className="grid gap-4" onSubmit={e => { e.preventDefault(); setError(""); setConfirming(true); }}>
+        <form className="grid gap-4" onSubmit={e => { e.preventDefault(); if (busy || detailLoading || detailFailed || !selectedOrg) return; setError(""); setConfirming(true); }}>
           {detailLoading && <p role="status">공동주택 상세정보 조회 중…</p>}
+          {detailFailed && <><Alert tone="error">공식 단지 정보를 조회하지 못했습니다. 재조회하거나 직접 등록으로 전환해 주세요.</Alert><Button type="button" variant="secondary" disabled={busy || detailLoading} onClick={() => choose({ kaptCode: form.kaptCode, kaptName: form.displayName })}>상세정보 재조회</Button></>}
           {form.kaptCode && <Field label="K-apt 코드" value={form.kaptCode} readOnly />}
           <Field label="단지명" required maxLength={200} disabled={busy || detailLoading} value={form.displayName} onChange={e => setForm(f => ({ ...f, displayName: e.target.value }))} />
           <Field label="도로명 주소" required maxLength={500} disabled={busy || detailLoading} value={form.roadAddress} onChange={e => setForm(f => ({ ...f, roadAddress: e.target.value }))} />
           <Alert>{form.kaptCode ? "서버가 K-apt 상세 정보를 재조회합니다. 공식 정보가 확인되지 않으면 수동 심사 대상으로 등록됩니다." : "직접 등록된 단지는 수동 심사 대상입니다. 플랫폼 관리자가 동일 주소 후보와 관리권을 확인합니다."}</Alert>
           {notice && <><Alert tone="success">{notice}</Alert><Link to="/complexes/manage" className="text-sm font-semibold text-fixops-primary underline">관리권 신청 내역 확인</Link></>}
           {error && <Alert tone="error">{error}</Alert>}
-          <Button type="submit" disabled={busy || detailLoading || !selectedOrg || !form.displayName.trim() || !form.roadAddress.trim()}>관리권 신청</Button>
+          <Button type="submit" disabled={busy || detailLoading || detailFailed || !selectedOrg || !form.displayName.trim() || !form.roadAddress.trim()}>관리권 신청</Button>
         </form>
       </Card>
     </div>

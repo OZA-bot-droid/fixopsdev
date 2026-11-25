@@ -10,6 +10,12 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import java.net.http.*;
+import java.net.URI;
+import java.nio.ByteBuffer;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.concurrent.*;
+import java.util.concurrent.Flow;
 import java.time.Duration;
 import java.util.*;
 
@@ -17,6 +23,8 @@ import java.util.*;
 public class KaptClient {
     private static final Logger log = LoggerFactory.getLogger(KaptClient.class);
     private static final String BASE = "https://apis.data.go.kr/1613000/";
+    private static final int MAX_BODY = 2 * 1024 * 1024;
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
     private final String key;
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -37,45 +45,105 @@ public class KaptClient {
         JsonNode v = node.path(field);
         return v.isMissingNode() || v.isNull() ? "" : v.asText("").trim();
     }
+    URI requestUri(String path, Map<String,String> params) {
+        var uri = UriComponentsBuilder.fromUriString(BASE + path)
+            .queryParam("serviceKey", "{serviceKey}").queryParam("dataType", "JSON");
+        var values = new HashMap<String,String>();
+        values.put("serviceKey", key);
+        params.forEach((k,v) -> { uri.queryParam(k, "{" + k + "}"); values.put(k,v); });
+        return uri.encode().buildAndExpand(values).toUri();
+    }
+
+    // Bound both response size and full-body completion, without logging URI or secrets.
+    static final class LimitedBodySubscriber implements HttpResponse.BodySubscriber<byte[]> {
+        private final CompletableFuture<byte[]> body = new CompletableFuture<>();
+        private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        private Flow.Subscription subscription;
+        public CompletionStage<byte[]> getBody() { return body; }
+        public void onSubscribe(Flow.Subscription s) {
+            if (subscription != null) { s.cancel(); return; }
+            subscription = s;
+            s.request(1);
+        }
+        public void onNext(List<ByteBuffer> buffers) {
+            try {
+                for (var buffer : buffers) {
+                    if (buffer.remaining() > MAX_BODY - bytes.size())
+                        throw new IOException("KAPT response exceeds size limit");
+                    byte[] chunk = new byte[buffer.remaining()];
+                    buffer.get(chunk);
+                    bytes.writeBytes(chunk);
+                }
+                subscription.request(1);
+            } catch (Exception ex) {
+                subscription.cancel();
+                body.completeExceptionally(ex);
+            }
+        }
+        public void onError(Throwable ex) { body.completeExceptionally(ex); }
+        public void onComplete() { body.complete(bytes.toByteArray()); }
+    }
+
     private JsonNode call(String path, Map<String,String> params) {
         if (key.isBlank()) {
             log.warn("KAPT_SERVICE_KEY is not configured");
             throw unavailable();
         }
+        long started = System.nanoTime();
+        CompletableFuture<HttpResponse<byte[]>> pending = null;
         try {
-            var uri = UriComponentsBuilder.fromUriString(BASE + path)
-                .queryParam("serviceKey", "{serviceKey}").queryParam("dataType", "JSON");
-            var values = new HashMap<String,String>();
-            values.put("serviceKey", key);
-            params.forEach((k,v) -> { uri.queryParam(k, "{" + k + "}"); values.put(k,v); });
-            var request = HttpRequest.newBuilder(uri.encode().buildAndExpand(values).toUri())
-                .header("Accept", "application/json").timeout(Duration.ofSeconds(15)).GET().build();
-            var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (var stream = response.body()) {
-                if (response.statusCode() != 200) {
-                    log.warn("KAPT HTTP failure: path={}, status={}", path, response.statusCode());
-                    throw unavailable();
-                }
-                byte[] bytes = stream.readNBytes(2 * 1024 * 1024 + 1);
-                if (bytes.length > 2 * 1024 * 1024) {
-                    log.warn("KAPT response exceeds size limit: path={}", path);
-                    throw unavailable();
-                }
-                return parseBody(bytes, path);
+            var request = HttpRequest.newBuilder(requestUri(path, params))
+                .header("Accept", "application/json").timeout(REQUEST_TIMEOUT).GET().build();
+            pending = client.sendAsync(request, info -> new LimitedBodySubscriber());
+            var response = pending.get(REQUEST_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            String contentType = response.headers().firstValue("Content-Type").orElse("missing");
+            // Log only known media types; arbitrary upstream header values may contain sensitive data.
+            String mediaType = contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+            if (!Set.of("application/json", "application/xml", "text/xml", "text/html", "text/plain").contains(mediaType))
+                mediaType = "other-or-missing";
+            log.debug("KAPT response: path={}, status={}, contentType={}, elapsedMs={}",
+                path, response.statusCode(), mediaType, elapsedMs(started));
+            if (response.statusCode() != 200) {
+                log.warn("KAPT HTTP failure: path={}, status={}, contentType={}, elapsedMs={}",
+                    path, response.statusCode(), mediaType, elapsedMs(started));
+                throw unavailable();
             }
+            if (!"application/json".equals(mediaType))
+                log.warn("KAPT unexpected content type: path={}, contentType={}", path, mediaType);
+            return parseBody(response.body(), path);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             log.warn("KAPT request interrupted: path={}", path);
             throw unavailable();
+        } catch (TimeoutException ex) {
+            log.warn("KAPT full-response timeout: path={}, elapsedMs={}", path, elapsedMs(started));
+            throw unavailable();
         } catch (ResponseStatusException ex) {
             throw ex;
         } catch (Exception ex) {
-            log.warn("KAPT request failed: path={}, type={}", path, ex.getClass().getSimpleName());
+            Throwable cause = ex instanceof ExecutionException && ex.getCause() != null ? ex.getCause() : ex;
+            log.warn("KAPT request failed: path={}, type={}, elapsedMs={}",
+                path, cause.getClass().getSimpleName(), elapsedMs(started));
             throw unavailable();
+        } finally {
+            if (pending != null && !pending.isDone()) pending.cancel(true);
         }
     }
+    private static long elapsedMs(long started) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+    }
     JsonNode parseBody(byte[] bytes, String path) {
-        var response = mapper.readTree(bytes).path("response");
+        JsonNode response;
+        try {
+            var root = mapper.readTree(bytes);
+            if (root == null || !root.isObject()) throw unavailable();
+            response = root.path("response");
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.warn("KAPT invalid JSON: path={}, type={}", path, ex.getClass().getSimpleName());
+            throw unavailable();
+        }
         String code = value(response.path("header"), "resultCode");
         if (!Set.of("00", "0000", "0").contains(code)) {
             log.warn("KAPT rejected response: path={}, resultCode={}", path,
@@ -89,7 +157,8 @@ public class KaptClient {
         }
         return body;
     }
-    public Search search(String region, String q, int page, int size) {
+    record ListRequest(String path, Map<String,String> params) {}
+    ListRequest listRequest(String region, String q, int page, int size) {
         if (region == null || !region.matches("[0-9]{2}|[0-9]{5}|[0-9]{10}")
             || page < 1 || size < 1 || size > 100 || q == null || q.length() > 100) throw invalid();
         String operation = switch (region.length()) {
@@ -98,8 +167,12 @@ public class KaptClient {
         String param = switch (region.length()) {
             case 2 -> "sidoCode"; case 5 -> "sigunguCode"; default -> "bjdCode";
         };
-        return parseSearch(call("AptListService4/" + operation,
-            Map.of(param, region, "pageNo", Integer.toString(page), "numOfRows", Integer.toString(size))), q, page);
+        return new ListRequest("AptListService4/" + operation,
+            Map.of(param, region, "pageNo", Integer.toString(page), "numOfRows", Integer.toString(size)));
+    }
+    public Search search(String region, String q, int page, int size) {
+        var request = listRequest(region, q, page, size);
+        return parseSearch(call(request.path(), request.params()), q, page);
     }
     Search parseSearch(JsonNode body, String q, int page) {
         int total;
@@ -112,7 +185,7 @@ public class KaptClient {
         }
         var items = body.path("items");
         if (!items.isArray()) {
-            if (total == 0 && (items.isNull() || items.isMissingNode() || "".equals(items.asText()))) {
+            if (total == 0 && (items.isNull() || items.isMissingNode() || (items.isTextual() && items.asText().isBlank()))) {
                 return new Search(List.of(), page, total);
             }
             log.warn("KAPT list items is not an array");
