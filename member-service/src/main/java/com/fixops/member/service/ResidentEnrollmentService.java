@@ -13,8 +13,10 @@ public class ResidentEnrollmentService {
     private final JdbcTemplate db;
     private final VerificationService verification;
     private final RosterCrypto crypto;
-    public ResidentEnrollmentService(JdbcTemplate db,VerificationService verification,RosterCrypto crypto){
-        this.db=db;this.verification=verification;this.crypto=crypto;
+    private final AssetUnitClient asset;
+    private final AuthService auth;
+    public ResidentEnrollmentService(JdbcTemplate db,VerificationService verification,RosterCrypto crypto,AssetUnitClient asset,AuthService auth){
+        this.db=db;this.verification=verification;this.crypto=crypto;this.asset=asset;this.auth=auth;
     }
     private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
     private ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");}
@@ -66,10 +68,36 @@ public class ResidentEnrollmentService {
         var row=rows.getFirst();
         if(!"PENDING_VERIFICATION".equals(row.get("status")))throw conflict();
         if(!verification.consume(actor,"RESIDENT",(UUID)row.get("challenge_id"),code,null))return Map.of("verified",false);
-        // Never grant access before a trusted Asset UNIT validation is implemented.
+
         db.update("update resident_enrollments set status='PENDING_REVIEW',verified_at=now() where id=?",id);
         audit(actor,org,id,"RESIDENT_OTP_VERIFIED","PENDING_VERIFICATION","PENDING_REVIEW");
-        return Map.of("verified",true,"id",id,"status","PENDING_REVIEW");
+        boolean approved=connect(actor,org,complex,id,row,true);
+        return Map.of("verified",true,"id",id,"status",approved?"APPROVED":"PENDING_REVIEW");
+    }
+    // Caller holds organization and complex locks. OTP verification and exact roster match are mandatory.
+    private boolean connect(long actor,long org,long complex,long id,Map<String,Object> row,boolean automatic){
+        long member=number(row,"member_id"),roster=number(row,"roster_id");
+        db.queryForList("select id from members where id=? for update",member);
+        if(!exists("select exists(select 1 from members where id=? and email_verified=true)",member))return false;
+        var matches=db.queryForList("select e.id from roster_entries e join resident_rosters r on r.id=e.roster_id where e.roster_id=? and r.organization_id=? and r.complex_id=? and r.status='ACTIVE' and e.building_no=? and e.unit_no=? and e.contact_lookup_hmac=? and e.status='ACTIVE' for update of e",roster,org,complex,row.get("building_no"),row.get("unit_no"),row.get("contact_lookup_hmac"));
+        if(matches.size()!=1)return false;
+        long entry=number(matches.getFirst(),"id");
+        if(exists("select exists(select 1 from resident_units where roster_entry_id=? and status='ACTIVE')",entry))return false;
+        var membership=db.queryForList("select id,role,status from organization_members where organization_id=? and member_id=? for update",org,member);
+        if(!membership.isEmpty()&&(!"USER".equals(membership.getFirst().get("role"))||!"ACTIVE".equals(membership.getFirst().get("status"))))return false;
+        Optional<Long> location;
+        try { location=asset.resolve(org,complex,(String)row.get("building_no"),(String)row.get("unit_no")); }
+        catch(ResponseStatusException ex){if(automatic&&ex.getStatusCode().value()==503)return false;throw ex;}
+        if(location.isEmpty())return false;
+        if(membership.isEmpty())db.update("insert into organization_members(organization_id,member_id,role,status) values (?,?,'USER','ACTIVE')",org,member);
+        long membershipId=db.queryForObject("select id from organization_members where organization_id=? and member_id=?",Long.class,org,member);
+        db.update("update roster_entries set location_id=? where id=?",location.get(),entry);
+        db.update("insert into resident_units(organization_member_id,roster_entry_id,complex_id,location_id,status) values (?,?,?,?,'ACTIVE')",membershipId,entry,complex,location.get());
+        db.update("insert into member_complex_access(organization_member_id,complex_id,access_scope,status) values (?,?,'RESIDENT','ACTIVE') on conflict(organization_member_id,complex_id) do update set access_scope='RESIDENT',status='ACTIVE'",membershipId,complex);
+        db.update("update resident_enrollments set status='APPROVED',reviewed_by=?,reviewed_at=now() where id=?",actor,id);
+        audit(actor,org,id,"RESIDENT_APPROVE","PENDING_REVIEW","APPROVED");
+        auth.revokeMemberSessions(member);
+        return true;
     }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> mine(long actor,int page,int size){
@@ -86,10 +114,13 @@ public class ResidentEnrollmentService {
         if(initial.isEmpty())throw missing();
         long complex=number(initial.getFirst(),"complex_id"),org=lockScope(complex);
         admin(actor,org,complex);
-        var rows=db.queryForList("select status from resident_enrollments where id=? and organization_id=? for update",id,org);
+        var rows=db.queryForList("select * from resident_enrollments where id=? and organization_id=? for update",id,org);
         if(rows.isEmpty())throw missing();
         if(!"PENDING_REVIEW".equals(rows.getFirst().get("status")))throw conflict();
-        if(approve)throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");
+        if(approve){
+            if(!connect(actor,org,complex,id,rows.getFirst(),false))throw conflict();
+            return Map.of("id",id,"status","APPROVED");
+        }
         db.update("update resident_enrollments set status='REJECTED',reviewed_by=?,reviewed_at=now() where id=?",actor,id);
         audit(actor,org,id,"RESIDENT_REJECT","PENDING_REVIEW","REJECTED");
         return Map.of("id",id,"status","REJECTED");
