@@ -29,3 +29,6 @@ export const revokeRegistrationCode = async (complexId, codeId) =>
   api.delete(`${registrationBase(complexId)}/${codeId}`);
 export const redeemRegistrationCode = async (complexId, code) =>
   unwrap(await api.post(`${base}/redeem-code`, { complexId, code }));
+
+export const getResidentVerificationMethods = async (signal) =>
+  unwrap(await api.get(`${base}/verification-methods`, { signal }));
