@@ -117,9 +117,13 @@
 
 ## 4. 오류 코드 매핑
 
+이 표는 확장 가능한 공식 계약이다. 신규 업무 오류는 기존 코드의 의미와 중복되지 않는 경우 추가하며, HTTP 상태·발생 조건·클라이언트 처리·서비스 소유자를 문서와 코드에 함께 반영한다. 기존 인증 코드는 하위 호환성을 유지한다. 오류 코드는 대문자 SNAKE_CASE, 메시지는 안전한 사용자용 문구로 제한하고 내부 예외·개인정보·인증정보를 노출하지 않는다.
+
 | HTTP | 코드 | 의미 / 처리 |
 |---|---|---|
-| 400 | INVALID_INPUT | 유효하지 않은 입력 |
+| 400 | INVALID_INPUT | 유효하지 않은 입력, JSON/파라미터/DTO 검증 실패 |
+| 400 | INVALID_ORGANIZATION_KIND | 지원하지 않는 조직 유형 (Member) |
+| 400 | REJECTION_REASON_REQUIRED | 조직 거절 사유 누락 (Member) |
 | 401 | UNAUTHENTICATED | 로그인·JWT 부재/만료/검증 실패 |
 | 401 | INVALID_CREDENTIALS | 로그인 자격증명 오류 |
 | 401 | REFRESH_COOKIE_MISSING | Refresh Cookie 없음 |
@@ -131,19 +135,26 @@
 | 403 | CSRF_REJECTED | Origin/CSRF 헤더 검증 실패 |
 | 403 | SESSION_SCOPE_DENIED | 예상/인증 회원 또는 SID와 Cookie 불일치 |
 | 403 | ORG_ACCESS_DENIED | 조직 또는 단지·세대·작업 권한 없음 |
+| 403 | EMAIL_VERIFICATION_REQUIRED | 이메일 소유 검증 필요 (Member) |
+| 403 | PLATFORM_ADMIN_REQUIRED | 플랫폼 관리자 권한 필요 (Member) |
 | 404 | RESOURCE_NOT_FOUND | 리소스 미존재 또는 비공개 정책 |
 | 409 | EMAIL_ALREADY_EXISTS | 이메일 중복 |
-| 409 | COMPLEX_ALREADY_REGISTERED | K-apt 중복 단지 |
-| 409 | ROSTER_IMPORT_CONFLICT | 동시 갱신/중복 커밋 |
+| 409 | COMPLEX_ALREADY_REGISTERED | 동일 K-apt 코드 또는 주소 중복 후보 검토 필요 (Member) |
+| 409 | BUILDING_MANAGEMENT_VERIFICATION_REQUIRED | 검증된 단지 관리권 없이 BUILDING 조직 승인 불가 (Member) |
+| 409 | ROSTER_IMPORT_CONFLICT | 명부 버전 충돌 또는 FULL 누락 확인 미완료; 완료 작업 재커밋은 멱등 성공 (Member) |
 | 409 | BOOKING_CONFLICT | 작업자 겹침·작업당 활성 예약 중복 |
 | 409 | INVALID_STATE_TRANSITION | 상태 전이 불허 |
 | 409 | INSUFFICIENT_STOCK | 차감 가능한 재고 부족(업무 충돌) |
 | 409 | IDEMPOTENCY_KEY_REUSE | 동일 키로 다른 요청 본문 재사용 |
+| 413 | PAYLOAD_TOO_LARGE | Multipart 요청 크기 초과 (Member) |
 | 422 | ROSTER_VALIDATION_FAILED | 명부 행 검증 실패 |
-| 429 | RATE_LIMITED | OTP·가입·조회 과다 |
+| 429 | RATE_LIMITED | 로그인·OTP·가입·K-apt 조회/등록 과다 |
+| 500 | INTERNAL_ERROR | 예상하지 못한 서버 오류; 내부 상세 비공개 |
 | 503 | SESSION_STORE_UNAVAILABLE | Redis 인증 조회/회수 장애; 보호 요청 차단 |
 | 503 | DEPENDENCY_UNAVAILABLE | 외부 K-apt/내부 DB·gRPC 의존성 장애 |
 | 503 | AI_PROVIDER_UNAVAILABLE | LLM 응답 불가 |
+
+미분류 HTTP 오류의 호환 fallback은 `REQUEST_FAILED`이며 원래 HTTP 상태를 유지한다. Member의 401은 `WWW-Authenticate: Bearer`, 오류 응답은 `Cache-Control: no-store`를 적용한다. 429는 반복 자동 재시도를 금지하고 제한 해제 후 명시적 재요청한다. 413/422는 파일 및 입력 수정 안내, 409는 상태 재조회 또는 누락 검토를 안내한다. 500/503은 인증 만료로 처리하지 않는다.
 
 프론트는 503을 세션 만료로 간주하지 않는다. 403 업무 권한 거부를 자동 Refresh로 처리하지 않는다. 잘못된 세션 오류가 확인되면 로컬 인증 폐기. `SESSION_REVOKED`는 기존 호환 처리 코드로 프론트에서 인식하지만 이번 교체안은 별도 발급하지 않는다. 위 표는 목표 계약과 이번 인증 코드의 주요 반환값을 명시한 것이며 모든 서비스의 오류 핸들러를 실제 실행 검증했다는 의미가 아니다.
 
