@@ -47,6 +47,11 @@ public class ComplexController {
     public Map<String,Object> decide(@PathVariable long id,@Valid @RequestBody Decision req,JwtAuthenticationToken token){
         return Api.ok(service.decide(actor(token),id,req.approve(),req.reason(),Boolean.TRUE.equals(req.confirmDistinctAddress())));
     }
+    @GetMapping("/organizations/{id}/complex-managements")
+    public Map<String,Object> managements(@PathVariable long id,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,JwtAuthenticationToken token){
+        if(page<0||size<1||size>100)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        return Api.ok(service.managements(actor(token),id,page,size));
+    }
     @GetMapping("/organizations/{id}/complexes/mine")
     public Map<String,Object> mine(@PathVariable long id,JwtAuthenticationToken token){
         return Api.ok(service.mine(actor(token),id));
