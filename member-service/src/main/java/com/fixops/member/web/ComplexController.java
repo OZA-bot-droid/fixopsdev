@@ -1,0 +1,42 @@
+package com.fixops.member.web;
+
+import com.fixops.member.service.ComplexService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import java.util.Map;
+
+@RestController
+public class ComplexController {
+    private final ComplexService service;
+    public ComplexController(ComplexService service){this.service=service;}
+    private long actor(JwtAuthenticationToken token){return Long.parseLong(token.getName());}
+    public record Register(@Size(max=40) String kaptCode,@NotBlank @Size(max=200) String displayName,@NotBlank @Size(max=500) String roadAddress){}
+    public record Decision(@NotNull Boolean approve,@NotBlank @Size(max=500) String reason){}
+    public record Access(@NotNull Boolean grant){}
+    @PostMapping("/organizations/{id}/complexes")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String,Object> register(@PathVariable long id,@Valid @RequestBody Register req,JwtAuthenticationToken token){
+        return Api.ok(service.register(actor(token),id,req.kaptCode(),req.displayName(),req.roadAddress()));
+    }
+    @GetMapping("/platform/complex-managements/pending")
+    public Map<String,Object> pending(@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,JwtAuthenticationToken token){
+        if(page<0||size<1||size>100)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        return Api.ok(service.pending(actor(token),page,size));
+    }
+    @PatchMapping("/platform/complex-managements/{id}/decision")
+    public Map<String,Object> decide(@PathVariable long id,@Valid @RequestBody Decision req,JwtAuthenticationToken token){
+        return Api.ok(service.decide(actor(token),id,req.approve(),req.reason()));
+    }
+    @GetMapping("/organizations/{id}/complexes/mine")
+    public Map<String,Object> mine(@PathVariable long id,JwtAuthenticationToken token){
+        return Api.ok(service.mine(actor(token),id));
+    }
+    @PatchMapping("/organizations/{id}/complexes/{complexId}/members/{memberId}/access")
+    public Map<String,Object> access(@PathVariable long id,@PathVariable long complexId,@PathVariable long memberId,@Valid @RequestBody Access req,JwtAuthenticationToken token){
+        return Api.ok(service.access(actor(token),id,complexId,memberId,req.grant()));
+    }
+}
