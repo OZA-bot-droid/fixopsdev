@@ -26,6 +26,13 @@ spring:
     baseline-on-migrate: false
     locations: classpath:db/migration
 fixops:
+  verification:
+    provider: ${VERIFICATION_PROVIDER:disabled}
+    hash-key: ${VERIFICATION_HASH_KEY:}
+    endpoint: ${VERIFICATION_ENDPOINT:}
+    secret: ${VERIFICATION_SECRET:}
+    demo-emails: ${VERIFICATION_DEMO_EMAILS:}
+    demo-phones: ${VERIFICATION_DEMO_PHONES:}
   roster:
     encryption-key: ${ROSTER_ENCRYPTION_KEY:}
     lookup-key: ${ROSTER_LOOKUP_KEY:}
