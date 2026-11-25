@@ -29,6 +29,10 @@ public class ResidentEnrollmentController {
         if(!Boolean.TRUE.equals(result.get("verified")))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
     }
+    @GetMapping("/verification-methods")
+    public ResponseEntity<Map<String,Object>> methods(){
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(service.verificationMethods()));
+    }
     @GetMapping("/complexes")
     public ResponseEntity<Map<String,Object>> complexes(@RequestParam(defaultValue="") String q,
             @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,JwtAuthenticationToken token){
