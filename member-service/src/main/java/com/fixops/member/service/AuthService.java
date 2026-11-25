@@ -242,7 +242,16 @@ public class AuthService {
         sessions.save(new RefreshSession(UUID.randomUUID(), session.id, member.id, sha(refresh), refreshExpiry));
         return new TokenResult(access, refresh, expiresIn, refreshExpiry, session.id,
                 Map.of("id", member.id, "email", member.email, "name", member.displayName,
-                        "platformAdmin", member.platformAdmin, "memberships", orgs));
+                        "platformAdmin", member.platformAdmin, "emailVerified", member.emailVerified, "memberships", orgs));
+    }
+
+    @Transactional
+    public Map<String,Object> currentMember(long id) {
+        Member member=members.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION"));
+        var active=memberships.findByMemberIdAndStatus(id,"ACTIVE").stream()
+            .map(x -> Map.of("organizationId",x.organizationId,"membershipId",x.id,"role",x.role)).toList();
+        return Map.of("id",member.id,"email",member.email,"name",member.displayName,
+            "platformAdmin",member.platformAdmin,"emailVerified",member.emailVerified,"memberships",active);
     }
 
     private String sha(String raw) {
