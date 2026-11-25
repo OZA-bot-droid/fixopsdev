@@ -78,10 +78,7 @@ public class AuthController {
 
     @GetMapping("/me")
     public Map<String, Object> me(JwtAuthenticationToken user) {
-        return Api.ok(Map.of("id", Long.parseLong(user.getName()),
-                "email", user.getToken().getClaimAsString("email"),
-                "platformAdmin", Boolean.TRUE.equals(user.getToken().getClaim("platform_admin")),
-                "memberships", user.getToken().getClaim("memberships")));
+        return Api.ok(auth.currentMember(Long.parseLong(user.getName())));
     }
 
     @PostMapping("/clear-cookie")
