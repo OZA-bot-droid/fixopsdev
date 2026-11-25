@@ -22,6 +22,13 @@ public class ResidentEnrollmentController {
         @NotBlank @Size(max=40) String unitNo,@NotBlank @Size(max=30) String contact){}
     public record Verify(@NotBlank @Pattern(regexp="[0-9]{6}") String code){}
     public record Decision(@NotNull Boolean approve){}
+    public record Redeem(@NotNull @Positive Long complexId,@NotBlank @Pattern(regexp="[0-9a-fA-F]{32}") String code){}
+    @PostMapping("/redeem-code")
+    public ResponseEntity<Map<String,Object>> redeem(@Valid @RequestBody Redeem req,JwtAuthenticationToken token){
+        var result=service.redeemRegistrationCode(actor(token),req.complexId(),req.code());
+        if(!Boolean.TRUE.equals(result.get("verified")))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
+    }
     @GetMapping("/complexes")
     public ResponseEntity<Map<String,Object>> complexes(@RequestParam(defaultValue="") String q,
             @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,JwtAuthenticationToken token){
