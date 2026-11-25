@@ -1,15 +1,19 @@
 import { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../features/member/AuthProvider";
-import { Button } from "../ui";
+import { useOrganization } from "../../features/member/OrganizationProvider";
+import OrganizationSelector from "./OrganizationSelector";
 const nav = [
   { name: "대시보드", url: "/member", icon: "▦" },
-  { name: "작업 관리", url: "/workorder", icon: "▤" },
-  { name: "설비·위치", url: "/asset", icon: "◇" },
-  { name: "예약 일정", url: "/booking", icon: "◷" },
-  { name: "부품·재고", url: "/inventory", icon: "▣" },
-  { name: "AI 점검센터", url: "/ai", icon: "✧" },
-  { name: "조직·설정", url: "/organizations/apply", icon: "⚙" },
+  { name: "작업 관리", url: "/workorder", icon: "▤", roles: ["ADMIN", "TECHNICIAN", "USER"] },
+  { name: "설비·위치", url: "/asset", icon: "◇", roles: ["ADMIN", "TECHNICIAN"] },
+  { name: "예약 일정", url: "/booking", icon: "◷", roles: ["ADMIN", "TECHNICIAN", "USER"] },
+  { name: "부품·재고", url: "/inventory", icon: "▣", roles: ["ADMIN", "TECHNICIAN"] },
+  { name: "AI 점검센터", url: "/ai", icon: "✧", roles: ["ADMIN", "TECHNICIAN"] },
+  { name: "조직 개설", url: "/organizations/apply", icon: "⚙" },
+  { name: "조직 가입·초대", url: "/organizations/join", icon: "+" },
+  { name: "구성원 관리", url: "/members/manage", icon: "♙", roles: ["ADMIN"] },
+  { name: "감사 로그", url: "/audit", icon: "≡", roles: ["ADMIN"] },
 ];
 const titles = {
   "/member": "내 대시보드",
@@ -28,7 +32,8 @@ export default function AppLayout() {
     titles[loc.pathname] ||
     nav.find((x) => loc.pathname.startsWith(x.url))?.name ||
     "FixOps";
-  const firstOrg = user?.memberships?.[0];
+  const { activeRole, activeOrganizationId, activeMembershipId } = useOrganization();
+  const visibleNav = nav.filter(item => item.url === "/member" || (user?.emailVerified === true && (!item.roles || item.roles.includes(activeRole))));
   return (
     <div className="min-h-screen bg-fixops-background text-fixops-text">
       <button
@@ -59,10 +64,10 @@ export default function AppLayout() {
           FACILITY OPERATIONS
         </p>
         <nav
-          className="mt-8 flex flex-1 flex-col gap-[13px]"
+          className="mt-8 flex min-h-0 flex-1 flex-col gap-[13px] overflow-y-auto"
           aria-label="주요 메뉴"
         >
-          {nav.map((item) => (
+          {visibleNav.map((item) => (
             <NavLink
               onClick={() => setOpen(false)}
               key={item.url}
@@ -99,7 +104,7 @@ export default function AppLayout() {
             {user?.name || "FixOps 사용자"}
           </p>
           <p className="mt-1 text-[11px] text-[#a8b6cc]">
-            {firstOrg?.role ||
+            {activeRole ||
               (user?.platformAdmin ? "PLATFORM_ADMIN" : "조직 미소속")}
           </p>
           <button
@@ -124,12 +129,15 @@ export default function AppLayout() {
           <p className="text-sm text-fixops-muted">
             FixOps <span className="mx-2">/</span> {title}
           </p>
+          <div className="flex flex-wrap items-center gap-3">
+          <OrganizationSelector />
           <span className="rounded-full bg-fixops-background px-5 py-2.5 text-[13px] font-semibold">
-            {user?.platformAdmin ? "플랫폼 관리자" : firstOrg?.role || "사용자"}
+            {activeRole || (user?.platformAdmin ? "플랫폼 관리자" : "조직 미선택")}
           </span>
+          </div>
         </header>
         <main className="mx-auto max-w-[1480px] px-5 py-10 lg:px-11">
-          <Outlet />
+          <Outlet key={`${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}`} />
         </main>
       </div>
     </div>
