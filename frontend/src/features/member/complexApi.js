@@ -19,3 +19,6 @@ export const changeComplexAccess = async (organizationId, complexId, memberId, g
 
 export const listComplexManagements = async (organizationId, page = 0, size = 20, signal) =>
   unwrap(await api.get(`/organizations/${organizationId}/complex-managements`, { params: { page, size }, signal }));
+
+export const listComplexMembers = async (organizationId, complexId, page = 0, size = 20, signal) =>
+  unwrap(await api.get(`/organizations/${organizationId}/complexes/${complexId}/members`, { params: { page, size }, signal }));
