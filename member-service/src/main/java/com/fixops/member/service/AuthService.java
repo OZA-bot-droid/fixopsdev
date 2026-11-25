@@ -38,8 +38,6 @@ public class AuthService {
     private int accessMinutes;
     @Value("${fixops.jwt.refresh-days:7}")
     private int refreshDays;
-    @Value("${fixops.demo.email-verification-bypass:false}")
-    private boolean demoVerify;
 
     public AuthService(MemberRepository members, OrganizationMemberRepository memberships,
                        RefreshSessionRepository sessions, AuthSessionRepository authSessions,
@@ -60,7 +58,7 @@ public class AuthService {
         String normalized = email.trim().toLowerCase(Locale.ROOT);
         if (members.findByEmail(normalized).isPresent())
             throw new ResponseStatusException(HttpStatus.CONFLICT, "EMAIL_ALREADY_EXISTS");
-        return members.save(new Member(normalized, encoder.encode(password), name.trim(), demoVerify));
+        return members.save(new Member(normalized, encoder.encode(password), name.trim(), false));
     }
 
     public TokenResult login(String email, String password) {
@@ -227,7 +225,7 @@ public class AuthService {
         if (expiresIn <= 0)
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "SESSION_EXPIRED");
         var active = memberships.findByMemberIdAndStatus(member.id, "ACTIVE");
-        var orgs = active.stream().map(x -> Map.of("organizationId", x.organizationId, "role", x.role)).toList();
+        var orgs = active.stream().map(x -> Map.of("organizationId", x.organizationId, "membershipId", x.id, "role", x.role)).toList();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(issuer).audience(List.of(audience)).issuedAt(now)
                 .expiresAt(accessExpiry)
