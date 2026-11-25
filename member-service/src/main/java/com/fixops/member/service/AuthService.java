@@ -224,8 +224,7 @@ public class AuthService {
         long expiresIn = Duration.between(now, accessExpiry).getSeconds();
         if (expiresIn <= 0)
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "SESSION_EXPIRED");
-        var active = memberships.findByMemberIdAndStatus(member.id, "ACTIVE");
-        var orgs = active.stream().map(x -> Map.of("organizationId", x.organizationId, "membershipId", x.id, "role", x.role)).toList();
+        var orgs = memberships.findActiveScopes(member.id);
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(issuer).audience(List.of(audience)).issuedAt(now)
                 .expiresAt(accessExpiry)
@@ -248,8 +247,7 @@ public class AuthService {
     @Transactional
     public Map<String,Object> currentMember(long id) {
         Member member=members.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION"));
-        var active=memberships.findByMemberIdAndStatus(id,"ACTIVE").stream()
-            .map(x -> Map.of("organizationId",x.organizationId,"membershipId",x.id,"role",x.role)).toList();
+        var active=memberships.findActiveScopes(id);
         return Map.of("id",member.id,"email",member.email,"name",member.displayName,
             "platformAdmin",member.platformAdmin,"emailVerified",member.emailVerified,"memberships",active);
     }
