@@ -22,5 +22,8 @@ management:
         include: health,info
 
 fixops:
+  member:
+    url: ${MEMBER_SERVICE_URL:http://127.0.0.1:8081}
   internal:
+    asset-authz-key: ${ASSET_AUTHZ_KEY:}
     member-unit-key: ${MEMBER_UNIT_INTERNAL_KEY:}
