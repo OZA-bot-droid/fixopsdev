@@ -7,8 +7,9 @@ import { listLocations, createLocation, updateLocation } from "./locationApi";
 import { allowedTypes, LOCATION_LABELS } from "./locationRules";
 import LocationTree from "./LocationTree";
 import LocationFormModal from "./LocationFormModal";
+import BuildingUnitImport from "./BuildingUnitImport";
 
-function Workspace({ organizationId, complexId, kind, writable }) {
+function Workspace({ organizationId, complexId, kind, writable, complex }) {
   const [items, setItems] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -41,6 +42,7 @@ function Workspace({ organizationId, complexId, kind, writable }) {
   return <>
     {notice && <div className="mb-4"><Alert tone="success">{notice}</Alert></div>}
     {error && <div className="mb-4"><Alert tone="error">{error}</Alert></div>}
+    {writable && kind === "BUILDING" && <BuildingUnitImport organizationId={organizationId} complexId={complexId} complex={complex} roots={items.filter(x => x.locationType === "COMPLEX" && x.status === "ACTIVE" && x.parentId == null)} onImported={() => setRevision(v => v+1)} />}
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <Card className="grid content-start gap-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-bold">위치 계층</h2><div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={loading || !!form} onClick={() => { setNotice(""); setRevision(v => v + 1); }}>새로고침</Button>{writable && <Button disabled={loading || !!error || !!form} onClick={() => setForm({ parent: null })}>루트 위치 등록</Button>}</div></div>
@@ -71,6 +73,6 @@ export default function LocationManagementPage() {
   const writable = activeRole === "ADMIN" && (!building || complex?.access_scope === "ADMIN");
   return <>
     <PageHeader title="설비·위치 관리" description={[activeOrganizationName, building ? complex?.display_name : null].filter(Boolean).join(" / ")} />
-    {!valid ? <Alert>접근 권한이 있는 업무 조직 및 단지를 선택해 주세요.</Alert> : <Workspace key={JSON.stringify([activeOrganizationId, building ? activeComplexId : null, activeRole, writable])} organizationId={activeOrganizationId} complexId={building ? activeComplexId : null} kind={activeOrganizationKind} writable={writable} />}
+    {!valid ? <Alert>접근 권한이 있는 업무 조직 및 단지를 선택해 주세요.</Alert> : <Workspace key={JSON.stringify([activeOrganizationId, building ? activeComplexId : null, activeRole, writable])} organizationId={activeOrganizationId} complexId={building ? activeComplexId : null} kind={activeOrganizationKind} writable={writable} complex={complex} />}
   </>;
 }

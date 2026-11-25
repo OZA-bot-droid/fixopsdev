@@ -92,6 +92,7 @@ services:
     environment:
       PORT: 8082
       MEMBER_SERVICE_URL: http://member:8081
+      BUILDING_REGISTER_SERVICE_KEY: ${BUILDING_REGISTER_SERVICE_KEY:-${KAPT_SERVICE_KEY:-}}
       ASSET_AUTHZ_KEY: ${ASSET_AUTHZ_KEY:-}
       MEMBER_UNIT_INTERNAL_KEY: ${MEMBER_UNIT_INTERNAL_KEY:-}
       DB_URL: jdbc:postgresql://postgres:5432/asset_db

@@ -18,3 +18,10 @@ export async function updateLocation(organizationId, complexId, id, values) {
   const { data } = await api.put(`/locations/${id}`, values, { params: scope(organizationId, complexId) });
   return data;
 }
+
+export async function previewBuildingUnits(organizationId,complexId,parcel,signal){
+  return (await api.post("/locations/building-register/preview",{organizationId,complexId,parcel},{timeout:45000,signal})).data;
+}
+export async function commitBuildingUnits(organizationId,complexId,rootId,parcel,selectedIds){
+  return (await api.post("/locations/building-register/commit",{organizationId,complexId,rootId,parcel,selectedIds,confirmedParcel:true},{timeout:55000})).data;
+}
