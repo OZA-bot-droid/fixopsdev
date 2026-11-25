@@ -52,6 +52,16 @@ public class MembershipService {
         return db.queryForList("select id,name,kind from organizations where status='ACTIVE' and position(lower(?) in lower(name))>0 order by id limit ? offset ?",q,size,(long)page*size);
     }
     @Transactional
+    public List<Map<String,Object>> listMembers(long org,long actor,int page,int size) {
+        lockOrg(org); admin(org,actor);
+        return db.queryForList("""
+            select om.id as membership_id, om.member_id, m.display_name, m.email, om.role, om.status
+            from organization_members om join members m on m.id=om.member_id
+            where om.organization_id=? and om.status='ACTIVE'
+            order by om.id limit ? offset ?
+            """,org,size,(long)page*size);
+    }
+    @Transactional
     public Map<String,Object> request(long org,long actor) {
         lockOrg(org);
         if (!verified(actor)) throw denied();
