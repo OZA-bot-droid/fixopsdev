@@ -6,6 +6,7 @@ import { searchComplexes, registerComplex, getKaptComplex } from "./complexApi";
 import { explainError } from "../../api/errors";
 import { Alert, Button, Card, Field, Modal } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
+import KaptRegionSelector from "./KaptRegionSelector";
 
 const SIZE = 20;
 const initialForm = { kaptCode: "", displayName: "", roadAddress: "" };
@@ -109,7 +110,7 @@ export default function ComplexRegistrationPage() {
       <Card className="grid gap-4 p-6">
         <h2 className="font-bold">K-apt 단지 검색</h2>
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={submitSearch}>
-          <Field label="행정구역 코드" value={region} inputMode="numeric" pattern="([0-9]{2}|[0-9]{5}|[0-9]{10})" required maxLength={10} onChange={e => setRegion(e.target.value.replace(/[^0-9]/g, ""))} hint="시도 2자리 / 시군구 5자리 / 법정동 10자리" />
+          <KaptRegionSelector value={region} onChange={setRegion} disabled={busy || results.loading} />
           <Field label="단지명 (선택)" value={query} maxLength={100} onChange={e => setQuery(e.target.value)} />
           <Button type="submit" disabled={busy || results.loading}>검색</Button>
         </form>
