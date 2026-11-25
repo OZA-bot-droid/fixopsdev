@@ -7,7 +7,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.mail.SimpleMailMessage;
+import jakarta.mail.MessagingException;
+import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.core.io.ClassPathResource;
+import java.nio.charset.StandardCharsets;
+import java.io.IOException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import java.net.URI;
@@ -17,6 +23,7 @@ import java.util.*;
 
 @Component
 public class VerificationDelivery {
+    private static final Logger log = LoggerFactory.getLogger(VerificationDelivery.class);
     private final Environment environment;
     private final String emailProvider, smsProvider, endpoint, secret, demoEmails, demoPhones, mailFrom;
     private final ObjectProvider<JavaMailSender> mailSender;
@@ -59,14 +66,29 @@ public class VerificationDelivery {
         }
         if("smtp".equals(provider)){
             try {
-                var message=new SimpleMailMessage();
-                message.setFrom(mailFrom);
-                message.setTo(destination);
-                message.setSubject("[FixOps] 이메일 인증번호");
-                message.setText("FixOps 이메일 인증번호: "+code+"\n유효시간은 5분입니다. 본인이 요청하지 않았다면 무시해 주세요.");
-                mailSender.getObject().send(message);
+                var sender = mailSender.getObject();
+                var message = sender.createMimeMessage();
+                var helper = new MimeMessageHelper(message, true, StandardCharsets.UTF_8.name());
+                helper.setFrom(mailFrom, "FixOps");
+                helper.setTo(destination);
+                helper.setSubject("[FixOps] 이메일 인증번호");
+                String plain = "안녕하세요. FixOps입니다.\n\n"
+                    + "안전한 서비스 이용을 위해 아래 인증번호를 인증 화면에 입력해 주세요.\n\n"
+                    + "이메일 인증번호: " + code + "\n유효시간: 5분\n\n"
+                    + "본인이 요청하지 않은 인증이라면 이 이메일을 무시해 주세요.\n\n"
+                    + "감사합니다.\nFixOps 운영팀\n\n본 메일은 발신 전용입니다.";
+                String html;
+                try (var input = new ClassPathResource("templates/email/email-verification.html").getInputStream()) {
+                    html = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+                }
+                if (!code.matches("[0-9]{6}")) throw unavailable();
+                helper.setText(plain, html.replace("{{CODE}}", code));
+                sender.send(message);
                 return;
-            } catch(MailException ex){throw unavailable();}
+            } catch (MailException | MessagingException | IOException ex) {
+                log.error("SMTP verification delivery failed: {}", ex.getClass().getSimpleName());
+                throw unavailable();
+            }
         }
         if(!"webhook".equals(provider)||!endpoint.startsWith("https://")||secret.isBlank())throw unavailable();
         try{
