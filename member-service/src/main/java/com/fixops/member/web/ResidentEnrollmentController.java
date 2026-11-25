@@ -22,6 +22,13 @@ public class ResidentEnrollmentController {
         @NotBlank @Size(max=40) String unitNo,@NotBlank @Size(max=30) String contact){}
     public record Verify(@NotBlank @Pattern(regexp="[0-9]{6}") String code){}
     public record Decision(@NotNull Boolean approve){}
+    @GetMapping("/complexes")
+    public ResponseEntity<Map<String,Object>> complexes(@RequestParam(defaultValue="") String q,
+            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,JwtAuthenticationToken token){
+        page(page,size);
+        if(q.length()>200)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(service.enrollable(actor(token),q.trim(),page,size)));
+    }
     @PostMapping
     public ResponseEntity<Map<String,Object>> apply(@Valid @RequestBody Apply req,JwtAuthenticationToken token){
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
