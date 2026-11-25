@@ -32,7 +32,7 @@ public class GatewaySecurity {
         decoder.setJwtValidator(jwt -> {
             var result = issuerValidator.validate(jwt);
             if (result.hasErrors()) return result;
-            return jwt.getAudience().contains(audience) ? OAuth2TokenValidatorResult.success()
+            return jwt.getAudience()!=null && jwt.getAudience().contains(audience) ? OAuth2TokenValidatorResult.success()
                     : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "Invalid audience", null));
         });
         return decoder;
