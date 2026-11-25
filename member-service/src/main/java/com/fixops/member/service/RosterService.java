@@ -136,6 +136,8 @@ public class RosterService {
         // Explicit MOVED_OUT rows alone revoke existing resident relationships.
         var affected=db.queryForList("select distinct om.member_id from roster_staging_rows s join roster_entries e on e.roster_id=? and e.building_no=s.building_no and e.unit_no=s.unit_no and e.contact_lookup_hmac=s.contact_lookup_hmac join resident_units u on u.roster_entry_id=e.id and u.status='ACTIVE' join organization_members om on om.id=u.organization_member_id where s.import_job_id=? and s.occupancy_status='MOVED_OUT' order by om.member_id",rid,job);
         db.update("insert into roster_entries(roster_id,building_no,unit_no,name,contact_ciphertext,contact_lookup_hmac,status,move_in,move_out) select ?,building_no,unit_no,resident_name,contact_ciphertext,contact_lookup_hmac,occupancy_status,move_in,move_out from roster_staging_rows where import_job_id=? and validation_status='VALID' on conflict(roster_id,building_no,unit_no,contact_lookup_hmac) do update set name=excluded.name,contact_ciphertext=excluded.contact_ciphertext,status=excluded.status,move_in=excluded.move_in,move_out=excluded.move_out",rid,job);
+        // Revoke unused credentials for explicitly moved-out residents in the same transaction.
+        db.update("update resident_registration_codes c set revoked_at=now() from roster_entries e where e.id=c.roster_entry_id and e.roster_id=? and e.status='MOVED_OUT' and c.consumed_at is null and c.revoked_at is null",rid);
         db.update("update resident_units u set status='REVOKED',revoked_at=now() from roster_entries e where e.id=u.roster_entry_id and e.roster_id=? and e.status='MOVED_OUT' and u.status='ACTIVE'",rid);
         for(var row:affected){
             long member=number(row,"member_id");
