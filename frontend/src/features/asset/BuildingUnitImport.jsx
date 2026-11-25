@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Alert, Button, Card, Field } from "../../components/ui";
 import { explainError } from "../../api/errors";
-import { previewBuildingUnits, commitBuildingUnits } from "./locationApi";
+import { previewBuildingUnits, commitBuildingUnits, getBuildingRegisterHint } from "./locationApi";
 
 const empty={sigunguCd:"",bjdongCd:"",platGbCd:"0",bun:"",ji:"0"};
 export default function BuildingUnitImport({organizationId,complexId,complex,roots,onImported}){
@@ -16,6 +16,17 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
   const [page,setPage]=useState(0);
   const [lookedUp,setLookedUp]=useState(null);
   function change(key,value){setParcel(p=>({...p,[key]:value}));setPreview(null);setSelected([]);setConfirmed(false);setNotice("");setError("");}
+  async function autoFill(){
+    if(busy)return;
+    setBusy(true);setError("");setNotice("");setPreview(null);setSelected([]);setConfirmed(false);setLookedUp(null);
+    try{
+      const hint=await getBuildingRegisterHint(organizationId,complexId);
+      if(!hint?.available){setNotice("공식 지번을 자동 확인할 수 없습니다. 직접 입력해 주세요.");return;}
+      const {sigunguCd,bjdongCd,platGbCd,bun,ji,lotAddress}=hint.parcel;
+      setParcel({sigunguCd,bjdongCd,platGbCd,bun,ji});
+      setNotice("K-apt 지번 후보: "+lotAddress+" · 실제 단지 및 복수 필지 여부를 확인해 주세요.");
+    }catch(e){setError(explainError(e));}finally{setBusy(false);}
+  }
   async function lookup(e){
     e.preventDefault();if(busy)return;
     setBusy(true);setError("");setNotice("");setPreview(null);setSelected([]);setConfirmed(false);setPage(0);
@@ -37,6 +48,7 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
   return <Card className="mb-5 grid gap-3 p-6">
     <h2 className="font-bold">건축물대장 동·호수 가져오기</h2>
     <Alert>선택 단지: {complex?.display_name} · {complex?.road_address || "주소 확인 필요"}. 공식 지번을 입력하고 조회 주소와 단지가 일치하는지 확인하세요. 복수 필지는 각각 조회합니다.</Alert>
+    <Button type="button" variant="secondary" disabled={busy || !complex?.kapt_code} onClick={autoFill}>K-apt 공식 지번 가져오기</Button>
     {!roots.length && <Alert>먼저 아래 위치 계층에서 COMPLEX 루트 위치를 등록하세요.</Alert>}
     <form className="grid gap-3 sm:grid-cols-3" onSubmit={lookup}>
       {[["sigunguCd","시군구코드",5],["bjdongCd","법정동코드 뒤 5자리",5],["bun","지번 본번",4],["ji","지번 부번",4]].map(([key,label,len])=><Field key={key} label={label} value={parcel[key]} disabled={busy} required inputMode="numeric" maxLength={len} pattern={len===5?"[0-9]{5}":"[0-9]{1,4}"} onChange={e=>change(key,e.target.value.replace(/[^0-9]/g,""))}/>)}

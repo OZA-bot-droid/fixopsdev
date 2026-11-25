@@ -32,6 +32,20 @@ public class ComplexController {
         limiter.check("kapt-status",token.getName(),20,60);
         return Api.ok(catalog.coverage());
     }
+    @GetMapping("/organizations/{id}/complexes/{complexId}/building-register-hint")
+    public Map<String,Object> buildingRegisterHint(@PathVariable long id,@PathVariable long complexId,JwtAuthenticationToken token){
+        limiter.check("kapt-global","all",120,60);
+        limiter.check("kapt-member",token.getName(),20,60);
+        var complex=service.mine(actor(token),id).stream()
+            .filter(row -> ((Number)row.get("id")).longValue()==complexId && "ADMIN".equals(row.get("access_scope")))
+            .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED"));
+        Object code=complex.get("kapt_code");
+        if (!(code instanceof String kaptCode) || kaptCode.isBlank())
+            return Api.ok(Map.of("available",false));
+        var hint=kapt.parcelHint(kaptCode);
+        return Api.ok(hint.<Map<String,Object>>map(value -> Map.of("available",true,"parcel",value))
+            .orElseGet(() -> Map.of("available",false)));
+    }
     @GetMapping("/complexes/kapt/{kaptCode}")
     public Map<String,Object> detail(@PathVariable String kaptCode, JwtAuthenticationToken token){
         limiter.check("kapt-global","all",120,60);

@@ -25,3 +25,8 @@ export async function previewBuildingUnits(organizationId,complexId,parcel,signa
 export async function commitBuildingUnits(organizationId,complexId,rootId,parcel,selectedIds){
   return (await api.post("/locations/building-register/commit",{organizationId,complexId,rootId,parcel,selectedIds,confirmedParcel:true},{timeout:55000})).data;
 }
+
+export async function getBuildingRegisterHint(organizationId,complexId){
+  const {data}=await api.get(`/organizations/${organizationId}/complexes/${complexId}/building-register-hint`,{timeout:25000});
+  return data.data;
+}

@@ -280,6 +280,29 @@ public class KaptClient {
         if (code == null || !code.matches("A[0-9]{1,39}")) throw invalid();
         return parseDetail(call("AptBasisInfoServiceV5/getAphusBassInfoV5", Map.of("kaptCode", code)), code);
     }
+    public record ParcelHint(String sigunguCd,String bjdongCd,String platGbCd,String bun,String ji,String lotAddress,String roadAddress) {}
+    public Optional<ParcelHint> parcelHint(String code) {
+        if (code == null || !code.matches("A[0-9]{1,39}")) throw invalid();
+        var body = call("AptBasisInfoServiceV5/getAphusBassInfoV5", Map.of("kaptCode", code));
+        if (parseDetail(body,code).isEmpty()) return Optional.empty();
+        return parseParcelHint(body.path("item"));
+    }
+    static Optional<ParcelHint> parseParcelHint(JsonNode item) {
+        String bjd=value(item,"bjdCode"), address=value(item,"kaptAddr");
+        if (!bjd.matches("[0-9]{10}") || address.isBlank()) return Optional.empty();
+        // Accept only an unambiguous lot after a legal-dong/ri name; do not infer from road numbers.
+        var match=java.util.regex.Pattern.compile("(?:^|\\s)[^\\s]+[동리]\\s+(산\\s*)?([0-9]{1,4})(?:-([0-9]{1,4}))?(?=\\s|$)").matcher(address);
+        if (!match.find()) return Optional.empty();
+        String land=match.group(1)==null?"0":"1";
+        int main=Integer.parseInt(match.group(2));
+        int sub=match.group(3)==null?0:Integer.parseInt(match.group(3));
+        int end=match.end();
+        if (main==0 || match.find()) return Optional.empty();
+        String tail=address.substring(end).trim();
+        if (tail.startsWith("외") || tail.startsWith("및") || tail.startsWith(",")) return Optional.empty();
+        return Optional.of(new ParcelHint(bjd.substring(0,5),bjd.substring(5),land,
+            String.format(Locale.ROOT,"%04d",main),String.format(Locale.ROOT,"%04d",sub),address,value(item,"doroJuso")));
+    }
     Optional<Complex> parseDetail(JsonNode body, String code) {
         var item = body.path("item");
         if (item.isMissingNode() || item.isNull()) return Optional.empty();
