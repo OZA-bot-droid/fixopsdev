@@ -26,7 +26,8 @@ public class RosterController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(service.preview(actor(token),complexId,jobId,page,size)));
     }
     @PostMapping("/{jobId}/commit")
-    public Map<String,Object> commit(@PathVariable long complexId,@PathVariable long jobId,JwtAuthenticationToken token){
-        return Api.ok(service.commit(actor(token),complexId,jobId));
+    public Map<String,Object> commit(@PathVariable long complexId,@PathVariable long jobId,
+            @RequestParam(defaultValue="false") boolean acknowledgeMissing,JwtAuthenticationToken token){
+        return Api.ok(service.commit(actor(token),complexId,jobId,acknowledgeMissing));
     }
 }
