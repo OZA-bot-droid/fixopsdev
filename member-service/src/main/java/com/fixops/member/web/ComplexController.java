@@ -12,11 +12,17 @@ import java.util.Map;
 @RestController
 public class ComplexController {
     private final ComplexService service;
-    public ComplexController(ComplexService service){this.service=service;}
+    private final com.fixops.member.service.KaptClient kapt;
+    public ComplexController(ComplexService service,com.fixops.member.service.KaptClient kapt){this.service=service;this.kapt=kapt;}
     private long actor(JwtAuthenticationToken token){return Long.parseLong(token.getName());}
     public record Register(@Size(max=40) String kaptCode,@NotBlank @Size(max=200) String displayName,@NotBlank @Size(max=500) String roadAddress){}
     public record Decision(@NotNull Boolean approve,@NotBlank @Size(max=500) String reason){}
     public record Access(@NotNull Boolean grant){}
+    @GetMapping("/complexes/search")
+    public Map<String,Object> search(@RequestParam String regionCode,@RequestParam(defaultValue="") String q,
+            @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int size){
+        return Api.ok(kapt.search(regionCode,q,page,size));
+    }
     @PostMapping("/organizations/{id}/complexes")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String,Object> register(@PathVariable long id,@Valid @RequestBody Register req,JwtAuthenticationToken token){
