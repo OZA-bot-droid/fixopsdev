@@ -16,3 +16,6 @@ export const pendingResidentEnrollments = async (complexId, page = 0, size = 20,
 
 export const decideResident = async (id, approve) =>
   unwrap(await api.patch(`${base}/${id}/decision`, { approve }));
+
+export const searchResidentComplexes = async (q = "", page = 0, size = 20, signal) =>
+  unwrap(await api.get(`${base}/complexes`, { params: { q, page, size }, signal }));
