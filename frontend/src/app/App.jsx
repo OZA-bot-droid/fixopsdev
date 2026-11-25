@@ -4,6 +4,10 @@ import { OrganizationProvider } from "../features/member/OrganizationProvider";
 import RoleGuard from "../components/guards/RoleGuard";
 import OrganizationJoinPage from "../features/member/OrganizationJoinPage";
 import MemberManagementPage from "../features/member/MemberManagementPage";
+import ComplexRegistrationPage from "../features/member/ComplexRegistrationPage";
+import ComplexManagementPage from "../features/member/ComplexManagementPage";
+import ComplexAccessPage from "../features/member/ComplexAccessPage";
+import PlatformComplexReviewPage from "../features/member/PlatformComplexReviewPage";
 import EmailVerificationPage from "../features/member/EmailVerificationPage";
 import AppLayout, { ComingSoon } from "../components/layout/AppLayout";
 import {
@@ -95,6 +99,11 @@ export default function App() {
             <Route element={<Protected verified><Outlet /></Protected>}>
             <Route path="/organizations/apply" element={<OrganizationApply />} />
             <Route path="/organizations/join" element={<OrganizationJoinPage />} />
+            <Route path="/complexes/register" element={<ComplexRegistrationPage />} />
+            <Route path="/complexes/manage" element={<ComplexManagementPage />} />
+            <Route element={<RoleGuard roles={["ADMIN"]} requireComplex />}>
+              <Route path="/complexes/access" element={<ComplexAccessPage />} />
+            </Route>
             <Route element={<RoleGuard roles={["ADMIN"]} />}>
               <Route path="/members/manage" element={<MemberManagementPage />} />
               <Route path="/audit" element={<UnavailablePage title="권한 변경 감사 로그" />} />
@@ -114,6 +123,7 @@ export default function App() {
           </Route>
           <Route element={<Protected platform><AppLayout /></Protected>}>
             <Route path="/platform/organizations" element={<PlatformOrganizations />} />
+            <Route path="/platform/complex-managements" element={<PlatformComplexReviewPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
