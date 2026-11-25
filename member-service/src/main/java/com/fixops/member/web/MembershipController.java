@@ -54,6 +54,15 @@ public class MembershipController {
     public Map<String,Object> accept(@Valid @RequestBody Accept req,JwtAuthenticationToken token) {
         return Api.ok(service.accept(actor(token),req.token()));
     }
+    @DeleteMapping("/organizations/{id}/members/{memberId}")
+    public Map<String,Object> deactivate(@PathVariable long id,@PathVariable long memberId,JwtAuthenticationToken token){
+        return Api.ok(service.deactivate(id,actor(token),memberId));
+    }
+    @DeleteMapping("/organizations/{id}/members/me")
+    public Map<String,Object> leave(@PathVariable long id,JwtAuthenticationToken token){
+        long member=actor(token);
+        return Api.ok(service.deactivate(id,member,member));
+    }
     @PatchMapping("/organizations/{id}/members/{memberId}/role")
     public Map<String,Object> role(@PathVariable long id,@PathVariable long memberId,@Valid @RequestBody Role req,JwtAuthenticationToken token) {
         return Api.ok(service.changeRole(id,actor(token),memberId,req.role()));
