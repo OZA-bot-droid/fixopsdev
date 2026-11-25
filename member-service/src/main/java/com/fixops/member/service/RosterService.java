@@ -83,10 +83,40 @@ public class RosterService {
         if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");
         var result=new LinkedHashMap<String,Object>(rows.getFirst());
         result.put("rows",db.queryForList("select row_no,building_no,unit_no,occupancy_status,validation_status,error_code from roster_staging_rows where import_job_id=? order by row_no limit ? offset ?",job,size,(long)page*size));
+        if("PREVIEW".equals(result.get("status"))){
+            result.put("changes",db.queryForList("""
+                select change_type,count(*) as count from (
+                    select case when s.occupancy_status='MOVED_OUT' then 'EXPLICIT_MOVE_OUT'
+                        when e.id is null then 'NEW'
+                        when (e.name,e.status,e.move_in,e.move_out) is distinct from
+                             (s.resident_name,s.occupancy_status,s.move_in,s.move_out) then 'CHANGED'
+                        else 'UNCHANGED' end as change_type
+                    from roster_staging_rows s join roster_import_jobs j on j.id=s.import_job_id
+                    left join roster_entries e on e.roster_id=j.roster_id and e.building_no=s.building_no
+                        and e.unit_no=s.unit_no and e.contact_lookup_hmac=s.contact_lookup_hmac
+                    where s.import_job_id=? and s.validation_status='VALID'
+                ) changes group by change_type order by change_type
+                """,job));
+            if("FULL".equals(result.get("mode"))){
+                result.put("missingCount",db.queryForObject("""
+                    select count(*) from roster_entries e join roster_import_jobs j on j.roster_id=e.roster_id
+                    where j.id=? and e.status='ACTIVE' and not exists(
+                        select 1 from roster_staging_rows s where s.import_job_id=j.id and s.validation_status='VALID'
+                        and s.building_no=e.building_no and s.unit_no=e.unit_no and s.contact_lookup_hmac=e.contact_lookup_hmac)
+                    """,Long.class,job));
+                result.put("missingRows",db.queryForList("""
+                    select e.id,e.building_no,e.unit_no from roster_entries e join roster_import_jobs j on j.roster_id=e.roster_id
+                    where j.id=? and e.status='ACTIVE' and not exists(
+                        select 1 from roster_staging_rows s where s.import_job_id=j.id and s.validation_status='VALID'
+                        and s.building_no=e.building_no and s.unit_no=e.unit_no and s.contact_lookup_hmac=e.contact_lookup_hmac)
+                    order by e.id limit ? offset ?
+                    """,job,size,(long)page*size));
+            }
+        }
         return result;
     }
     @Transactional
-    public Map<String,Object> commit(long actor,long complex,long job){
+    public Map<String,Object> commit(long actor,long complex,long job,boolean acknowledgeMissing){
         long org=scope(actor,complex);
         var jobs=db.queryForList("select j.id,j.roster_id,j.base_version,j.status,j.mode from roster_import_jobs j join resident_rosters r on r.id=j.roster_id where j.id=? and j.organization_id=? and r.organization_id=? and r.complex_id=? for update of j",job,org,org,complex);
         if(jobs.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");
@@ -96,6 +126,12 @@ public class RosterService {
         long rid=number(j,"roster_id");
         Long version=db.queryForObject("select version from resident_rosters where id=? and status='ACTIVE' for update",Long.class,rid);
         if(version!=number(j,"base_version"))throw conflict();
+        if("FULL".equals(j.get("mode")) && !acknowledgeMissing &&
+            Boolean.TRUE.equals(db.queryForObject("""
+                select exists(select 1 from roster_entries e where e.roster_id=? and e.status='ACTIVE'
+                  and not exists(select 1 from roster_staging_rows s where s.import_job_id=? and s.validation_status='VALID'
+                  and s.building_no=e.building_no and s.unit_no=e.unit_no and s.contact_lookup_hmac=e.contact_lookup_hmac))
+                """,Boolean.class,rid,job)))throw conflict();
         // Missing rows never imply move-out, including FULL imports.
         // Explicit MOVED_OUT rows alone revoke existing resident relationships.
         var affected=db.queryForList("select distinct om.member_id from roster_staging_rows s join roster_entries e on e.roster_id=? and e.building_no=s.building_no and e.unit_no=s.unit_no and e.contact_lookup_hmac=s.contact_lookup_hmac join resident_units u on u.roster_entry_id=e.id and u.status='ACTIVE' join organization_members om on om.id=u.organization_member_id where s.import_job_id=? and s.occupancy_status='MOVED_OUT' order by om.member_id",rid,job);
