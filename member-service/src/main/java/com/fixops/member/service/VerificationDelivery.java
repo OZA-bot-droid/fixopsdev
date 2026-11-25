@@ -36,8 +36,10 @@ public class VerificationDelivery {
     void validate(){
         if(!Set.of("disabled","mock","webhook","smtp").contains(emailProvider)||!Set.of("disabled","mock","webhook").contains(smsProvider))
             throw new IllegalStateException("Unsupported verification provider");
-        if("smtp".equals(emailProvider)&&(mailFrom.isBlank()||mailSender.getIfAvailable()==null))
-            throw new IllegalStateException("SMTP verification requires a configured mail sender and MAIL_FROM");
+        if("smtp".equals(emailProvider)&&(mailFrom.isBlank()||mailSender.getIfAvailable()==null
+            ||environment.getProperty("spring.mail.username","").isBlank()
+            ||environment.getProperty("spring.mail.password","").isBlank()))
+            throw new IllegalStateException("SMTP verification requires MAIL_USERNAME, MAIL_PASSWORD and MAIL_FROM");
         if(("mock".equals(emailProvider)||"mock".equals(smsProvider))&&(!Arrays.asList(environment.getActiveProfiles()).contains("demo")||
             Arrays.stream(environment.getActiveProfiles()).anyMatch(p->Set.of("prod","production").contains(p))))
             throw new IllegalStateException("Mock verification requires demo-only profile");
@@ -45,6 +47,7 @@ public class VerificationDelivery {
     private String provider(String purpose){
         return switch(purpose){case "EMAIL"->emailProvider;case "RESIDENT"->smsProvider;default->throw unavailable();};
     }
+    public boolean residentSmsEnabled(){return !"disabled".equals(smsProvider);}
     public boolean mock(String purpose){return "mock".equals(provider(purpose));}
     public void send(String purpose,String destination,String code){
         String provider=provider(purpose);
