@@ -57,8 +57,8 @@ function CodeList({ complexId }) {
     {result.loading && <p role="status">조회 중…</p>}
     {!result.loading&&!result.error&&!result.items.length&&<p>활성 입주자 명부가 없습니다.</p>}
     {result.items.map(item=><div key={item.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-4">
-      <div><p className="font-semibold">{item.building_no}동 {item.unit_no}호 · {item.name}</p><p className="text-sm text-fixops-muted">{item.linked?"연결 완료":item.code_id?"코드 발급됨":"미연결"}</p>{item.expires_at&&<p className="text-xs text-fixops-muted">만료: {new Date(item.expires_at).toLocaleString("ko-KR")}</p>}</div>
-      <div className="flex flex-wrap gap-2"><Button disabled={busy||item.linked||!!issued} onClick={()=>open(item)}>{item.code_id?"재발급":"발급"}</Button>{item.code_id&&<Button variant="danger" disabled={busy||!!issued} onClick={()=>open(item,true)}>회수</Button>}</div>
+      <div><p className="font-semibold">{item.building_no}동 {item.unit_no}호 · {item.name}</p><p className="text-sm text-fixops-muted">{item.linked?"연결 완료":item.pending_review?"심사 대기":item.code_id?"코드 발급됨":"미연결"}</p>{item.expires_at&&<p className="text-xs text-fixops-muted">만료: {new Date(item.expires_at).toLocaleString("ko-KR")}</p>}</div>
+      <div className="flex flex-wrap gap-2"><Button disabled={busy||item.linked||item.pending_review||!!issued} onClick={()=>open(item)}>{item.code_id?"재발급":"발급"}</Button>{item.code_id&&<Button variant="danger" disabled={busy||!!issued} onClick={()=>open(item,true)}>회수</Button>}</div>
     </div>)}
     <div className="flex justify-between"><Button variant="secondary" disabled={busy||result.loading||page===0} onClick={()=>setPage(p=>p-1)}>이전</Button><span>{page+1} 페이지</span><Button variant="secondary" disabled={busy||result.loading||result.items.length<SIZE} onClick={()=>setPage(p=>p+1)}>다음</Button></div>
     <Modal open={!!selected} title={selected?.revoke?"등록 코드 회수":"등록 코드 발급"} onClose={()=>{if(!pending.current)setSelected(null);}} footer={<><Button variant="secondary" disabled={busy} onClick={()=>setSelected(null)}>취소</Button><Button disabled={busy} onClick={confirm}>{busy?"처리 중…":"확인"}</Button></>}>
