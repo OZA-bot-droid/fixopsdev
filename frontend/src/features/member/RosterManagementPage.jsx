@@ -15,6 +15,8 @@ function ImportJob({ complexId, initial }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [ack, setAck] = useState(false);
+  const [reviewedPages, setReviewedPages] = useState([]);
+  const reviewSignature = useRef(null);
   const [moveAck, setMoveAck] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -26,7 +28,19 @@ function ImportJob({ complexId, initial }) {
     const controller = new AbortController();
     setLoading(true); setError(""); setAck(false); setMoveAck(false);
     previewRoster(complexId, jobId, page, SIZE, controller.signal)
-      .then(data => { if (!controller.signal.aborted) setJob(data); })
+      .then(data => {
+        if (controller.signal.aborted) return;
+        const signature = JSON.stringify([data.id, data.status, data.base_version, data.row_count, data.missingCount, data.changes]);
+        const expected = Math.max(0, Math.min(SIZE, Number(data.missingCount || 0) - page * SIZE));
+        const validPage = expected > 0 && Array.isArray(data.missingRows) && data.missingRows.length === expected;
+        const changed = reviewSignature.current !== signature;
+        reviewSignature.current = signature;
+        setReviewedPages(old => {
+          const previous = changed ? [] : old;
+          return validPage && !previous.includes(page) ? [...previous, page] : previous;
+        });
+        setJob(data);
+      })
       .catch(e => { if (!controller.signal.aborted) setError(explainError(e)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -34,8 +48,10 @@ function ImportJob({ complexId, initial }) {
   const counts = Object.fromEntries((job.changes || []).map(x => [x.change_type, Number(x.count)]));
   const missing = Number(job.missingCount || 0);
   const moveOut = Number(counts.EXPLICIT_MOVE_OUT || 0);
+  const missingPages = Math.ceil(missing / SIZE);
+  const allMissingReviewed = Array.from({ length: missingPages }, (_, i) => i).every(i => reviewedPages.includes(i));
   const canCommit = !loading && !error && !busy && job.status === "PREVIEW" &&
-    (job.mode !== "FULL" || missing === 0 || ack) && (moveOut === 0 || moveAck);
+    (job.mode !== "FULL" || missing === 0 || (allMissingReviewed && ack)) && (moveOut === 0 || moveAck);
   const pages = Math.max(1, Math.ceil(Math.max(Number(job.row_count || 0), missing) / SIZE));
   async function commit() {
     if (!canCommit || pending.current) return;
@@ -58,7 +74,7 @@ function ImportJob({ complexId, initial }) {
     <p className="text-sm text-fixops-muted">유형 {job.mode} · 전체 {job.row_count}행 · 기준 버전 {job.base_version}</p>
     {job.status === "COMPLETE" ? <Alert tone="success">명부 반영이 완료되었습니다. {job.version != null ? "버전 " + job.version : ""}</Alert> : <>
       {loading && <p role="status">검증 결과 조회 중…</p>}
-      {error && <><Alert tone="error">{error}</Alert><Button variant="secondary" disabled={busy || loading} onClick={() => setRevision(v => v + 1)}>상태 다시 조회</Button></>}
+      {error && <><Alert tone="error">{error}</Alert><Button variant="secondary" disabled={busy || loading} onClick={() => { setReviewedPages([]); reviewSignature.current = null; setRevision(v => v + 1); }}>상태 다시 조회</Button></>}
       {job.status === "INVALID" && <Alert tone="error">유효성 오류가 있는 명부는 확정할 수 없습니다. 원본의 오류 행을 수정해 다시 업로드해 주세요.</Alert>}
       {job.status === "PREVIEW" && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {Object.entries(labels).map(([key, label]) => <div key={key} className="rounded-lg border border-fixops-border p-4"><p className="text-xs text-fixops-muted">{label}</p><p className="mt-2 text-2xl font-bold">{counts[key] || 0}</p></div>)}
@@ -70,7 +86,8 @@ function ImportJob({ complexId, initial }) {
         <h3 className="font-semibold">기존 명부 누락 대상 · {missing}건</h3>
         <Alert>누락된 기존 입주자는 자동 퇴거 처리되지 않으며 기존 상태를 유지합니다.</Alert>
         {!loading && (job.missingRows || []).map(row => <div key={row.id} className="flex justify-between border-t border-fixops-border py-2 text-sm"><span>{row.building_no}동 {row.unit_no}호 · #{row.id}</span><span>기존 유지</span></div>)}
-        {missing > 0 && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={ack} disabled={loading || busy || !!error} onChange={e => setAck(e.target.checked)} /> 누락 대상 {missing}건을 확인했으며 기존 상태 유지에 동의합니다.</label>}
+        {missing > 0 && <p className="text-sm text-fixops-muted">누락 목록 조회 완료: {reviewedPages.filter(p => p < missingPages).length} / {missingPages} 페이지. 모든 누락 페이지를 확인한 후 확정하세요.</p>}
+        {missing > 0 && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={ack} disabled={loading || busy || !!error || !allMissingReviewed} onChange={e => setAck(e.target.checked)} /> 누락 대상 {missing}건을 확인했으며 기존 상태 유지에 동의합니다.</label>}
       </div>}
       <div className="flex justify-between gap-2"><Button variant="secondary" disabled={loading || busy || page === 0} onClick={() => setPage(p => p - 1)}>이전</Button><span>{page + 1} / {pages} 페이지</span><Button variant="secondary" disabled={loading || busy || page + 1 >= pages} onClick={() => setPage(p => p + 1)}>다음</Button></div>
       {job.status === "PREVIEW" && moveOut > 0 && <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={moveAck} disabled={busy || loading || !!error} onChange={e => setMoveAck(e.target.checked)} /> 명시적 퇴거 {moveOut}건의 기존 세대 접근 권한이 회수될 수 있음을 확인합니다.</label>}
@@ -94,7 +111,7 @@ function RosterImport({ complexId }) {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   function selectFile(e) {
     const selected = e.target.files?.[0];
-    setError(""); setFile(null);
+    setError(""); setFile(null); setJob(null);
     if (!selected) return;
     if (!/\.xlsx$/i.test(selected.name) || selected.size === 0 || selected.size > 5 * 1024 * 1024) {
       setError("비어 있지 않은 5MB 이하 XLSX 파일을 선택해 주세요."); e.target.value = ""; return;
