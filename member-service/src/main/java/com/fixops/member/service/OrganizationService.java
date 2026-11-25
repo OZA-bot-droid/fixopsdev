@@ -31,7 +31,7 @@ public class OrganizationService {
   if(approve && !memberships.existsByOrganizationIdAndMemberId(org.id,org.applicantId)) memberships.save(new OrganizationMember(org.id,org.applicantId,"ADMIN"));
   audit.save(new AuditLog(platformAdminId,approve?"ORGANIZATION_APPROVE":"ORGANIZATION_REJECT","organization",org.id.toString()));
   // Newly granted ADMIN scope must not be interpreted from an older JWT.
-  if (approve) auth.logoutAll(org.applicantId);
+  if (approve) auth.revokeMemberSessions(org.applicantId);
   return orgs.save(org);
  }
  public List<Organization> pending(Long requesterId){if(!isAdmin(requesterId))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"PLATFORM_ADMIN_REQUIRED");return orgs.findByStatusOrderByCreatedAtAsc("PENDING_APPROVAL");}
