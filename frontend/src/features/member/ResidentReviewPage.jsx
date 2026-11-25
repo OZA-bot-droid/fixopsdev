@@ -49,7 +49,7 @@ function ReviewList({ complexId }) {
   }
   return <Card className="grid gap-4 p-6">
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold">주민 등록 심사 대기</h2><Button variant="secondary" disabled={busy || result.loading} onClick={() => { setNotice(""); setRevision(v => v + 1); }}>새로고침</Button></div>
-    <Alert>OTP 인증과 활성 명부의 정확한 일치가 필수입니다. 승인 시 서버에서 실제 세대 위치와 기존 연결 여부를 다시 확인합니다.</Alert>
+    <Alert>등록 코드 또는 연락처 OTP 인증과 활성 명부의 정확한 일치가 필수입니다. 승인 시 서버에서 실제 세대 위치와 기존 연결 여부를 다시 확인합니다.</Alert>
     {notice && <Alert tone="success">{notice}</Alert>}
     {result.loading && <p role="status">신청 내역 조회 중…</p>}
     {result.error && <Alert tone="error">{result.error}</Alert>}
@@ -60,7 +60,7 @@ function ReviewList({ complexId }) {
       return <div key={item.id} className="grid gap-3 border-t border-fixops-border py-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold">{item.building_no}동 {item.unit_no}호</p><StatusBadge status={item.status} /></div>
         <p className="text-xs text-fixops-muted">신청 #{item.id} · 회원 #{item.member_id}</p>
-        <p className="text-sm">OTP: {verified ? "인증 완료" : "미인증"} · 명부 일치: {item.match_count}건</p>
+        <p className="text-sm">{item.verification_method === "REGISTRATION_CODE" ? "등록 코드" : "연락처 OTP"}: {verified ? "인증 완료" : "미인증"} · 명부 일치: {item.match_count}건</p>
         {!matched && <Alert tone="error">명부 일치 건수가 1건이 아닙니다. 명부를 확인한 후 다시 심사해 주세요.</Alert>}
         <div className="flex gap-2"><Button disabled={busy || !matched || !verified} onClick={() => open(item, true)}>승인</Button><Button variant="secondary" disabled={busy} onClick={() => open(item, false)}>반려</Button></div>
       </div>;
