@@ -15,8 +15,9 @@ public class ComplexService {
     private final OrganizationRepository orgs;
     private final MemberRepository members;
     private final AuthService auth;
-    public ComplexService(JdbcTemplate db, OrganizationRepository orgs, MemberRepository members, AuthService auth) {
-        this.db=db; this.orgs=orgs; this.members=members; this.auth=auth;
+    private final KaptClient kapt;
+    public ComplexService(JdbcTemplate db, OrganizationRepository orgs, MemberRepository members, AuthService auth,KaptClient kapt) {
+        this.db=db; this.orgs=orgs; this.members=members; this.auth=auth;this.kapt=kapt;
     }
     private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
     private ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");}
@@ -37,6 +38,17 @@ public class ComplexService {
         String normalized=code==null||code.isBlank()?null:code.trim().toUpperCase(Locale.ROOT);
         Long id;
         if(normalized!=null){
+            var official=kapt.detail(normalized);
+            if(official.isPresent()){
+                name=official.get().kaptName();
+                address=official.get().roadAddress();
+            }else{
+                // No authoritative match: keep user-supplied information for manual review.
+                // Do not reserve an unverified official identifier.
+                normalized=null;
+            }
+        }
+        if(normalized!=null){
             db.update("insert into apartment_complexes(kapt_code,display_name,road_address,verification_status) values (?,?,?,'MANUAL_REVIEW') on conflict(kapt_code) do nothing",normalized,name.trim(),address.trim());
             id=db.queryForObject("select id from apartment_complexes where kapt_code=?",Long.class,normalized);
         }else{
@@ -45,7 +57,7 @@ public class ComplexService {
         lockComplex(id);
         if(exists("select exists(select 1 from complex_managements where complex_id=? and status='ACTIVE')",id))
             throw new ResponseStatusException(HttpStatus.CONFLICT,"COMPLEX_ALREADY_REGISTERED");
-        if(exists("select exists(select 1 from complex_managements where complex_id=? and organization_id=? and status='PENDING_APPROVAL')",id,org))
+        if(exists("select exists(select 1 from complex_managements where complex_id=? and status='PENDING_APPROVAL')",id))
             throw conflict();
         Long management=db.queryForObject("insert into complex_managements(complex_id,organization_id,status,requested_by) values (?,?,'PENDING_APPROVAL',?) returning id",Long.class,id,org,actor);
         audit(actor,org,id,"COMPLEX_APPLY",null,"PENDING_APPROVAL");
