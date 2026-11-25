@@ -50,9 +50,6 @@ public class ComplexService {
         }
         // Serialize address identity decisions across organizations, including manual applications.
         db.queryForList("select pg_advisory_xact_lock(hashtextextended(regexp_replace(lower(?), '[[:space:][:punct:]]', '', 'g'), 17))",address.trim());
-        var candidates=db.queryForList("select id,kapt_code from apartment_complexes where regexp_replace(lower(road_address), '[[:space:][:punct:]]', '', 'g')=regexp_replace(lower(?), '[[:space:][:punct:]]', '', 'g') order by id limit 2",address.trim());
-        if(!candidates.isEmpty() && (normalized==null || candidates.size()!=1 || !normalized.equals(candidates.getFirst().get("kapt_code"))))
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"COMPLEX_ALREADY_REGISTERED");
         if(normalized!=null){
             db.update("insert into apartment_complexes(kapt_code,display_name,road_address,verification_status) values (?,?,?,'MANUAL_REVIEW') on conflict(kapt_code) do nothing",normalized,name.trim(),address.trim());
             id=db.queryForObject("select id from apartment_complexes where kapt_code=?",Long.class,normalized);
@@ -68,29 +65,42 @@ public class ComplexService {
         audit(actor,org,id,"COMPLEX_APPLY",null,"PENDING_APPROVAL");
         return Map.of("complexId",id,"managementId",management,"status","PENDING_APPROVAL","verificationStatus","MANUAL_REVIEW");
     }
+    private boolean addressCollision(long complex){
+        return exists("select exists(select 1 from apartment_complexes c join apartment_complexes other on other.id<>c.id and regexp_replace(lower(other.road_address), '[[:space:][:punct:]]', '', 'g')=regexp_replace(lower(c.road_address), '[[:space:][:punct:]]', '', 'g') where c.id=? and exists(select 1 from complex_managements m where m.complex_id=other.id and m.status in ('ACTIVE','PENDING_APPROVAL','ENDED')))",complex);
+    }
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> candidates(long actor,long management,int page,int size){
+        platform(actor);
+        var rows=db.queryForList("select complex_id from complex_managements where id=?",management);
+        if(rows.isEmpty())throw missing();
+        return db.queryForList("select other.id,other.kapt_code,other.display_name,other.road_address,other.verification_status from apartment_complexes c join apartment_complexes other on other.id<>c.id and regexp_replace(lower(other.road_address), '[[:space:][:punct:]]', '', 'g')=regexp_replace(lower(c.road_address), '[[:space:][:punct:]]', '', 'g') where c.id=? and exists(select 1 from complex_managements m where m.complex_id=other.id and m.status in ('ACTIVE','PENDING_APPROVAL','ENDED')) order by other.id limit ? offset ?",rows.getFirst().get("complex_id"),size,(long)page*size);
+    }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> pending(long actor,int page,int size){
         platform(actor);
         return db.queryForList("select m.id as management_id,m.organization_id,c.id as complex_id,c.kapt_code,c.display_name,c.road_address,c.verification_status,m.review_reason,m.reviewed_at from complex_managements m join apartment_complexes c on c.id=m.complex_id where m.status='PENDING_APPROVAL' order by m.id limit ? offset ?",size,(long)page*size);
     }
     @Transactional
-    public Map<String,Object> decide(long actor,long management,boolean approve,String reason){
+    public Map<String,Object> decide(long actor,long management,boolean approve,String reason,boolean confirmDistinctAddress){
         platform(actor);
         var initial=db.queryForList("select organization_id,complex_id from complex_managements where id=?",management);
         if(initial.isEmpty())throw missing();
         long org=((Number)initial.getFirst().get("organization_id")).longValue();
         long complex=((Number)initial.getFirst().get("complex_id")).longValue();
         var organization=orgs.findByIdForUpdate(org).orElseThrow(this::missing);
+        db.queryForList("select pg_advisory_xact_lock(hashtextextended(regexp_replace(lower(road_address), '[[:space:][:punct:]]', '', 'g'), 17)) from apartment_complexes where id=?",complex);
         lockComplex(complex);
         if(!exists("select exists(select 1 from complex_managements where id=? and status='PENDING_APPROVAL')",management))throw conflict();
         if(reason==null||reason.isBlank()||reason.length()>500)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         if(approve){
+            boolean collision=addressCollision(complex);
+            if(collision&&!confirmDistinctAddress)throw new ResponseStatusException(HttpStatus.CONFLICT,"COMPLEX_ADDRESS_REVIEW_REQUIRED");
             if(!Set.of("ACTIVE","PENDING_APPROVAL").contains(organization.status))throw conflict();
             if(exists("select exists(select 1 from complex_managements where complex_id=? and status='ACTIVE')",complex))
                 throw new ResponseStatusException(HttpStatus.CONFLICT,"COMPLEX_ALREADY_REGISTERED");
             if("ACTIVE".equals(organization.status) && !exists("select exists(select 1 from organization_members where organization_id=? and role='ADMIN' and status='ACTIVE')",org))throw conflict();
             db.update("update apartment_complexes set verification_status='VERIFIED' where id=?",complex);
-            db.update("update complex_managements set status='ACTIVE',started_at=now(),reviewed_by=?,review_reason=?,reviewed_at=now() where id=?",actor,reason.trim(),management);
+            db.update("update complex_managements set status='ACTIVE',started_at=now(),reviewed_by=?,review_reason=?,reviewed_at=now(),address_collision_confirmed=? where id=?",actor,reason.trim(),collision&&confirmDistinctAddress,management);
             db.update("insert into member_complex_access(organization_member_id,complex_id,access_scope,status) select id,?,'ADMIN','ACTIVE' from organization_members where organization_id=? and role='ADMIN' and status='ACTIVE' on conflict(organization_member_id,complex_id) do update set access_scope='ADMIN',status='ACTIVE'",complex,org);
         }else{
             db.update("update complex_managements set status='REJECTED',reviewed_by=?,review_reason=?,reviewed_at=now() where id=?",actor,reason.trim(),management);
