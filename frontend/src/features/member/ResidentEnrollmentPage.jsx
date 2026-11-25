@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
 import { getGeneration } from "../../api/authSession";
-import { searchResidentComplexes, applyResident, verifyResident, myResidentEnrollments, redeemRegistrationCode } from "./residentApi";
+import { searchResidentComplexes, applyResident, verifyResident, myResidentEnrollments, redeemRegistrationCode, getResidentVerificationMethods } from "./residentApi";
 import { explainError, errorCode } from "../../api/errors";
 import { Alert, Button, Card, Field, StatusBadge } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
@@ -19,6 +19,8 @@ export default function ResidentEnrollmentPage() {
   const [challenge, setChallenge] = useState(null);
   const [code, setCode] = useState("");
   const [method, setMethod] = useState("REGISTRATION_CODE");
+  const [smsEnabled, setSmsEnabled] = useState(false);
+  const [methodsError, setMethodsError] = useState(false);
   const [registrationCode, setRegistrationCode] = useState("");
   const [now, setNow] = useState(Date.now);
   const [lastIssued, setLastIssued] = useState(0);
@@ -31,6 +33,17 @@ export default function ResidentEnrollmentPage() {
   const pending = useRef(false);
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    getResidentVerificationMethods(controller.signal)
+      .then(data => {
+        if (!controller.signal.aborted) setSmsEnabled(data?.smsEnabled === true);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) { setSmsEnabled(false); setMethodsError(true); }
+      });
+    return () => controller.abort();
+  }, []);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
@@ -64,7 +77,7 @@ export default function ResidentEnrollmentPage() {
   function reloadHistory() { setHistoryPage(0); setHistoryRevision(v => v + 1); }
   async function issue(e) {
     e?.preventDefault();
-    if (!valid || cooldown || pending.current) return;
+    if (!smsEnabled || !valid || cooldown || pending.current) return;
     await run(async () => {
       const started = Date.now();
       const data = await applyResident({ complexId: complex.id, buildingNo: buildingNo.trim(), unitNo: unitNo.trim(), contact: contact.trim() });
@@ -116,7 +129,7 @@ export default function ResidentEnrollmentPage() {
     });
   }
   return <>
-    <PageHeader title="주민 등록·세대 연결" description="관리사무소가 발급한 등록 코드 또는 연락처 인증으로 거주 세대를 연결합니다." />
+    <PageHeader title="주민 등록·세대 연결" description={smsEnabled ? "관리사무소가 발급한 등록 코드 또는 연락처 인증으로 거주 세대를 연결합니다." : "관리사무소가 발급한 등록 코드로 거주 세대를 연결합니다."} />
     <div className="grid gap-5">
       {notice && <Alert tone="success">{notice}</Alert>}
       {error && <Alert tone="error">{error}</Alert>}
@@ -139,11 +152,12 @@ export default function ResidentEnrollmentPage() {
         <Card className="grid gap-4 p-6">
           <h2 className="font-bold">주민 등록 인증</h2>
           <p>{complex ? complex.display_name + " · " + complex.road_address : "거주 단지를 먼저 선택해 주세요."}</p>
-          <Field label="인증 방식" as="select" value={method} disabled={busy} onChange={e => { setMethod(e.target.value); setRegistrationCode(""); setContact(""); setError(""); }}>
+          {smsEnabled ? <Field label="인증 방식" as="select" value={method} disabled={busy} onChange={e => { setMethod(e.target.value); setRegistrationCode(""); setContact(""); setError(""); }}>
             <option value="REGISTRATION_CODE">관리사무소 등록 코드</option>
-            <option value="SMS_OTP">연락처 SMS 인증 (발송 서비스 활성화 시)</option>
-          </Field>
-          {method === "REGISTRATION_CODE" ? <form className="grid gap-4" onSubmit={redeem}>
+            <option value="SMS_OTP">연락처 SMS 인증</option>
+          </Field> : <p className="text-sm font-semibold">관리사무소 등록 코드</p>}
+          {methodsError && <Alert>인증 방식 정보를 조회하지 못했습니다. 등록 코드로 진행할 수 있습니다.</Alert>}
+          {!smsEnabled || method === "REGISTRATION_CODE" ? <form className="grid gap-4" onSubmit={redeem}>
             <Alert>관리사무소에서 본인 확인 후 발급받은 일회용 등록 코드를 입력해 주세요.</Alert>
             <Field label="등록 코드 32자리" required maxLength={32} autoComplete="off" spellCheck={false} value={registrationCode} disabled={busy} onChange={e => setRegistrationCode(e.target.value.toUpperCase().replace(/[^0-9A-F]/g, "").slice(0,32))} />
             <Button type="submit" disabled={busy || !complex || registrationCode.length !== 32}>{busy ? "확인 중…" : "등록 코드 인증"}</Button>
