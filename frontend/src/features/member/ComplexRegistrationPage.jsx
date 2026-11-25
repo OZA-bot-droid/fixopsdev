@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useOrganization } from "./OrganizationProvider";
 import { myOrgs } from "./memberApi";
 import { searchComplexes, registerComplex } from "./complexApi";
@@ -13,7 +14,8 @@ export default function ComplexRegistrationPage() {
   const [applications, setApplications] = useState([]);
   const [applicationsError, setApplicationsError] = useState("");
   const [applicationsLoading, setApplicationsLoading] = useState(true);
-  const [orgId, setOrgId] = useState("");
+  const [params] = useSearchParams();
+  const [orgId, setOrgId] = useState(() => params.get("organizationId") || "");
   const [region, setRegion] = useState("");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState(null);
@@ -78,6 +80,7 @@ export default function ComplexRegistrationPage() {
         </Field>
         {applicationsLoading && <p role="status">신청 조직 확인 중…</p>}
         {applicationsError && <Alert tone="error">{applicationsError}</Alert>}
+        {!applicationsLoading && orgId && !eligible.has(orgId) && <Alert tone="error">요청한 조직은 등록 가능한 조직이 아닙니다. 신청 조직을 다시 선택해 주세요.</Alert>}
         {!applicationsLoading && !eligible.size && <Alert>먼저 공동주택 조직 개설을 신청하거나 기존 공동주택 조직의 ADMIN 권한을 확보해 주세요.</Alert>}
       </Card>
       <Card className="grid gap-4 p-6">
@@ -104,7 +107,7 @@ export default function ComplexRegistrationPage() {
           <Field label="단지명" required maxLength={200} disabled={busy} value={form.displayName} onChange={e => setForm(f => ({ ...f, displayName: e.target.value }))} />
           <Field label="도로명 주소" required maxLength={500} disabled={busy} value={form.roadAddress} onChange={e => setForm(f => ({ ...f, roadAddress: e.target.value }))} />
           <Alert>{form.kaptCode ? "서버가 K-apt 상세 정보를 재조회합니다. 공식 정보가 확인되지 않으면 수동 심사 대상으로 등록됩니다." : "직접 등록된 단지는 수동 심사 대상입니다. 플랫폼 관리자가 동일 주소 후보와 관리권을 확인합니다."}</Alert>
-          {notice && <Alert tone="success">{notice}</Alert>}
+          {notice && <><Alert tone="success">{notice}</Alert><Link to="/complexes/manage" className="text-sm font-semibold text-fixops-primary underline">관리권 신청 내역 확인</Link></>}
           {error && <Alert tone="error">{error}</Alert>}
           <Button type="submit" disabled={busy || !selectedOrg || !form.displayName.trim() || !form.roadAddress.trim()}>관리권 신청</Button>
         </form>
