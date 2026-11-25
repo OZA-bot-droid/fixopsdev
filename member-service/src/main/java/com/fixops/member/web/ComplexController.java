@@ -17,7 +17,7 @@ public class ComplexController {
     public ComplexController(ComplexService service,com.fixops.member.service.KaptClient kapt,com.fixops.member.service.RequestRateLimiter limiter){this.service=service;this.kapt=kapt;this.limiter=limiter;}
     private long actor(JwtAuthenticationToken token){return Long.parseLong(token.getName());}
     public record Register(@Size(max=40) String kaptCode,@NotBlank @Size(max=200) String displayName,@NotBlank @Size(max=500) String roadAddress){}
-    public record Decision(@NotNull Boolean approve,@NotBlank @Size(max=500) String reason){}
+    public record Decision(@NotNull Boolean approve,@NotBlank @Size(max=500) String reason,Boolean confirmDistinctAddress){}
     public record Access(@NotNull Boolean grant){}
     @GetMapping("/complexes/search")
     public Map<String,Object> search(@RequestParam String regionCode,@RequestParam(defaultValue="") String q,
@@ -38,9 +38,14 @@ public class ComplexController {
         if(page<0||size<1||size>100)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         return Api.ok(service.pending(actor(token),page,size));
     }
+    @GetMapping("/platform/complex-managements/{id}/address-candidates")
+    public Map<String,Object> candidates(@PathVariable long id,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,JwtAuthenticationToken token){
+        if(page<0||size<1||size>100)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        return Api.ok(service.candidates(actor(token),id,page,size));
+    }
     @PatchMapping("/platform/complex-managements/{id}/decision")
     public Map<String,Object> decide(@PathVariable long id,@Valid @RequestBody Decision req,JwtAuthenticationToken token){
-        return Api.ok(service.decide(actor(token),id,req.approve(),req.reason()));
+        return Api.ok(service.decide(actor(token),id,req.approve(),req.reason(),Boolean.TRUE.equals(req.confirmDistinctAddress())));
     }
     @GetMapping("/organizations/{id}/complexes/mine")
     public Map<String,Object> mine(@PathVariable long id,JwtAuthenticationToken token){
