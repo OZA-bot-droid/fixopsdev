@@ -14,6 +14,7 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [page,setPage]=useState(0);
+  const [excludedPage,setExcludedPage]=useState(0);
   const [lookedUp,setLookedUp]=useState(null);
   function change(key,value){setParcel(p=>({...p,[key]:value}));setPreview(null);setSelected([]);setConfirmed(false);setNotice("");setError("");}
   async function autoFill(){
@@ -29,11 +30,11 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
   }
   async function lookup(e){
     e.preventDefault();if(busy)return;
-    setBusy(true);setError("");setNotice("");setPreview(null);setSelected([]);setConfirmed(false);setPage(0);
+    setBusy(true);setError("");setNotice("");setPreview(null);setSelected([]);setConfirmed(false);setPage(0);setExcludedPage(0);
     try{
       const params={...parcel,bun:parcel.bun.padStart(4,"0"),ji:parcel.ji.padStart(4,"0")};
       const data=await previewBuildingUnits(organizationId,complexId,params);
-      setPreview(data);setLookedUp(params);
+      setPreview(data);setLookedUp(params);setSelected(data.units.map(x=>x.recordId));
     }catch(e){setError(explainError(e));}finally{setBusy(false);}
   }
   async function commit(){
@@ -59,7 +60,14 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
     {error&&<Alert tone="error">{error}</Alert>}
     {notice&&<Alert tone="success">{notice}</Alert>}
     {preview&&<>
-      <p>원본 {preview.sourceCount}건 · 주거 후보 {preview.units.length}건 · 제외 {preview.excludedCount}건</p>
+      <p>원본 {preview.sourceCount}건 · 주거 후보 {preview.units.length}건 · 비주거 후보 {preview.nonResidentialCount}건 · 검토 필요 {preview.reviewCount}건</p>
+      <Alert>건물명 및 동·호수 형식으로 분류한 후보입니다. 공식 용도 확인 결과가 아니므로 실제 주거 세대 및 단지 일치 여부를 반드시 확인하세요.</Alert>
+      {preview.excludedUnits?.length>0&&<details className="grid gap-2">
+        <summary>제외 및 검토 필요 항목 {preview.excludedCount}건</summary>
+        {preview.excludedUnits.slice(excludedPage*50,(excludedPage+1)*50).map(x=><div key={x.recordId} className="border-t py-2 text-sm">{x.buildingLabel} · {x.buildingName||"동명 없음"} · {x.unitName||"호명 없음"} — {x.reason}</div>)}
+        <div className="flex items-center gap-3"><Button type="button" variant="secondary" disabled={busy||excludedPage===0} onClick={()=>setExcludedPage(v=>v-1)}>이전</Button><span>{excludedPage+1} 페이지</span><Button type="button" variant="secondary" disabled={busy||(excludedPage+1)*50>=preview.excludedUnits.length} onClick={()=>setExcludedPage(v=>v+1)}>다음</Button></div>
+        <p className="text-sm">검토 필요 항목은 자동 등록하지 않습니다. 실제 세대임을 확인한 뒤 기존 위치 등록 기능으로 보완하세요.</p>
+      </details>}
       <Field label="등록할 단지 루트" as="select" value={root} disabled={busy} onChange={e=>{setRoot(e.target.value);setConfirmed(false);}}><option value="">선택</option>{roots.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</Field>
       <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" disabled={busy} onClick={()=>{setSelected(preview.units.map(u=>u.recordId));setConfirmed(false);}}>전체 후보 선택</Button><Button type="button" variant="secondary" disabled={busy} onClick={()=>{setSelected([]);setConfirmed(false);}}>선택 해제</Button></div>
       {preview.units.slice(page*50,(page+1)*50).map(u=><label key={u.recordId} className="flex gap-2 border-t border-fixops-border py-2 text-sm"><input type="checkbox" disabled={busy} checked={selected.includes(u.recordId)} onChange={e=>{setSelected(v=>e.target.checked?[...v,u.recordId]:v.filter(x=>x!==u.recordId));setConfirmed(false);}}/><span>{u.buildingName} {u.unitName} · {u.buildingLabel} · {u.roadAddress||u.address}</span></label>)}
