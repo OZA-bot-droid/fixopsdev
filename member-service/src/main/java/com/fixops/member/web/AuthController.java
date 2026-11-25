@@ -18,6 +18,8 @@ import java.util.*;
 public class AuthController {
     private final AuthService auth;
     private final RefreshCookieSupport cookies;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.fixops.member.service.RequestRateLimiter limiter;
 
     public AuthController(AuthService auth, RefreshCookieSupport cookies) {
         this.auth = auth;
@@ -33,12 +35,16 @@ public class AuthController {
     @PostMapping("/signup")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> signup(@Valid @RequestBody Signup req) {
+        limiter.check("signup-global", "all", 120, 60);
+        limiter.check("signup-email", req.email().trim().toLowerCase(Locale.ROOT), 3, 3600);
         var m = auth.signup(req.email(), req.password(), req.name());
         return Api.ok(Map.of("id", m.id, "email", m.email, "emailVerified", m.emailVerified));
     }
 
     @PostMapping("/login")
     public ResponseEntity<Map<String, Object>> login(@Valid @RequestBody Login req) {
+        limiter.check("login-global", "all", 300, 60);
+        limiter.check("login-email", req.email().trim().toLowerCase(Locale.ROOT), 10, 60);
         return tokenResponse(auth.login(req.email(), req.password()));
     }
 
