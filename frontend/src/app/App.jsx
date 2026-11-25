@@ -4,6 +4,7 @@ import { OrganizationProvider } from "../features/member/OrganizationProvider";
 import RoleGuard from "../components/guards/RoleGuard";
 import OrganizationJoinPage from "../features/member/OrganizationJoinPage";
 import MemberManagementPage from "../features/member/MemberManagementPage";
+import RosterManagementPage from "../features/member/RosterManagementPage";
 import ComplexRegistrationPage from "../features/member/ComplexRegistrationPage";
 import ComplexManagementPage from "../features/member/ComplexManagementPage";
 import ComplexAccessPage from "../features/member/ComplexAccessPage";
@@ -103,6 +104,7 @@ export default function App() {
             <Route path="/complexes/manage" element={<ComplexManagementPage />} />
             <Route element={<RoleGuard roles={["ADMIN"]} requireComplex />}>
               <Route path="/complexes/access" element={<ComplexAccessPage />} />
+              <Route path="/roster" element={<RosterManagementPage />} />
             </Route>
             <Route element={<RoleGuard roles={["ADMIN"]} />}>
               <Route path="/members/manage" element={<MemberManagementPage />} />
