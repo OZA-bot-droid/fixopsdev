@@ -83,6 +83,8 @@ services:
     build: { context: ./asset-service }
     environment:
       PORT: 8082
+      MEMBER_SERVICE_URL: http://member:8081
+      ASSET_AUTHZ_KEY: ${ASSET_AUTHZ_KEY:-}
       MEMBER_UNIT_INTERNAL_KEY: ${MEMBER_UNIT_INTERNAL_KEY:-}
       DB_URL: jdbc:postgresql://postgres:5432/asset_db
       DB_USER: asset_app
