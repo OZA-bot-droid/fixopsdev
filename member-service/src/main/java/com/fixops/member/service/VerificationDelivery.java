@@ -6,6 +6,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.MailException;
+import org.springframework.mail.javamail.JavaMailSender;
 import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
@@ -14,29 +18,52 @@ import java.util.*;
 @Component
 public class VerificationDelivery {
     private final Environment environment;
-    private final String provider, endpoint, secret, demoEmails, demoPhones;
+    private final String emailProvider, smsProvider, endpoint, secret, demoEmails, demoPhones, mailFrom;
+    private final ObjectProvider<JavaMailSender> mailSender;
     private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
     public VerificationDelivery(Environment environment,
-        @Value("${fixops.verification.provider:disabled}") String provider,
+        @Value("${fixops.verification.email-provider:disabled}") String emailProvider,
+        @Value("${fixops.verification.sms-provider:disabled}") String smsProvider,
+        ObjectProvider<JavaMailSender> mailSender,
+        @Value("${fixops.verification.mail-from:}") String mailFrom,
         @Value("${fixops.verification.endpoint:}") String endpoint,
         @Value("${fixops.verification.secret:}") String secret,
         @Value("${fixops.verification.demo-emails:}") String demoEmails,
         @Value("${fixops.verification.demo-phones:}") String demoPhones){
-        this.environment=environment;this.provider=provider;this.endpoint=endpoint;this.secret=secret;this.demoEmails=demoEmails;this.demoPhones=demoPhones;
+        this.environment=environment;this.emailProvider=emailProvider;this.smsProvider=smsProvider;this.mailSender=mailSender;this.mailFrom=mailFrom;this.endpoint=endpoint;this.secret=secret;this.demoEmails=demoEmails;this.demoPhones=demoPhones;
     }
     @PostConstruct
     void validate(){
-        if("mock".equals(provider)&&(!Arrays.asList(environment.getActiveProfiles()).contains("demo")||
+        if(!Set.of("disabled","mock","webhook","smtp").contains(emailProvider)||!Set.of("disabled","mock","webhook").contains(smsProvider))
+            throw new IllegalStateException("Unsupported verification provider");
+        if("smtp".equals(emailProvider)&&(mailFrom.isBlank()||mailSender.getIfAvailable()==null))
+            throw new IllegalStateException("SMTP verification requires a configured mail sender and MAIL_FROM");
+        if(("mock".equals(emailProvider)||"mock".equals(smsProvider))&&(!Arrays.asList(environment.getActiveProfiles()).contains("demo")||
             Arrays.stream(environment.getActiveProfiles()).anyMatch(p->Set.of("prod","production").contains(p))))
             throw new IllegalStateException("Mock verification requires demo-only profile");
     }
-    public boolean mock(){return "mock".equals(provider);}
+    private String provider(String purpose){
+        return switch(purpose){case "EMAIL"->emailProvider;case "RESIDENT"->smsProvider;default->throw unavailable();};
+    }
+    public boolean mock(String purpose){return "mock".equals(provider(purpose));}
     public void send(String purpose,String destination,String code){
-        if(mock()){
+        String provider=provider(purpose);
+        if(mock(purpose)){
             String allowed="EMAIL".equals(purpose)?demoEmails:demoPhones;
             if(Arrays.stream(allowed.split(",")).map(String::trim).noneMatch(destination::equals))
                 throw unavailable();
             return;
+        }
+        if("smtp".equals(provider)){
+            try {
+                var message=new SimpleMailMessage();
+                message.setFrom(mailFrom);
+                message.setTo(destination);
+                message.setSubject("[FixOps] 이메일 인증번호");
+                message.setText("FixOps 이메일 인증번호: "+code+"\n유효시간은 5분입니다. 본인이 요청하지 않았다면 무시해 주세요.");
+                mailSender.getObject().send(message);
+                return;
+            } catch(MailException ex){throw unavailable();}
         }
         if(!"webhook".equals(provider)||!endpoint.startsWith("https://")||secret.isBlank())throw unavailable();
         try{
