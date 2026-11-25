@@ -15,6 +15,7 @@ const nav = [
   { name: "조직 가입·초대", url: "/organizations/join", icon: "+" },
   { name: "단지 등록·관리", url: "/complexes/manage", icon: "◇" },
   { name: "주민 등록·세대 연결", url: "/residents/enroll", icon: "⌂" },
+  { name: "입주자 등록 코드", url: "/residents/registration-codes", icon: "♙", roles: ["ADMIN"], buildingOnly: true },
   { name: "주민 등록 심사", url: "/residents/review", icon: "♙", roles: ["ADMIN"], buildingOnly: true },
   { name: "입주자 명부", url: "/roster", icon: "▤", roles: ["ADMIN"], buildingOnly: true },
   { name: "단지 접근 권한", url: "/complexes/access", icon: "♙", roles: ["ADMIN"], buildingOnly: true },
@@ -35,6 +36,7 @@ const titles = {
   "/complexes/access": "단지 접근 권한",
   "/roster": "입주자 명부 관리",
   "/residents/enroll": "주민 등록·세대 연결",
+  "/residents/registration-codes": "입주자 등록 코드 관리",
   "/residents/review": "주민 등록 심사",
   "/platform/complex-managements": "플랫폼 단지 심사",
 };
