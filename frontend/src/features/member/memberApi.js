@@ -35,7 +35,7 @@ export const me = async () => unwrap(await api.get("/members/me"));
 export const applyOrg = async (data) =>
   unwrap(await api.post("/organizations", data));
 
-export const myOrgs = async () => unwrap(await api.get("/organizations/mine"));
+export const myOrgs = async (signal) => unwrap(await api.get("/organizations/mine", { signal }));
 
 // ======================================================
 // Platform Admin

@@ -2,6 +2,7 @@ import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "../features/member/AuthProvider";
 import { OrganizationProvider } from "../features/member/OrganizationProvider";
 import RoleGuard from "../components/guards/RoleGuard";
+import OnboardingGuard from "../components/guards/OnboardingGuard";
 import OrganizationJoinPage from "../features/member/OrganizationJoinPage";
 import MemberManagementPage from "../features/member/MemberManagementPage";
 import LocationManagementPage from "../features/asset/LocationManagementPage";
@@ -102,12 +103,14 @@ export default function App() {
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/email-verification" element={<EmailVerificationPage />} />
             <Route element={<Protected verified><Outlet /></Protected>}>
-            <Route path="/organizations/apply" element={<OrganizationApply />} />
-            <Route path="/organizations/join" element={<OrganizationJoinPage />} />
-            <Route path="/residents/enroll" element={<ResidentEnrollmentPage />} />
-            <Route path="/complexes/register" element={<ComplexRegistrationPage />} />
-            <Route path="/complexes/manage" element={<ComplexManagementPage />} />
-            <Route element={<RoleGuard roles={["ADMIN"]} requireComplex />}>
+            <Route element={<OnboardingGuard feature="apply"/>}><Route path="/organizations/apply" element={<OrganizationApply/>} /></Route>
+            <Route element={<OnboardingGuard feature="join"/>}><Route path="/organizations/join" element={<OrganizationJoinPage/>} /></Route>
+            <Route element={<OnboardingGuard feature="resident"/>}><Route path="/residents/enroll" element={<ResidentEnrollmentPage/>} /></Route>
+            <Route element={<OnboardingGuard feature="building"/>}>
+              <Route path="/complexes/register" element={<ComplexRegistrationPage/>}/>
+              <Route path="/complexes/manage" element={<ComplexManagementPage/>}/>
+            </Route>
+            <Route element={<RoleGuard roles={["ADMIN"]} requireComplex buildingOnly />}>
               <Route path="/complexes/access" element={<ComplexAccessPage />} />
               <Route path="/roster" element={<RosterManagementPage />} />
               <Route path="/residents/registration-codes" element={<ResidentRegistrationCodePage />} />

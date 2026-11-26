@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useOrganization } from "./OrganizationProvider";
-import { myOrgs } from "./memberApi";
+import {useOnboardingAccess} from "./OnboardingAccessProvider";
 import { listComplexManagements } from "./complexApi";
 import { explainError } from "../../api/errors";
 import { Alert, Button, Card, Field, StatusBadge } from "../../components/ui";
@@ -49,26 +49,12 @@ function ManagementHistory({ org }) {
   </Card>;
 }
 export default function ComplexManagementPage() {
-  const { memberships, activeOrganizationId } = useOrganization();
-  const [applications, setApplications] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [selected, setSelected] = useState("");
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true); setError("");
-    myOrgs().then(items => { if (!cancelled) setApplications(Array.isArray(items) ? items : []); })
-      .catch(e => { if (!cancelled) { setApplications([]); setError(explainError(e)); } })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [revision]);
-  const eligible = new Map();
-  memberships.filter(m => m.role === "ADMIN" && m.organizationKind === "BUILDING").forEach(m => eligible.set(String(m.organizationId), { id: m.organizationId, name: m.organizationName || "조직 #" + m.organizationId }));
-  applications.filter(o => o.kind === "BUILDING" && o.status === "PENDING_APPROVAL").forEach(o => eligible.set(String(o.id), o));
+  const {activeOrganizationId}=useOrganization();
+  const {eligible,loading,error,reload}=useOnboardingAccess();
+  const [selected,setSelected]=useState("");
   const org = selected ? eligible.get(selected) : eligible.get(String(activeOrganizationId)) || (eligible.size === 1 ? [...eligible.values()][0] : null);
   return <>
-    <PageHeader title="단지 관리" description="조직별 단지 등록 신청 및 심사 결과를 확인합니다." action={<Link className="font-semibold text-fixops-primary underline" to="/complexes/register">단지 등록 신청</Link>} />
+    <PageHeader title="단지 관리" description="조직별 단지 등록 신청 및 심사 결과를 확인합니다." action={eligible.size>0&&<Link className="font-semibold text-fixops-primary underline" to="/complexes/register">단지 등록 신청</Link>} />
     <div className="grid gap-5">
       <Card className="grid gap-3 p-6">
         <Field label="관리 조직" as="select" value={org ? String(org.id) : ""} onChange={e => setSelected(e.target.value)}>
@@ -76,7 +62,7 @@ export default function ComplexManagementPage() {
           {[...eligible.values()].map(o => <option key={o.id} value={String(o.id)}>{o.name}</option>)}
         </Field>
         {loading && <p role="status">신청 조직 조회 중…</p>}
-        {error && <><Alert tone="error">{error}</Alert><Button variant="secondary" onClick={() => setRevision(v => v + 1)}>다시 조회</Button></>}
+        {error && <><Alert tone="error">{error}</Alert><Button variant="secondary" onClick={reload}>다시 조회</Button></>}
         {!loading && !eligible.size && <Alert>관리할 공동주택 조직이 없습니다. 먼저 조직을 개설해 주세요.</Alert>}
       </Card>
       {org && <ManagementHistory key={org.id} org={org} />}

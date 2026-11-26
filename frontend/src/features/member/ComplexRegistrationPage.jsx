@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useOrganization } from "./OrganizationProvider";
-import { myOrgs } from "./memberApi";
+import {useOnboardingAccess} from "./OnboardingAccessProvider";
 import { searchComplexes, registerComplex, getKaptComplex, getKaptCatalogStatus } from "./complexApi";
 import { explainError } from "../../api/errors";
 import { Alert, Button, Card, Field, Modal } from "../../components/ui";
@@ -11,10 +11,8 @@ import KaptRegionSelector from "./KaptRegionSelector";
 const SIZE = 20;
 const initialForm = { kaptCode: "", displayName: "", roadAddress: "" };
 export default function ComplexRegistrationPage() {
-  const { memberships, activeOrganizationId, reloadComplexes } = useOrganization();
-  const [applications, setApplications] = useState([]);
-  const [applicationsError, setApplicationsError] = useState("");
-  const [applicationsLoading, setApplicationsLoading] = useState(true);
+  const {activeOrganizationId,reloadComplexes}=useOrganization();
+  const {eligible,error:applicationsError,loading:applicationsLoading}=useOnboardingAccess();
   const [params] = useSearchParams();
   const [orgId, setOrgId] = useState(() => params.get("organizationId") || "");
   const [region, setRegion] = useState("");
@@ -37,17 +35,8 @@ export default function ComplexRegistrationPage() {
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
-    let cancelled = false;
-    myOrgs().then(items => {
-      if (!cancelled) setApplications(Array.isArray(items) ? items : []);
-    }).catch(e => { if (!cancelled) setApplicationsError(explainError(e)); })
-      .finally(() => { if (!cancelled) setApplicationsLoading(false); });
-    return () => { cancelled = true; mounted.current = false; detailRequest.current?.abort(); };
-  }, []);
-  const eligible = new Map();
-  memberships.filter(m => m.role === "ADMIN" && m.organizationKind === "BUILDING").forEach(m =>
-    eligible.set(String(m.organizationId), { id: m.organizationId, name: m.organizationName || "조직 #" + m.organizationId, status: "ACTIVE" }));
-  applications.filter(o => o.kind === "BUILDING" && o.status === "PENDING_APPROVAL").forEach(o => eligible.set(String(o.id), o));
+    return ()=>{mounted.current=false;detailRequest.current?.abort();};
+  },[]);
   const selectedOrg = orgId ? eligible.get(orgId) : eligible.get(String(activeOrganizationId)) || (eligible.size === 1 ? [...eligible.values()][0] : null);
   useEffect(() => {
     const controller = new AbortController();

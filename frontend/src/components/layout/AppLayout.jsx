@@ -1,4 +1,5 @@
-import { canApplyOrganization } from "../../features/member/onboardingPolicy";
+import { canSeeNavigation } from "../../features/member/onboardingPolicy";
+import {OnboardingAccessProvider,useOnboardingAccess} from "../../features/member/OnboardingAccessProvider";
 import { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../features/member/AuthProvider";
@@ -13,9 +14,9 @@ const nav = [
   { name: "부품·재고", url: "/inventory", icon: "▣", roles: ["ADMIN", "TECHNICIAN"] },
   { name: "AI 점검센터", url: "/ai", icon: "✧", roles: ["ADMIN", "TECHNICIAN"] },
   { name: "서비스 도입 신청", url: "/organizations/apply", icon: "⚙", onboarding: true },
-  { name: "조직 가입·초대", url: "/organizations/join", icon: "+" },
-  { name: "단지 등록·관리", url: "/complexes/manage", icon: "◇" },
-  { name: "주민 등록·세대 연결", url: "/residents/enroll", icon: "⌂" },
+  { name: "조직 가입·초대", url: "/organizations/join", icon: "+", join: true },
+  { name: "단지 등록·관리", url: "/complexes/manage", icon: "◇", buildingManagement: true },
+  { name: "주민 등록·세대 연결", url: "/residents/enroll", icon: "⌂", resident: true },
   { name: "입주자 등록 코드", url: "/residents/registration-codes", icon: "♙", roles: ["ADMIN"], buildingOnly: true },
   { name: "주민 등록 심사", url: "/residents/review", icon: "♙", roles: ["ADMIN"], buildingOnly: true },
   { name: "입주자 명부", url: "/roster", icon: "▤", roles: ["ADMIN"], buildingOnly: true },
@@ -42,6 +43,10 @@ const titles = {
   "/platform/complex-managements": "플랫폼 단지 심사",
 };
 export default function AppLayout() {
+  return <OnboardingAccessProvider><LayoutContent/></OnboardingAccessProvider>;
+}
+function LayoutContent() {
+  const {applications}=useOnboardingAccess();
   const { user, signOut, signingOut } = useAuth();
   const loc = useLocation();
   const [open, setOpen] = useState(false);
@@ -50,7 +55,7 @@ export default function AppLayout() {
     nav.find((x) => loc.pathname.startsWith(x.url))?.name ||
     "FixOps";
   const { activeRole, activeOrganizationId, activeMembershipId, activeComplexId, activeOrganizationKind } = useOrganization();
-  const visibleNav = nav.filter(item => item.url === "/member" || (user?.emailVerified === true && (!item.onboarding || canApplyOrganization(user)) && (!item.roles || item.roles.includes(activeRole)) && (!item.buildingOnly || activeOrganizationKind === "BUILDING")));
+  const visibleNav = nav.filter(item=>canSeeNavigation(user,item,{activeRole,activeOrganizationId,activeOrganizationKind},applications));
   return (
     <div className="min-h-screen bg-fixops-background text-fixops-text">
       <button
@@ -152,8 +157,7 @@ export default function AppLayout() {
             FixOps <span className="mx-2">/</span> {title}
           </p>
           <div className="flex flex-wrap items-center gap-3">
-          <OrganizationSelector />
-          <ComplexSelector />
+          {user?.platformAdmin !== true && <><OrganizationSelector/><ComplexSelector/></>}
           <span className="rounded-full bg-fixops-background px-5 py-2.5 text-[13px] font-semibold">
             {activeRole || (user?.platformAdmin ? "플랫폼 관리자" : "조직 미선택")}
           </span>
