@@ -1,7 +1,7 @@
-import { canApplyOrganization } from "./onboardingPolicy";
+import { canApplyOrganization, onboardingIntent, onboardingQuery, onboardingDestination } from "./onboardingPolicy";
 import { PlatformOnboardingInvitations } from "./OnboardingInvitations";
 import { useEffect, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import * as api from "./memberApi";
 import MyOrganizationsCard from "./MyOrganizationsCard";
@@ -58,7 +58,8 @@ function AuthShell({ title, description, children }) {
   );
 }
 export function LoginPage() {
-  const { signIn, loggedIn, loading, signingIn } = useAuth();
+  const { signIn, loggedIn, loading, signingIn, user } = useAuth();
+  const intent = onboardingIntent(useLocation().search);
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
     [error, setError] = useState(""),
@@ -78,7 +79,7 @@ export function LoginPage() {
   }
 
   if (loggedIn) {
-    return <Navigate to="/member" replace />;
+    return <Navigate to={onboardingDestination(user, intent)} replace />;
   }
   return (
     <AuthShell title="로그인">
@@ -132,7 +133,7 @@ export function LoginPage() {
           </Button>
           <p className="text-center text-[13px]">
             계정이 없으신가요?{" "}
-            <Link to="/signup" className="font-semibold text-fixops-primary">
+            <Link to={"/signup" + onboardingQuery(intent)} className="font-semibold text-fixops-primary">
               회원가입
             </Link>
           </p>
@@ -148,6 +149,8 @@ export function LoginPage() {
   );
 }
 export function SignupPage() {
+  const initialIntent = onboardingIntent(useLocation().search);
+  const [intent, setIntent] = useState(initialIntent);
   const [email, setEmail] = useState(""),
     [name, setName] = useState(""),
     [password, setPassword] = useState(""),
@@ -177,6 +180,14 @@ export function SignupPage() {
           }
         }}
       >
+        <Field label="서비스 이용 목적" as="select" value={intent} onChange={e=>setIntent(e.target.value)}>
+          <option value="">나중에 선택</option>
+          <option value="resident">입주민으로 이용</option>
+          <option value="member">기술자·조직 구성원으로 이용</option>
+          <option value="organization">조직에 FixOps 도입</option>
+          <option value="invitation">플랫폼 조직 개설 초대를 받음</option>
+        </Field>
+        <p className="text-xs text-fixops-muted">이용 목적 선택은 화면 이동에만 사용되며 권한을 부여하지 않습니다.</p>
         <Field
           label="이메일 주소"
           type="email"
@@ -215,7 +226,7 @@ export function SignupPage() {
         </Button>
         <p className="text-center text-xs">
           이미 계정이 있으신가요?{" "}
-          <Link to="/login" className="font-semibold text-fixops-primary">
+          <Link to={"/login" + onboardingQuery(intent)} className="font-semibold text-fixops-primary">
             로그인
           </Link>
         </p>

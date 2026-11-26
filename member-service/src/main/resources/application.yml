@@ -59,6 +59,8 @@ fixops:
     secret: ${VERIFICATION_SECRET:}
     demo-emails: ${VERIFICATION_DEMO_EMAILS:}
     demo-phones: ${VERIFICATION_DEMO_PHONES:}
+  onboarding:
+    public-url: ${FIXOPS_PUBLIC_URL:}
   roster:
     encryption-key: ${ROSTER_ENCRYPTION_KEY:}
     lookup-key: ${ROSTER_LOOKUP_KEY:}

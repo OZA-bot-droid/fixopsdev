@@ -27,6 +27,7 @@ public class VerificationDelivery {
     private final Environment environment;
     private final String emailProvider, smsProvider, endpoint, secret, demoEmails, demoPhones, mailFrom;
     private final ObjectProvider<JavaMailSender> mailSender;
+    @Value("${fixops.onboarding.public-url:}") private String onboardingPublicUrl;
     private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
     public VerificationDelivery(Environment environment,
         @Value("${fixops.verification.email-provider:disabled}") String emailProvider,
@@ -110,13 +111,22 @@ public class VerificationDelivery {
             helper.setFrom(mailFrom,"FixOps");
             helper.setTo(destination);
             helper.setSubject("[FixOps] 조직 개설 초대");
-            helper.setText("FixOps 조직 개설 초대가 도착했습니다. 초대받은 이메일로 회원가입 또는 로그인하고 이메일 인증을 완료한 뒤, 조직 가입·초대 화면에서 조직 개설 초대를 수락해 주세요. 유효기간은 72시간입니다.");
+            String body="FixOps 조직 개설 초대가 도착했습니다. 초대받은 이메일로 회원가입 또는 로그인하고 이메일 인증을 완료한 뒤, 조직 가입·초대 화면에서 조직 개설 초대를 수락해 주세요. 유효기간은 72시간입니다.";
+            String link=onboardingLink();
+            helper.setText(link.isEmpty()?body:body+"\n\n초대 확인: "+link);
             sender.send(message);
             return true;
         } catch (MailException | MessagingException | java.io.UnsupportedEncodingException ex) {
             log.warn("Organization invitation email delivery failed: {}",ex.getClass().getSimpleName());
             return false;
         }
+    }
+    private String onboardingLink(){
+        try {
+            URI uri=URI.create(onboardingPublicUrl.trim());
+            if(!Set.of("https","http").contains(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null||!(uri.getPath().isEmpty()||"/".equals(uri.getPath())))return "";
+            return uri.getScheme()+"://"+uri.getRawAuthority()+"/login?onboarding=invitation";
+        }catch(IllegalArgumentException|NullPointerException ex){return "";}
     }
     private String encode(String value){return java.net.URLEncoder.encode(value,java.nio.charset.StandardCharsets.UTF_8);}
     private ResponseStatusException unavailable(){return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");}

@@ -12,6 +12,7 @@ export function MyOnboardingInvitations() {
   const lock=useRef(false);
   const reload=()=>api.myOnboardingInvitations().then(setItems).catch(e=>setError(explainError(e)));
   useEffect(()=>{reload();},[]);
+  if(!items.length&&!error) return null;
   return <Card className="grid gap-3 p-6">
     <h2 className="font-bold">조직 개설 초대</h2>
     <p className="text-sm text-fixops-muted">인증된 내 이메일로 발급된 초대만 표시됩니다.</p>

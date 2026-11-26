@@ -1,5 +1,6 @@
+import { onboardingIntent, onboardingDestination } from "./onboardingPolicy";
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import { requestEmailVerification, verifyEmail } from "./memberApi";
 import { explainError, errorCode } from "../../api/errors";
@@ -8,6 +9,7 @@ import { PageHeader } from "../../components/layout/AppLayout";
 
 export default function EmailVerificationPage() {
   const { user, refreshAuth } = useAuth();
+  const intent = onboardingIntent(useLocation().search);
   const [challenge, setChallenge] = useState(null);
   const [code, setCode] = useState("");
   const [now, setNow] = useState(Date.now);
@@ -62,7 +64,7 @@ export default function EmailVerificationPage() {
       await refreshAuth();
     });
   }
-  if (user?.emailVerified === true) return <Navigate to="/member" replace />;
+  if (user?.emailVerified === true) return <Navigate to={onboardingDestination(user, intent)} replace />;
   return (
     <>
       <PageHeader title="이메일 인증" description="조직 신청 및 주민 등록 전 계정 이메일을 인증해 주세요." />
