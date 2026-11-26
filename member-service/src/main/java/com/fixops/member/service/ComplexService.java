@@ -16,8 +16,9 @@ public class ComplexService {
     private final MemberRepository members;
     private final AuthService auth;
     private final KaptClient kapt;
-    public ComplexService(JdbcTemplate db, OrganizationRepository orgs, MemberRepository members, AuthService auth,KaptClient kapt) {
-        this.db=db; this.orgs=orgs; this.members=members; this.auth=auth;this.kapt=kapt;
+    private final OrganizationService onboarding;
+    public ComplexService(JdbcTemplate db, OrganizationRepository orgs, MemberRepository members, AuthService auth,KaptClient kapt,OrganizationService onboarding) {
+        this.db=db; this.orgs=orgs; this.members=members; this.auth=auth;this.kapt=kapt;this.onboarding=onboarding;
     }
     private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
     private ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");}
@@ -105,6 +106,7 @@ public class ComplexService {
         }else{
             db.update("update complex_managements set status='REJECTED',reviewed_by=?,review_reason=?,reviewed_at=now() where id=?",actor,reason.trim(),management);
         }
+        if(approve) onboarding.activateInvitedBuilding(actor,org);
         String next=approve?"ACTIVE":"REJECTED";
         audit(actor,org,complex,"COMPLEX_DECISION","PENDING_APPROVAL",next);
         return Map.of("managementId",management,"complexId",complex,"status",next);

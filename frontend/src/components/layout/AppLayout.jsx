@@ -1,3 +1,4 @@
+import { canApplyOrganization } from "../../features/member/onboardingPolicy";
 import { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../features/member/AuthProvider";
@@ -11,7 +12,7 @@ const nav = [
   { name: "예약 일정", url: "/booking", icon: "◷", roles: ["ADMIN", "TECHNICIAN", "USER"] },
   { name: "부품·재고", url: "/inventory", icon: "▣", roles: ["ADMIN", "TECHNICIAN"] },
   { name: "AI 점검센터", url: "/ai", icon: "✧", roles: ["ADMIN", "TECHNICIAN"] },
-  { name: "조직 개설", url: "/organizations/apply", icon: "⚙" },
+  { name: "서비스 도입 신청", url: "/organizations/apply", icon: "⚙", onboarding: true },
   { name: "조직 가입·초대", url: "/organizations/join", icon: "+" },
   { name: "단지 등록·관리", url: "/complexes/manage", icon: "◇" },
   { name: "주민 등록·세대 연결", url: "/residents/enroll", icon: "⌂" },
@@ -24,7 +25,7 @@ const nav = [
 ];
 const titles = {
   "/member": "내 대시보드",
-  "/organizations/apply": "조직 생성·산업 선택",
+  "/organizations/apply": "서비스 도입 신청",
   "/organizations/join": "조직 가입·초대 수락",
   "/platform/organizations": "조직 승인 관리",
   "/members/manage": "회원·역할 관리",
@@ -49,7 +50,7 @@ export default function AppLayout() {
     nav.find((x) => loc.pathname.startsWith(x.url))?.name ||
     "FixOps";
   const { activeRole, activeOrganizationId, activeMembershipId, activeComplexId, activeOrganizationKind } = useOrganization();
-  const visibleNav = nav.filter(item => item.url === "/member" || (user?.emailVerified === true && (!item.roles || item.roles.includes(activeRole)) && (!item.buildingOnly || activeOrganizationKind === "BUILDING")));
+  const visibleNav = nav.filter(item => item.url === "/member" || (user?.emailVerified === true && (!item.onboarding || canApplyOrganization(user)) && (!item.roles || item.roles.includes(activeRole)) && (!item.buildingOnly || activeOrganizationKind === "BUILDING")));
   return (
     <div className="min-h-screen bg-fixops-background text-fixops-text">
       <button
@@ -111,7 +112,7 @@ export default function AppLayout() {
                 to="/platform/organizations"
                 className="block rounded-lg px-4 py-3 text-sm text-[#b2bed1] hover:bg-fixops-sidebar-active"
               >
-                플랫폼 조직 승인
+                플랫폼 조직 개설 관리
               </NavLink>
               <NavLink to="/platform/complex-managements" className="block rounded-lg px-4 py-3 text-sm text-[#b2bed1] hover:bg-fixops-sidebar-active">
                 플랫폼 단지 심사

@@ -1,3 +1,5 @@
+import { canApplyOrganization } from "./onboardingPolicy";
+import { MyOnboardingInvitations } from "./OnboardingInvitations";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
@@ -9,7 +11,7 @@ import { PageHeader } from "../../components/layout/AppLayout";
 
 const SIZE = 20;
 export default function OrganizationJoinPage() {
-  const { clearAuth } = useAuth();
+  const { clearAuth, user } = useAuth();
   const { memberships } = useOrganization();
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState({ q: "", page: 0, revision: 0 });
@@ -84,9 +86,10 @@ export default function OrganizationJoinPage() {
           <Field label="초대 코드" type="password" autoComplete="off" required maxLength={128} value={token} onChange={e => setToken(e.target.value)} />
           <Button type="submit" disabled={busy || !token.trim()}>초대 수락</Button>
         </form>
-        <Link to="/organizations/apply" className="text-sm text-fixops-primary">새 조직 개설 신청</Link>
+        {canApplyOrganization(user) && <Link to="/organizations/apply" className="text-sm text-fixops-primary">서비스 도입 신청</Link>}
       </Card>
     </div>
+    <div className="mt-6"><MyOnboardingInvitations /></div>
     <Modal open={!!selected} title="조직 가입 신청" description={selected?.name} onClose={() => { if (!busy) setSelected(null); }}
       footer={<Button disabled={busy} onClick={() => mutate(async () => { const org = selected; const data = await requestJoin(org.id); setRequested(v => ({ ...v, [org.id]: data.status })); setSelected(null); setNotice("가입 신청을 접수했습니다. 관리자 심사를 기다려 주세요."); showHistory(org); })}>신청 확인</Button>}>
       <p>가입 승인 후 조직 USER 권한이 부여됩니다.</p>

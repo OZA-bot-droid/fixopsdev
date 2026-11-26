@@ -1,3 +1,5 @@
+import { canApplyOrganization } from "./onboardingPolicy";
+import { PlatformOnboardingInvitations } from "./OnboardingInvitations";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
@@ -267,8 +269,8 @@ export function MemberHome() {
         ))}
       </div>
       <div className="mt-6 grid gap-5 lg:grid-cols-2">
-        <Card className="p-7">
-          <h2 className="text-lg font-semibold">조직 관리</h2>
+        {canApplyOrganization(user) && <Card className="p-7">
+          <h2 className="text-lg font-semibold">서비스 도입</h2>
           <p className="mt-3 text-sm text-fixops-muted">
             조직 개설 신청과 내 신청 상태를 관리할 수 있습니다.
           </p>
@@ -276,9 +278,9 @@ export function MemberHome() {
             to="/organizations/apply"
             className="mt-5 inline-block text-sm font-semibold text-fixops-primary"
           >
-            조직 개설 신청 →
+            서비스 도입 신청 →
           </Link>
-        </Card>
+        </Card>}
         <Card className="p-7">
           <h2 className="text-lg font-semibold">계정 설정</h2>
           <p className="mt-3 text-sm text-fixops-muted">
@@ -296,6 +298,7 @@ export function MemberHome() {
   );
 }
 export function OrganizationApply() {
+  const { user } = useAuth();
   const navigate = useNavigate();
   const [name, setName] = useState(""),
     [kind, setKind] = useState("BUILDING"),
@@ -314,11 +317,11 @@ export function OrganizationApply() {
   return (
     <>
       <PageHeader
-        title="조직 생성·산업 선택"
+        title="서비스 도입 신청"
         description="조직 규정과 작업 흐름에 따라 정확히 등록해 주세요."
       />
       <div className="grid items-start gap-7 xl:grid-cols-[minmax(0,735px)_minmax(270px,335px)]">
-        <Card className="p-7">
+        {canApplyOrganization(user) ? <Card className="p-7">
           <h2 className="text-[19px] font-bold">기본 정보</h2>
           <form
             className="mt-8 grid gap-7"
@@ -374,7 +377,7 @@ export function OrganizationApply() {
               </Button>
             </div>
           </form>
-        </Card>
+        </Card> : <Card className="p-6"><Alert>현재 계정은 일반 조직 개설을 신청할 수 없습니다. 플랫폼 관리자의 초대를 이용해 주세요.</Alert></Card>}
         <Card className="p-6">
           <h2 className="text-lg font-bold">입력 가이드</h2>
           <p className="mt-4 text-sm leading-6 text-fixops-muted">
@@ -454,7 +457,7 @@ export function PlatformOrganizations() {
   return (
     <>
       <PageHeader
-        title="조직 승인 관리"
+        title="조직 개설 관리"
         description="플랫폼 관리자가 접수된 조직의 개설 신청을 검토하고 결정합니다."
         action={<Link to="/platform/complex-managements" className="font-semibold text-fixops-primary underline">단지 관리권 심사</Link>}
       />
@@ -463,6 +466,7 @@ export function PlatformOrganizations() {
           <Alert tone="error">{error}</Alert>
         </div>
       )}
+      <PlatformOnboardingInvitations />
       <Card className="overflow-hidden">
         <div className="flex items-center justify-between border-b border-fixops-border p-6">
           <h2 className="font-semibold">승인 대기 조직</h2>

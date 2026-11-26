@@ -355,3 +355,7 @@ erDiagram
 - Member/Asset/WorkOrder/Inventory 각각 Flyway. 한 RDS Postgres 16 인스턴스 내 논리 DB 개별 관리.
 - AI DB는 Alembic. `vector` 확장 설치는 프로비저닝 단계에서 단 한 곳이 담당.
 - 기존 vector 0.8.7의 다운그레이드를 `ALTER EXTENSION UPDATE`로 처리하지 말 것. 신규 DB 생성+재색인 경로를 사용.
+
+
+### Member DB: organization_onboarding_invitations (V12)
+플랫폼 조직 개설 초대 전용. 기존 invitations(구성원 초대)와 분리. PK id, invitee_email, organization_name, organization_kind, created_by(FK members), created_at, expires_at, accepted_at, accepted_by(FK members), revoked_at, organization_id(UNIQUE FK organizations). 수락 전 동일 이메일/조직명/유형 중복 방지 부분 유니크 인덱스. 수락 시 인증 이메일 일치 및 행 잠금으로 일회성 보장.

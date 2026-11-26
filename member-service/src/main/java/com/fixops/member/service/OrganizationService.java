@@ -13,6 +13,11 @@ public class OrganizationService {
  public OrganizationService(OrganizationRepository o,OrganizationMemberRepository om,MemberRepository m,AuditLogRepository a,AuthService auth,org.springframework.jdbc.core.JdbcTemplate db){orgs=o;memberships=om;members=m;audit=a;this.auth=auth;this.db=db;}
  @Transactional public Organization apply(Long memberId,String name,String kind){
   Member member=members.findById(memberId).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+  db.queryForList("select id from members where id=? for update",memberId);
+  if(member.platformAdmin || Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_members where member_id=? and status='ACTIVE' and role in ('USER','TECHNICIAN'))",Boolean.class,memberId)) && !Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_members where member_id=? and status='ACTIVE' and role='ADMIN')",Boolean.class,memberId)))
+   throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
+  if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organizations where applicant_id=? and status='PENDING_APPROVAL')",Boolean.class,memberId)))
+   throw new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");
   if(!member.emailVerified) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"EMAIL_VERIFICATION_REQUIRED");
   if(!Set.of("BUILDING","FACTORY").contains(kind)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_ORGANIZATION_KIND");
   Organization org=orgs.save(new Organization(memberId,name.trim(),kind));
@@ -38,6 +43,12 @@ public class OrganizationService {
    db.update("update complex_managements set status='ENDED',ended_at=now(),reviewed_by=?,review_reason=?,reviewed_at=now() where organization_id=? and status='ACTIVE'",platformAdminId,reason,orgId);
   }
   return orgs.save(org);
+ }
+ @Transactional public void activateInvitedBuilding(Long actor,Long orgId){
+  if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_onboarding_invitations where organization_id=? and accepted_at is not null)",Boolean.class,orgId))){
+   var org=orgs.findByIdForUpdate(orgId).orElseThrow();
+   if("PENDING_APPROVAL".equals(org.status)) decide(actor,orgId,true,"Invited organization: management verified");
+  }
  }
  public List<Organization> pending(Long requesterId){if(!isAdmin(requesterId))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"PLATFORM_ADMIN_REQUIRED");return orgs.findByStatusOrderByCreatedAtAsc("PENDING_APPROVAL");}
  public List<Organization> mine(Long requesterId){return orgs.findByApplicantIdOrderByCreatedAtDesc(requesterId);}

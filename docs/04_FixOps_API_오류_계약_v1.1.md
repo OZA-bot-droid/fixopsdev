@@ -215,3 +215,15 @@
 - Contract CI: API 성공·오류 스키마, JWT 권한 오류, 날짜 포맷, `Idempotency-Key`, 페이징.
 - Cookie/Origin, 다중 탭, SID 검증, Redis 장애, 재사용 및 로그아웃 시험은 09/10 문서 참조.
 - 변경 시 해당 서비스 담당자·팀장 리뷰 후 스키마 버전/호환성 확인.
+
+
+### 조직 개설 초대 API (2026-11-26)
+| Method | Path | 권한 |
+|---|---|---|
+| POST | /platform/organizations/onboarding-invitations | PLATFORM_ADMIN |
+| GET | /platform/organizations/onboarding-invitations | PLATFORM_ADMIN, page/size |
+| PATCH | /platform/organizations/onboarding-invitations/{id}/revoke | PLATFORM_ADMIN |
+| GET | /organizations/onboarding-invitations/mine | 인증 이메일 회원 |
+| POST | /organizations/onboarding-invitations/{id}/accept | 초대 대상 인증 이메일 회원 |
+
+발급 body: email, name, kind. 응답 id, expiresInSeconds, emailSent. 수락 응답은 기존 Organization DTO. 오류는 기존 ORG_ACCESS_DENIED(403), INVALID_STATE_TRANSITION(409), INVALID_INPUT(400)을 재사용한다.

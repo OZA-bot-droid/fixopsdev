@@ -101,6 +101,23 @@ public class VerificationDelivery {
         }catch(InterruptedException ex){Thread.currentThread().interrupt();throw unavailable();}
         catch(java.io.IOException|IllegalArgumentException ex){throw unavailable();}
     }
+    public boolean notifyOrganizationInvitation(String destination){
+        if(!"smtp".equals(emailProvider)) return false;
+        try {
+            var sender=mailSender.getObject();
+            var message=sender.createMimeMessage();
+            var helper=new MimeMessageHelper(message,false,StandardCharsets.UTF_8.name());
+            helper.setFrom(mailFrom,"FixOps");
+            helper.setTo(destination);
+            helper.setSubject("[FixOps] 조직 개설 초대");
+            helper.setText("FixOps 조직 개설 초대가 도착했습니다. 초대받은 이메일로 회원가입 또는 로그인하고 이메일 인증을 완료한 뒤, 조직 가입·초대 화면에서 조직 개설 초대를 수락해 주세요. 유효기간은 72시간입니다.");
+            sender.send(message);
+            return true;
+        } catch (MailException | MessagingException | java.io.UnsupportedEncodingException ex) {
+            log.warn("Organization invitation email delivery failed: {}",ex.getClass().getSimpleName());
+            return false;
+        }
+    }
     private String encode(String value){return java.net.URLEncoder.encode(value,java.nio.charset.StandardCharsets.UTF_8);}
     private ResponseStatusException unavailable(){return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");}
 }
