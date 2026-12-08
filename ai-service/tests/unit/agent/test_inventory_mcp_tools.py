@@ -55,3 +55,24 @@ def test_no_service_key_fails_closed():
             )
 
     assert exc.value.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_inventory_tool_invokes_mcp_once():
+    from unittest.mock import AsyncMock
+    payload = {"ok": True, "data": {"items": []}, "meta": {}}
+    with patch("app.agent.tools.inventory_tools.get_settings", return_value=settings(True)), \
+         patch("app.agent.tools.inventory_tools.invoke_tool", new_callable=AsyncMock) as invoke:
+        invoke.return_value = payload
+        tools = create_inventory_tools(user=make_user("ADMIN"), complex_id=3, access_token="secret")
+        search = next(t for t in tools if t.name == "search_parts")
+        await search.ainvoke({"query": "Bolt", "limit": 10})
+        invoke.assert_awaited_once()
+        assert invoke.call_args.kwargs["headers"]["X-Organization-Id"] == "2"
+
+
+def test_household_has_no_inventory_tools():
+    user = VerifiedUserContext(member_id=1, organization_id=2, role="USER",
+                               account_type="HOUSEHOLD", occupancy_version=2)
+    with patch("app.agent.tools.inventory_tools.get_settings", return_value=settings(True)):
+        assert create_inventory_tools(user=user, complex_id=3, access_token="secret") == []

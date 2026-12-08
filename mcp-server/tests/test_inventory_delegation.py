@@ -10,6 +10,15 @@ from app.tools import inventory
 KEY = "k" * 48
 
 
+import pytest
+
+@pytest.fixture(autouse=True)
+def clear_cached_settings():
+    inventory.get_settings.cache_clear()
+    yield
+    inventory.get_settings.cache_clear()
+
+
 def context(headers):
     return SimpleNamespace(headers=headers)
 
@@ -90,3 +99,11 @@ def test_unicode_service_key_is_denied(monkeypatch):
         result = inventory.search_parts("Bolt", ctx=context(headers(key="한글")))
     assert result["error"]["code"] == "UNAUTHENTICATED"
     get.assert_not_called()
+
+
+def test_downstream_authorization_denial_is_not_bypassed(monkeypatch):
+    monkeypatch.setenv("MCP_SERVICE_KEY", KEY)
+    with patch.object(inventory.httpx, "get", return_value=httpx.Response(403, json={})) as get:
+        result = inventory.search_parts("Bolt", ctx=context(headers()))
+    assert result["error"]["code"] == "ORG_ACCESS_DENIED"
+    get.assert_called_once()

@@ -27,7 +27,7 @@ def create_inventory_tools(
 ) -> list:
     """Bind request identity outside model-supplied tool arguments."""
     settings = get_settings()
-    if not settings.mcp_tools_enabled or user.role not in ("ADMIN", "TECHNICIAN"):
+    if not settings.mcp_tools_enabled or user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
         return []
     if len(settings.mcp_service_key.encode("utf-8")) < 43:
         raise HTTPException(status_code=503, detail="Inventory MCP auth unavailable")
@@ -40,27 +40,6 @@ def create_inventory_tools(
         headers["X-Complex-Id"] = str(complex_id)
 
     async def invoke(name: str, arguments: dict) -> str:
-        payload = await invoke_tool(
-            name,
-            arguments,
-            headers=headers,
-        )
-
-        if payload["ok"] is False:
-            code = payload["error"]["code"]
-
-            # 추가
-            logger.warning(
-                "[Inventory MCP] tool=%s, code=%s",
-                name,
-                code,
-            )
-
-            if code in ("UNAUTHENTICATED", "ORG_ACCESS_DENIED"):
-                raise HTTPException(
-                    status_code=403,
-                    detail="Inventory access denied",
-                )
         if name not in ALLOWED_INVENTORY_TOOLS:
             raise RuntimeError("Inventory MCP tool is not allowed")
         payload = await invoke_tool(name, arguments, headers=headers)
