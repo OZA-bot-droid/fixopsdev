@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLegacyResidentPolicy, LegacyResidentPolicyNotice } from "./useLegacyResidentPolicy";
 import { useOrganization } from "./OrganizationProvider";
 import {
   listRegistrationEntries,
@@ -9,7 +10,7 @@ import { explainError } from "../../api/errors";
 import { Alert, Button, Card, Modal } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
 const SIZE = 20;
-function CodeList({ complexId }) {
+function CodeList({ complexId, policy }) {
   const [page, setPage] = useState(0);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState({ items: [], loading: true, error: "" });
@@ -42,7 +43,7 @@ function CodeList({ complexId }) {
     return () => controller.abort();
   }, [complexId, page, revision]);
   async function confirm() {
-    if (!selected || pending.current) return;
+    if (!selected || pending.current || (!selected.revoke && !policy.allowed)) return;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -80,6 +81,7 @@ function CodeList({ complexId }) {
     }
   }
   function open(item, revoke = false) {
+    if (busy || (!revoke && !policy.allowed)) return;
     setError("");
     setNotice("");
     setSelected({ item, revoke });
@@ -132,7 +134,7 @@ function CodeList({ complexId }) {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
-              disabled={busy || item.linked || item.pending_review || !!issued}
+              disabled={!policy.allowed || busy || item.linked || item.pending_review || !!issued}
               onClick={() => open(item)}
             >
               {item.code_id ? "재발급" : "발급"}
@@ -181,7 +183,7 @@ function CodeList({ complexId }) {
             >
               취소
             </Button>
-            <Button disabled={busy} onClick={confirm}>
+            <Button disabled={busy || (!selected?.revoke && !policy.allowed)} onClick={confirm}>
               {busy ? "처리 중…" : "확인"}
             </Button>
           </>
@@ -251,6 +253,8 @@ export default function ResidentRegistrationCodePage() {
   const complex = complexes.find(
     (c) => String(c.id) === String(activeComplexId),
   );
+  const eligible = activeOrganizationKind === "BUILDING" && complex?.access_scope === "ADMIN";
+  const policy = useLegacyResidentPolicy(eligible ? `${activeOrganizationId}:${activeComplexId}` : null);
   return (
     <>
       <PageHeader
@@ -265,9 +269,11 @@ export default function ResidentRegistrationCodePage() {
       ) : (
         <>
           <p className="mb-4 font-semibold">{complex.display_name}</p>
+          <LegacyResidentPolicyNotice policy={policy} />
           <CodeList
             key={activeOrganizationId + ":" + activeComplexId}
             complexId={activeComplexId}
+            policy={policy}
           />
         </>
       )}

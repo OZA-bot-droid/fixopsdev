@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLegacyResidentPolicy, LegacyResidentPolicyNotice } from "./useLegacyResidentPolicy";
 import { useOrganization } from "./OrganizationProvider";
 import DirectResidentReviewPanel from "./DirectResidentReviewPanel";
 
@@ -8,7 +9,7 @@ import { Alert, Button, Card, Modal, StatusBadge } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
 
 const SIZE = 20;
-function ReviewList({ complexId }) {
+function ReviewList({ complexId, policy }) {
   const [page, setPage] = useState(0);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState({ items: [], loading: true, error: "" });
@@ -42,7 +43,7 @@ function ReviewList({ complexId }) {
   function open(item, approve) {
     if (
       busy ||
-      (approve && (Number(item.match_count) !== 1 || !item.verified_at))
+      (approve && (!policy.allowed || Number(item.match_count) !== 1 || !item.verified_at))
     )
       return;
     setError("");
@@ -53,7 +54,7 @@ function ReviewList({ complexId }) {
     if (!selected || pending.current) return;
     if (
       selected.approve &&
-      (Number(selected.item.match_count) !== 1 || !selected.item.verified_at)
+      (!policy.allowed || Number(selected.item.match_count) !== 1 || !selected.item.verified_at)
     )
       return;
     pending.current = true;
@@ -141,7 +142,7 @@ function ReviewList({ complexId }) {
             )}
             <div className="flex gap-2">
               <Button
-                disabled={busy || !matched || !verified}
+                disabled={busy || !policy.allowed || !matched || !verified}
                 onClick={() => open(item, true)}
               >
                 승인
@@ -191,7 +192,7 @@ function ReviewList({ complexId }) {
             </Button>
             <Button
               variant={selected?.approve ? "primary" : "danger"}
-              disabled={busy}
+              disabled={busy || (selected?.approve && !policy.allowed)}
               onClick={confirm}
             >
               {busy ? "처리 중…" : "결정 확인"}
@@ -230,6 +231,8 @@ export default function ResidentReviewPage() {
   const complex = complexes.find(
     (c) => String(c.id) === String(activeComplexId),
   );
+  const eligible = activeOrganizationKind === "BUILDING" && complex?.access_scope === "ADMIN";
+  const policy = useLegacyResidentPolicy(eligible ? `${activeOrganizationId}:${activeComplexId}` : null);
   return (
     <>
       <PageHeader
@@ -243,10 +246,12 @@ export default function ResidentReviewPage() {
       ) : (
         <>
           <p className="mb-4 font-semibold">{complex.display_name}</p>
+          <LegacyResidentPolicyNotice policy={policy} />
           <div className="grid gap-5"><ReviewList
             key={activeOrganizationId + ":" + activeComplexId}
             complexId={activeComplexId}
-          /><DirectResidentReviewPanel key={activeOrganizationId + ":" + activeComplexId} organizationId={activeOrganizationId} complexId={activeComplexId} /></div>
+            policy={policy}
+          /><DirectResidentReviewPanel key={activeOrganizationId + ":" + activeComplexId} organizationId={activeOrganizationId} complexId={activeComplexId} policy={policy} /></div>
         </>
       )}
     </>
