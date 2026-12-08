@@ -16,6 +16,8 @@ import java.util.*;
 @RequestMapping("/internal/authorization")
 public class InternalAuthorizationController {
     private final JdbcTemplate db;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.fixops.member.service.HouseholdAuthorizationService households;
     private final Map<String,String> keys;
     public InternalAuthorizationController(JdbcTemplate db,
         @Value("${fixops.internal.asset-authz-key:}") String asset,
@@ -23,6 +25,16 @@ public class InternalAuthorizationController {
         @Value("${fixops.internal.inventory-authz-key:}") String inventory,
         @Value("${fixops.internal.ai-authz-key:}") String ai){
         this.db=db;this.keys=Map.of("asset",asset,"workorder",workorder,"inventory",inventory,"ai",ai);
+    }
+    private Map<String,Object> householdDecision(String service,long member,Scope scope,JwtAuthenticationToken token){
+        if(!Set.of("asset","workorder").contains(service))throw denied();
+        Object raw=token.getToken().getClaims().get("occupancy_version");
+        if(!(raw instanceof Integer || raw instanceof Long))throw denied();
+        long version=((Number)raw).longValue();
+        UUID sid;
+        try{sid=UUID.fromString(token.getToken().getClaimAsString("sid"));}catch(IllegalArgumentException|NullPointerException e){throw denied();}
+        var h=households.requireResource(member,sid,version,scope.organizationId(),scope.complexId(),scope.locationId());
+        return Api.ok(Map.of("memberId",member,"membershipId",h.membershipId(),"organizationId",h.organizationId(),"organizationKind","BUILDING","role","USER","allowed",true,"accountType","HOUSEHOLD","occupancyVersion",h.occupancyVersion()));
     }
     public record Scope(@NotNull @Positive Long organizationId,@Positive Long complexId,@Positive Long locationId){}
     private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
@@ -34,11 +46,17 @@ public class InternalAuthorizationController {
         if(expected.length()<43||credential==null||!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),credential.getBytes(StandardCharsets.UTF_8)))
             throw denied();
         long member=Long.parseLong(token.getName());
+        Object accountType=token.getToken().getClaims().getOrDefault("account_type","PERSONAL");
+        if("HOUSEHOLD".equals(accountType)) {
+            // Release gate remains closed until callers and public session guard are integrated.
+            throw denied();
+        }
+        if(!"PERSONAL".equals(accountType)||token.getToken().hasClaim("occupancy_version"))throw denied();
         var rows=db.queryForList("""
             select om.id,om.role,o.kind from organization_members om
             join organizations o on o.id=om.organization_id
             join members m on m.id=om.member_id
-            where om.member_id=? and om.organization_id=? and om.status='ACTIVE' and o.status='ACTIVE' and m.email_verified=true
+            where om.member_id=? and om.organization_id=? and om.status='ACTIVE' and o.status='ACTIVE' and m.email_verified=true and m.account_type='PERSONAL'
             """,member,scope.organizationId());
         if(rows.size()!=1)throw denied();
         var row=rows.getFirst();long membership=((Number)row.get("id")).longValue();

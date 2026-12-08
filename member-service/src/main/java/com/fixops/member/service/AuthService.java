@@ -29,6 +29,8 @@ public class AuthService {
     private final TransactionTemplate txTemplate;
     private final JwtEncoder jwtEncoder;
     private final SecureRandom random = new SecureRandom();
+    @org.springframework.beans.factory.annotation.Autowired
+    private HouseholdAuthorizationService householdAuthorization;
 
     @Value("${fixops.jwt.issuer}")
     private String issuer;
@@ -319,8 +321,17 @@ public class AuthService {
     }
 
     private TokenResult issue(Member member, AuthSession session) {
+        // Release gate: no public household tokens until all downstream paths are verified.
         requirePersonalAuthentication(member);
-        if(session.occupancyVersion!=null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION");
+        return issueScoped(member,session);
+    }
+
+    private TokenResult issueScoped(Member member, AuthSession session) {
+        if(member.isPersonal() && session.occupancyVersion!=null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION");
+        if(!member.isPersonal()) {
+            if(session.occupancyVersion==null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION");
+            householdAuthorization.requireSession(member.id,session.id,session.occupancyVersion);
+        }
         Instant now = Instant.now();
         Instant accessExpiry = now.plus(Duration.ofMinutes(accessMinutes));
         if (accessExpiry.isAfter(session.expiresAt)) accessExpiry = session.expiresAt;
@@ -328,13 +339,16 @@ public class AuthService {
         if (expiresIn <= 0)
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "SESSION_EXPIRED");
         var orgs = memberships.findActiveScopes(member.id);
-        JwtClaimsSet claims = JwtClaimsSet.builder()
+        JwtClaimsSet.Builder claimsBuilder = JwtClaimsSet.builder()
                 .issuer(issuer).audience(List.of(audience)).issuedAt(now)
                 .expiresAt(accessExpiry)
                 .subject(member.id.toString()).claim("sid", session.id.toString())
-                .claim("email", member.email).claim("platform_admin", member.platformAdmin)
+                .claim("platform_admin", member.platformAdmin)
                 .claim("account_type", member.accountType)
-                .claim("memberships", orgs).build();
+                .claim("memberships", orgs);
+        if(member.isPersonal()) claimsBuilder.claim("email",member.email);
+        else claimsBuilder.claim("occupancy_version",session.occupancyVersion);
+        JwtClaimsSet claims=claimsBuilder.build();
         String access = jwtEncoder.encode(JwtEncoderParameters.from(
                 JwsHeader.with(SignatureAlgorithm.RS256).keyId("fixops-key-1").build(), claims)).getTokenValue();
         byte[] bytes = new byte[32];
