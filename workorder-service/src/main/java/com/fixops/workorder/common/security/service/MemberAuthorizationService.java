@@ -88,4 +88,12 @@ public class MemberAuthorizationService {
     public AuthorizationDecision requireAssignmentOperation(String bearer,Long org,Long complex,Long technicianId){
         return authorizationClient.checkAssignmentOperation(bearer,org,complex,technicianId);
     }
+
+    public AuthorizationDecision requireBookingOperation(String bearer,Long org,Long complex,Long location,String operation,Set<MemberRole> roles){
+        var decision=authorizationClient.checkBookingOperation(bearer,org,complex,location,operation);
+        if(decision==null||!Boolean.TRUE.equals(decision.allowed())||roles==null||!roles.contains(decision.role())
+            ||!decision.matchesResource(new AuthorizationScope(org,complex,location)))throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        return decision;
+    }
+
 }

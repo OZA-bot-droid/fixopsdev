@@ -377,4 +377,72 @@ public class InternalAuthorizationController {
             """,Boolean.class,scope.technicianId(),scope.organizationId(),scope.complexId(),scope.complexId()));
         if(!eligible)throw denied();
     }
+
+    public record BookingOperationScope(@NotNull @Positive Long organizationId,@Positive Long complexId,
+        @Positive Long locationId,@NotBlank @Size(max=64) String operation){}
+
+    @PostMapping("/booking-operation/check")
+    public ResponseEntity<Map<String,Object>> checkBookingOperation(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody BookingOperationScope scope,JwtAuthenticationToken token){
+        requireServiceKey(service,credential);
+        if(!"workorder".equals(service)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
+            ||(scope.complexId()!=null&&scope.complexId()<=0)||(scope.locationId()!=null&&scope.locationId()<=0)
+            ||scope.operation()==null||token==null)throw denied();
+        String op=scope.operation();
+        String permission=switch(op){
+            case "BOOKING_READ","BOOKING_ADMIN_READ","BOOKING_STAFF_READ","BOOKING_REQUESTED_READ" -> "BOOKING_READ";
+            case "BOOKING_WRITE" -> "BOOKING_WRITE";
+            case "BOOKING_APPROVE" -> "BOOKING_APPROVE";
+            default -> throw denied();
+        };
+        ServicePermissionPolicy.require(service,List.of(permission));
+        long member;
+        try{member=Long.parseLong(token.getName());}catch(NumberFormatException e){throw denied();}
+        if(member<=0)throw denied();
+        long org=scope.organizationId();Long complex=scope.complexId(),location=scope.locationId();
+        boolean allowTech=!Set.of("BOOKING_ADMIN_READ","BOOKING_REQUESTED_READ").contains(op);
+        boolean allowUser=!Set.of("BOOKING_ADMIN_READ","BOOKING_STAFF_READ").contains(op);
+        Object type=token.getToken().getClaims().getOrDefault("account_type","PERSONAL");
+        var result=new LinkedHashMap<String,Object>();
+        if("HOUSEHOLD".equals(type)){
+            if(!allowUser||complex==null||location==null)throw denied();
+            // Same live session, occupancy and resource policy as existing WorkOrder authorization.
+            var existing=householdDecision(service,member,new Scope(org,complex,location),token);
+            if(!(existing.get("data") instanceof Map<?,?> data))throw denied();
+            data.forEach((k,v)->result.put((String)k,v));
+        }else{
+            if(!"PERSONAL".equals(type)||token.getToken().hasClaim("occupancy_version"))throw denied();
+            result.put("allowed",true);result.put("memberId",member);result.put("organizationId",org);
+            result.put("complexId",complex);result.put("locationId",location);result.put("accountType","PERSONAL");
+            List<Map<String,Object>> nonAdmins=List.of();
+            if(allowTech||allowUser){
+                nonAdmins=db.queryForList("""
+                    select om.id,o.kind,om.role from organization_members om
+                    join organizations o on o.id=om.organization_id and o.status='ACTIVE'
+                    join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified and not m.platform_admin
+                    where om.organization_id=? and om.member_id=? and om.status='ACTIVE'
+                      and ((? and om.role='TECHNICIAN') or (? and om.role='USER'))
+                      and ((o.kind='FACTORY' and cast(? as bigint) is null) or
+                        (o.kind='BUILDING' and om.role='TECHNICIAN' and exists(select 1 from member_complex_access a
+                          join complex_managements cm on cm.complex_id=a.complex_id and cm.organization_id=o.id and cm.status='ACTIVE'
+                          join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                          where a.organization_member_id=om.id and a.complex_id=? and a.status='ACTIVE' and a.access_scope='TECHNICIAN')))
+                    """,org,member,allowTech,allowUser,complex,complex);
+            }
+            if(nonAdmins.size()>1)throw denied();
+            if(nonAdmins.size()==1){
+                var row=nonAdmins.getFirst();
+                result.put("membershipId",row.get("id"));result.put("organizationKind",row.get("kind"));result.put("role",row.get("role"));
+            }else{
+                var d=AdminPermissionPolicy.requireBatch(db,org,member,complex,List.of(permission));
+                result.put("membershipId",d.membershipId());result.put("organizationKind",d.organizationKind());
+                result.put("role","ADMIN");result.put("adminKind",d.adminKind());
+            }
+        }
+        result.put("operation",op);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
+    }
+
 }

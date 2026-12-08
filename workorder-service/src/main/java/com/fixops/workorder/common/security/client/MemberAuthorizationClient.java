@@ -306,4 +306,54 @@ public class MemberAuthorizationClient {
         return new AuthorizationDecision(d.memberId(),d.membershipId(),d.organizationId(),
             com.fixops.workorder.common.security.domain.MemberRole.ADMIN,true,"PERSONAL",null,complex,null);
     }
+
+    private static final java.util.Set<String> BOOKING_OPERATIONS=java.util.Set.of(
+        "BOOKING_READ","BOOKING_ADMIN_READ","BOOKING_STAFF_READ","BOOKING_REQUESTED_READ","BOOKING_WRITE","BOOKING_APPROVE");
+    public record BookingOperationScope(Long organizationId,Long complexId,Long locationId,String operation){}
+    public record BookingOperationDecision(Long memberId,Long membershipId,Long organizationId,Long complexId,Long locationId,
+        String organizationKind,com.fixops.workorder.common.security.domain.MemberRole role,Boolean allowed,
+        String accountType,String adminKind,String operation,Long occupancyVersion,Long homeLocationId){}
+    public record BookingOperationResponse(Boolean success,BookingOperationDecision data){}
+    public AuthorizationDecision checkBookingOperation(String bearer,Long org,Long complex,Long location,String operation){
+        if(bearer==null||!bearer.startsWith("Bearer ")||bearer.substring(7).isBlank())throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+        validateScope(new AuthorizationScope(org,complex,location));
+        if(operation==null||!BOOKING_OPERATIONS.contains(operation))throw new BusinessException(ErrorCode.INVALID_INPUT);
+        if(key==null||key.length()<43)throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        BookingOperationResponse response;
+        try{
+            response=client.post().uri("/internal/authorization/booking-operation/check")
+                .header("Authorization",bearer).header("X-FixOps-Service","workorder")
+                .header("X-FixOps-Service-Key",key).body(new BookingOperationScope(org,complex,location,operation))
+                .retrieve().body(BookingOperationResponse.class);
+        }catch(RestClientResponseException ex){
+            if(ex.getStatusCode().value()==401)throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+            if(ex.getStatusCode().value()==403)throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        }catch(RestClientException ex){throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);}
+        if(response==null||!Boolean.TRUE.equals(response.success())||response.data()==null)throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        return validateBookingOperation(response.data(),org,complex,location,operation);
+    }
+    static AuthorizationDecision validateBookingOperation(BookingOperationDecision d,Long org,Long complex,Long location,String op){
+        if(op==null||!BOOKING_OPERATIONS.contains(op)||d==null||!Boolean.TRUE.equals(d.allowed())
+            ||org==null||org<=0||(complex!=null&&complex<=0)||(location!=null&&location<=0)
+            ||d.memberId()==null||d.memberId()<=0||d.membershipId()==null||d.membershipId()<=0
+            ||!Objects.equals(org,d.organizationId())||!Objects.equals(complex,d.complexId())
+            ||!Objects.equals(location,d.locationId())||!Objects.equals(op,d.operation())||d.role()==null
+            ||!("FACTORY".equals(d.organizationKind())&&complex==null||"BUILDING".equals(d.organizationKind())&&complex!=null))
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        boolean personal="PERSONAL".equals(d.accountType())&&d.occupancyVersion()==null&&d.homeLocationId()==null;
+        boolean allowed=switch(d.role()){
+            case ADMIN -> personal&&("OWNER".equals(d.adminKind())||"DELEGATED".equals(d.adminKind()));
+            case TECHNICIAN -> personal&&d.adminKind()==null&&!java.util.Set.of("BOOKING_ADMIN_READ","BOOKING_REQUESTED_READ").contains(op);
+            case USER -> d.adminKind()==null&&!java.util.Set.of("BOOKING_ADMIN_READ","BOOKING_STAFF_READ").contains(op)
+                &&(personal&&"FACTORY".equals(d.organizationKind())||"HOUSEHOLD".equals(d.accountType())&&"BUILDING".equals(d.organizationKind())
+                    &&location!=null&&d.occupancyVersion()!=null&&d.occupancyVersion()>0&&d.homeLocationId()!=null&&d.homeLocationId()>0);
+            default -> false;
+        };
+        if(!allowed)throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        var decision=new AuthorizationDecision(d.memberId(),d.membershipId(),d.organizationId(),d.role(),true,d.accountType(),d.occupancyVersion(),complex,location,d.homeLocationId());
+        if(!decision.matchesResource(new AuthorizationScope(org,complex,location)))throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        return decision;
+    }
+
 }
