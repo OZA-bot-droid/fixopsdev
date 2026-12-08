@@ -73,7 +73,7 @@ public class ReportAuthorization {
 
         AuthorizationDecision decision = requireCreate(bearer, report.getOrganizationId(), report.getComplexId(), report.getLocationId());
 
-        if (!Objects.equals(report.getReportedBy(), decision.memberId()) || !decision.ownsOccupancy(report.getReporterOccupancyVersion())) {
+        if (!Objects.equals(report.getReportedBy(), decision.memberId()) || !decision.ownsOccupancy(report.getReporterOccupancyVersion()) || !Objects.equals(report.getReporterHomeLocationId(),decision.homeLocationId())) {
 
             throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
         }
@@ -91,7 +91,7 @@ public class ReportAuthorization {
 
             AuthorizationDecision target = requireCreate(bearer, report.getOrganizationId(), report.getComplexId(), newLocationId);
 
-            if (!Objects.equals(owner.memberId(), target.memberId()) || !Objects.equals(owner.occupancyVersion(), target.occupancyVersion())) {
+            if (!Objects.equals(owner.memberId(), target.memberId()) || !Objects.equals(owner.occupancyVersion(), target.occupancyVersion()) || !Objects.equals(owner.homeLocationId(),target.homeLocationId())) {
 
                 throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
             }

@@ -7,9 +7,12 @@ public record AuthorizationDecision(Long memberId, Long membershipId,
                                     Long organizationId,
                                     MemberRole role,
                                     Boolean allowed, String accountType, Long occupancyVersion,
-                                    Long complexId, Long locationId) {
+                                    Long complexId, Long locationId, Long homeLocationId) {
+    public AuthorizationDecision(Long memberId,Long membershipId,Long organizationId,MemberRole role,Boolean allowed,String accountType,Long occupancyVersion,Long complexId,Long locationId){
+        this(memberId,membershipId,organizationId,role,allowed,accountType,occupancyVersion,complexId,locationId,null);
+    }
     public AuthorizationDecision(Long memberId, Long membershipId, Long organizationId, MemberRole role, Boolean allowed, String accountType, Long occupancyVersion) {
-        this(memberId,membershipId,organizationId,role,allowed,accountType,occupancyVersion,null,null);
+        this(memberId,membershipId,organizationId,role,allowed,accountType,occupancyVersion,null,null,null);
     }
     public boolean matchesResource(AuthorizationScope scope) {
         if(scope==null || !validOccupancy() || !java.util.Objects.equals(organizationId,scope.organizationId())) return false;
@@ -21,8 +24,8 @@ public record AuthorizationDecision(Long memberId, Long membershipId,
         this(memberId,membershipId,organizationId,role,allowed,"PERSONAL",null);
     }
     public boolean validOccupancy() {
-        if ("HOUSEHOLD".equals(accountType)) return role == MemberRole.USER && occupancyVersion != null && occupancyVersion > 0;
-        return (accountType == null || "PERSONAL".equals(accountType)) && occupancyVersion == null;
+        if ("HOUSEHOLD".equals(accountType)) return role == MemberRole.USER && occupancyVersion != null && occupancyVersion > 0 && homeLocationId != null && homeLocationId > 0;
+        return (accountType == null || "PERSONAL".equals(accountType)) && occupancyVersion == null && homeLocationId == null;
     }
     public boolean ownsOccupancy(Long storedVersion) {
         return validOccupancy() && java.util.Objects.equals(occupancyVersion, storedVersion);

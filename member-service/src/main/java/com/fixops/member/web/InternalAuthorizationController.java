@@ -43,7 +43,12 @@ public class InternalAuthorizationController {
         var h="workorder".equals(service)
             ? households.requireReportTarget(member,sid,version,scope.organizationId(),scope.complexId(),scope.locationId(),assetUnits)
             : households.requireResource(member,sid,version,scope.organizationId(),scope.complexId(),scope.locationId());
-        return Api.ok(Map.of("memberId",member,"membershipId",h.membershipId(),"organizationId",h.organizationId(),"organizationKind","BUILDING","role","USER","allowed",true,"accountType","HOUSEHOLD","occupancyVersion",h.occupancyVersion(),"complexId",h.complexId(),"locationId",scope.locationId()));
+        return Api.ok(Map.ofEntries(
+            Map.entry("memberId",member),Map.entry("membershipId",h.membershipId()),
+            Map.entry("organizationId",h.organizationId()),Map.entry("organizationKind","BUILDING"),
+            Map.entry("role","USER"),Map.entry("allowed",true),Map.entry("accountType","HOUSEHOLD"),
+            Map.entry("occupancyVersion",h.occupancyVersion()),Map.entry("complexId",h.complexId()),
+            Map.entry("locationId",scope.locationId()),Map.entry("homeLocationId",h.locationId())));
     }
     public record Scope(@NotNull @Positive Long organizationId,@Positive Long complexId,@Positive Long locationId){}
     private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
