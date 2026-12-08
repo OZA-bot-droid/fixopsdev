@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Map;
 
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="FIXOPS_MESSAGING_ENABLED",havingValue="false",matchIfMissing=true)
 @RestController
 @RequestMapping("/internal/notifications")
 public class InternalNotificationController {
