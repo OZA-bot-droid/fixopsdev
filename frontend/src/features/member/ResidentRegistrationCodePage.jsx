@@ -254,9 +254,10 @@ export default function ResidentRegistrationCodePage() {
   return (
     <>
       <PageHeader
-        title="입주자 등록 코드 관리"
+        title="기존 입주자 등록 코드 관리"
         description={activeOrganizationName || "업무 조직"}
       />
+      <Alert>신규 세대 활성화 코드는 구성원 관리의 세대 계정 관리에서 발급하세요. 이 화면은 기존 개인 입주민 등록 코드 관리용입니다.</Alert>
       {activeOrganizationKind !== "BUILDING" ||
       !complex ||
       complex.access_scope !== "ADMIN" ? (

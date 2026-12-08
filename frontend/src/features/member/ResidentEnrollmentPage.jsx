@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
 import DirectResidentApplicationPanel from "./DirectResidentApplicationPanel";
@@ -16,6 +17,9 @@ import { PageHeader } from "../../components/layout/AppLayout";
 
 const SIZE = 20;
 export default function ResidentEnrollmentPage() {
+  return <><Alert>신규 세대 계정은 관리사무소에서 발급합니다. <Link className="font-semibold underline" to="/household/activate">세대 계정 활성화</Link>를 이용하세요. 아래는 전환 전 기존 개인 계정 등록 방식입니다.</Alert><LegacyEnrollment /></>;
+}
+function LegacyEnrollment() {
   const { clearAuth } = useAuth();
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState({ q: "", page: 0 });

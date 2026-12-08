@@ -49,20 +49,20 @@ export const nav = [
     buildingManagement: true,
   },
   {
-    name: "주민 등록·세대 연결",
+    name: "기존 주민 등록·세대 연결",
     url: "/residents/enroll",
     icon: "house-plus",
     resident: true,
   },
   {
-    name: "입주자 등록 코드",
+    name: "기존 입주자 등록 코드",
     url: "/residents/registration-codes",
     icon: "key",
     roles: ["ADMIN"],
     buildingOnly: true,
   },
   {
-    name: "주민 등록 심사",
+    name: "기존 주민 등록 심사",
     url: "/residents/review",
     icon: "user-check",
     roles: ["ADMIN"],
