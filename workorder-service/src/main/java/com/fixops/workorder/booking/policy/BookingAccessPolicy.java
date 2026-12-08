@@ -344,10 +344,16 @@ public class BookingAccessPolicy {
 
 
     // 예약 협의 참여 권한
-    public Long requireNegotiationParticipant(String bearer, WorkOrder workOrder, MaintenanceSchedule schedule) {
+    public Long requireNegotiationParticipant(String bearer, WorkOrder workOrder, MaintenanceSchedule schedule,
+                                              String operation) {
 
-        AuthorizationDecision decision = requireScope(bearer, workOrder,
-                                                      Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN, MemberRole.USER));
+        if (!"BOOKING_WRITE".equals(operation) && !"BOOKING_APPROVE".equals(operation)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+
+        AuthorizationDecision decision = authorizationService.requireBookingOperation(bearer, workOrder.getOrganizationId(),
+                workOrder.getComplexId(), workOrder.getLocationId(), operation,
+                Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN, MemberRole.USER));
 
 
         Long userId = decision.memberId();
