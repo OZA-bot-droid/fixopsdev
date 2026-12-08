@@ -27,9 +27,6 @@ class AdminInvitationPreparationTest {
     private void owner(){
         when(db.queryForObject(contains("organization_admin_owners own"),eq(Boolean.class),eq(ORG),eq(OWNER))).thenReturn(true);
     }
-    private void admin(){
-        when(db.queryForObject(contains("status='ACTIVE' and role='ADMIN'"),eq(Boolean.class),eq(ORG),eq(OWNER))).thenReturn(true);
-    }
     private void invitee(){
         when(members.findById(TARGET)).thenReturn(Optional.of(new Member(EMAIL,"fixture","Target",true)));
         when(db.queryForList(contains("select organization_id from invitations"),anyString())).thenReturn(List.of(Map.of("organization_id",ORG)));
@@ -37,12 +34,12 @@ class AdminInvitationPreparationTest {
         when(db.queryForObject(contains("account_type='PERSONAL' and email_verified"),eq(Boolean.class),eq(TARGET),eq(EMAIL))).thenReturn(true);
     }
     @Test void ordinaryAdminCannotInviteAnotherAdmin(){
-        org();admin();
+        org();
         assertEquals(403,assertThrows(ResponseStatusException.class,()->service.invite(ORG,OWNER,EMAIL,"ADMIN")).getStatusCode().value());
         verify(db,never()).queryForObject(contains("insert into invitations"),eq(Long.class),any(),any(),any(),any(),any());
     }
     @Test void ownerCannotDuplicateOpenInvitation(){
-        org();admin();owner();
+        org();owner();
         when(db.queryForObject(contains("lower(email)=? and role='ADMIN' and revoked_at is null)"),eq(Boolean.class),eq(ORG),eq(EMAIL))).thenReturn(true);
         assertEquals(409,assertThrows(ResponseStatusException.class,()->service.invite(ORG,OWNER,EMAIL,"ADMIN")).getStatusCode().value());
     }

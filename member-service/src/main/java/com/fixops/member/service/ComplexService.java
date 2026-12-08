@@ -167,9 +167,13 @@ public class ComplexService {
         return rows;
     }
 
-    @Transactional(readOnly=true)
+    @Transactional
     public List<Map<String,Object>> accessMembers(long actor,long org,long complex,int page,int size){
-        if(!exists("select exists(select 1 from organizations o join complex_managements cm on cm.organization_id=o.id join organization_members om on om.organization_id=o.id join member_complex_access a on a.organization_member_id=om.id and a.complex_id=cm.complex_id where o.id=? and o.status='ACTIVE' and cm.complex_id=? and cm.status='ACTIVE' and om.member_id=? and om.role='ADMIN' and om.status='ACTIVE' and a.access_scope='ADMIN' and a.status='ACTIVE')",org,complex,actor))throw denied();
+        var organization=orgs.findByIdForUpdate(org).orElseThrow(this::missing);
+        if(!"ACTIVE".equals(organization.status)||!"BUILDING".equals(organization.kind))throw denied();
+        lockComplex(complex);
+        AdminPermissionPolicy.require(db,org,actor,null,"MEMBER_READ");
+        if(!exists("select exists(select 1 from organizations o join complex_managements cm on cm.organization_id=o.id join organization_members om on om.organization_id=o.id join member_complex_access a on a.organization_member_id=om.id and a.complex_id=cm.complex_id where o.id=? and o.status='ACTIVE' and cm.complex_id=? and cm.status='ACTIVE' and exists(select 1 from apartment_complexes c where c.id=cm.complex_id and c.verification_status='VERIFIED') and om.member_id=? and om.role='ADMIN' and om.status='ACTIVE' and a.access_scope='ADMIN' and a.status='ACTIVE')",org,complex,actor))throw denied();
         return db.queryForList("""
             select om.member_id,om.id as membership_id,m.display_name,m.email,om.role,
                    coalesce(a.status,'NONE') as access_status,a.access_scope
@@ -185,8 +189,9 @@ public class ComplexService {
         var organization=orgs.findByIdForUpdate(org).orElseThrow(this::missing);
         if(!"ACTIVE".equals(organization.status))throw denied();
         lockComplex(complex);
-        if(!exists("select exists(select 1 from complex_managements where complex_id=? and organization_id=? and status='ACTIVE')",complex,org))throw denied();
+        if(!exists("select exists(select 1 from complex_managements where complex_id=? and organization_id=? and status='ACTIVE' and exists(select 1 from apartment_complexes c where c.id=complex_managements.complex_id and c.verification_status='VERIFIED'))",complex,org))throw denied();
         if(!exists("select exists(select 1 from organization_members om join member_complex_access a on a.organization_member_id=om.id where om.organization_id=? and om.member_id=? and om.role='ADMIN' and om.status='ACTIVE' and a.complex_id=? and a.access_scope='ADMIN' and a.status='ACTIVE')",org,actor,complex))throw denied();
+        AdminPermissionPolicy.require(db,org,actor,null,"TECHNICIAN_MANAGE");
         var rows=db.queryForList("select om.id,om.role from organization_members om join members m on m.id=om.member_id where om.organization_id=? and om.member_id=? and om.status='ACTIVE' and m.account_type='PERSONAL'",org,target);
         if(rows.isEmpty())throw missing();
         var row=rows.getFirst();
