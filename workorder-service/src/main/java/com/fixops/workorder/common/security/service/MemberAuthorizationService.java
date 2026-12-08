@@ -78,6 +78,10 @@ public class MemberAuthorizationService {
         return authorizationClient.checkReportOperation(bearer,org,complex,operation);
     }
 
+    public AuthorizationDecision requireWorkOrderOperation(String bearer,Long org,Long complex,String operation){
+        return authorizationClient.checkWorkOrderOperation(bearer,org,complex,operation);
+    }
+
     public void requireAssignmentTarget(String bearer,Long organizationId,Long complexId,Long technicianId){
         authorizationClient.requireAssignmentTarget(bearer,organizationId,complexId,technicianId);
     }

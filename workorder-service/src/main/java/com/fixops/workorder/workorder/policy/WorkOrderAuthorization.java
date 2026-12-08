@@ -65,6 +65,27 @@ public class WorkOrderAuthorization {
     }
 
 
+    // Migrated create/read operations only. Legacy methods remain for booking and mutations.
+    public AuthorizationDecision requireCreateOperation(String bearer,Long org,Long complex,boolean reportBased){
+        return authorizationService.requireWorkOrderOperation(bearer,org,complex,
+            reportBased?"WORKORDER_CREATE_FROM_REPORT":"WORKORDER_CREATE");
+    }
+
+    public AuthorizationDecision requireAdminRead(String bearer,Long org,Long complex){
+        AuthorizationDecision decision=authorizationService.requireWorkOrderOperation(bearer,org,complex,"WORKORDER_ADMIN_READ");
+        if(decision.role()!=MemberRole.ADMIN)throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        return decision;
+    }
+
+    public AuthorizationDecision requireReadOperation(String bearer,WorkOrder workOrder){
+        AuthorizationDecision decision=authorizationService.requireWorkOrderOperation(bearer,
+            workOrder.getOrganizationId(),workOrder.getComplexId(),"WORKORDER_READ");
+        if(decision.role()!=MemberRole.ADMIN && (decision.role()!=MemberRole.TECHNICIAN
+            || !Objects.equals(workOrder.getAssignedTo(),decision.memberId())))
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        return decision;
+    }
+
     // 작업 상태 변경 권한
     public AuthorizationDecision requireStatusChange(String bearer, WorkOrder workOrder, WorkOrderStatus nextStatus) {
 

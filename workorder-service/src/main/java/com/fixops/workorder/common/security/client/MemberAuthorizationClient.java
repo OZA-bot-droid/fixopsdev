@@ -192,6 +192,51 @@ public class MemberAuthorizationClient {
         return new AuthorizationDecision(d.memberId(),d.membershipId(),d.organizationId(),d.role(),true,"PERSONAL",null,complex,null);
     }
 
+    public record WorkOrderOperationScope(Long organizationId,Long complexId,String operation){}
+    public record WorkOrderOperationDecision(Long memberId,Long membershipId,Long organizationId,Long complexId,
+        String organizationKind,com.fixops.workorder.common.security.domain.MemberRole role,Boolean allowed,
+        String accountType,String adminKind,String operation){}
+    public record WorkOrderOperationResponse(Boolean success,WorkOrderOperationDecision data){}
+
+    public AuthorizationDecision checkWorkOrderOperation(String bearer,Long org,Long complex,String operation){
+        if(bearer==null||!bearer.startsWith("Bearer ")||bearer.substring(7).isBlank())
+            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+        validateScope(new AuthorizationScope(org,complex,null));
+        if(operation==null||!java.util.Set.of("WORKORDER_READ","WORKORDER_ADMIN_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT").contains(operation))
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        if(key==null||key.length()<43)throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        WorkOrderOperationResponse response;
+        try{
+            response=client.post().uri("/internal/authorization/workorder-operation/check")
+                .header("Authorization",bearer).header("X-FixOps-Service","workorder")
+                .header("X-FixOps-Service-Key",key).body(new WorkOrderOperationScope(org,complex,operation))
+                .retrieve().body(WorkOrderOperationResponse.class);
+        }catch(RestClientResponseException ex){
+            if(ex.getStatusCode().value()==401)throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+            if(ex.getStatusCode().value()==403)throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        }catch(RestClientException ex){throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);}
+        if(response==null||!Boolean.TRUE.equals(response.success())||response.data()==null)
+            throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        return validateWorkOrderOperation(response.data(),org,complex,operation);
+    }
+
+    static AuthorizationDecision validateWorkOrderOperation(WorkOrderOperationDecision d,Long org,Long complex,String operation){
+        if(operation==null||!java.util.Set.of("WORKORDER_READ","WORKORDER_ADMIN_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT").contains(operation)
+            ||d==null||!Boolean.TRUE.equals(d.allowed())||d.memberId()==null||d.memberId()<=0
+            ||d.membershipId()==null||d.membershipId()<=0||!Objects.equals(org,d.organizationId())
+            ||!Objects.equals(complex,d.complexId())||!Objects.equals(operation,d.operation())
+            ||!"PERSONAL".equals(d.accountType())
+            ||!("FACTORY".equals(d.organizationKind())&&complex==null||"BUILDING".equals(d.organizationKind())&&complex!=null))
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        boolean admin=d.role()==com.fixops.workorder.common.security.domain.MemberRole.ADMIN
+            && ("OWNER".equals(d.adminKind())||"DELEGATED".equals(d.adminKind()));
+        boolean tech=d.role()==com.fixops.workorder.common.security.domain.MemberRole.TECHNICIAN
+            && d.adminKind()==null&&java.util.Set.of("WORKORDER_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT").contains(operation);
+        if(!admin&&!tech)throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        return new AuthorizationDecision(d.memberId(),d.membershipId(),d.organizationId(),d.role(),true,"PERSONAL",null,complex,null);
+    }
+
     public record AssignmentScope(Long organizationId,Long complexId,Long technicianId){}
     public record AssignmentDecision(Boolean allowed,Long technicianId,Long organizationId,Long complexId){}
     public record AssignmentResponse(Boolean success,AssignmentDecision data){}

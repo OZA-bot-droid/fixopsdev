@@ -226,6 +226,64 @@ public class InternalAuthorizationController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
     }
 
+    public record WorkOrderOperationScope(@NotNull @Positive Long organizationId,@Positive Long complexId,
+        @NotBlank @Size(max=64) String operation){}
+
+    /** The service chooses an operation, never a role. Role and scope come from live membership. */
+    @PostMapping("/workorder-operation/check")
+    public ResponseEntity<Map<String,Object>> checkWorkOrderOperation(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody WorkOrderOperationScope scope,JwtAuthenticationToken token){
+        requireServiceKey(service,credential);
+        if(!"workorder".equals(service)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
+            ||(scope.complexId()!=null&&scope.complexId()<=0)||scope.operation()==null||token==null
+            ||!"PERSONAL".equals(token.getToken().getClaims().getOrDefault("account_type","PERSONAL"))
+            ||token.getToken().hasClaim("occupancy_version"))throw denied();
+        long member;
+        try{member=Long.parseLong(token.getName());}catch(NumberFormatException e){throw denied();}
+        if(member<=0)throw denied();
+        long org=scope.organizationId();
+        Long complex=scope.complexId();
+        String operation=scope.operation();
+        List<String> permissions=switch(operation){
+            case "WORKORDER_READ","WORKORDER_ADMIN_READ" -> List.of("WORKORDER_READ");
+            case "WORKORDER_CREATE" -> List.of("WORKORDER_WRITE");
+            case "WORKORDER_CREATE_FROM_REPORT" -> List.of("WORKORDER_WRITE","REPORT_MANAGE");
+            default -> throw denied();
+        };
+        var result=new LinkedHashMap<String,Object>();
+        result.put("allowed",true);result.put("memberId",member);result.put("organizationId",org);
+        result.put("complexId",complex);result.put("accountType","PERSONAL");result.put("operation",operation);
+            ServicePermissionPolicy.require(service,permissions);
+            // Preserve existing technician create/self-assignment and assigned-work reads.
+            // The technician query is a positive, live role+scope decision, not a retry after an ADMIN denial.
+            List<Map<String,Object>> technicians=List.of();
+            if(Set.of("WORKORDER_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT").contains(operation)){
+                technicians=db.queryForList("""
+                    select om.id,o.kind from organization_members om
+                    join organizations o on o.id=om.organization_id and o.status='ACTIVE'
+                    join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified and not m.platform_admin
+                    where om.organization_id=? and om.member_id=? and om.role='TECHNICIAN' and om.status='ACTIVE'
+                    and ((o.kind='FACTORY' and cast(? as bigint) is null) or
+                      (o.kind='BUILDING' and exists(select 1 from member_complex_access a
+                        join complex_managements cm on cm.complex_id=a.complex_id and cm.organization_id=o.id and cm.status='ACTIVE'
+                        join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                        where a.organization_member_id=om.id and a.complex_id=? and a.status='ACTIVE' and a.access_scope='TECHNICIAN')))
+                    """,org,member,complex,complex);
+            }
+            if(technicians.size()>1)throw denied();
+            if(technicians.size()==1){
+                result.put("membershipId",technicians.getFirst().get("id"));
+                result.put("organizationKind",technicians.getFirst().get("kind"));result.put("role","TECHNICIAN");
+            }else{
+                var d=AdminPermissionPolicy.requireBatch(db,org,member,complex,permissions);
+                result.put("membershipId",d.membershipId());result.put("organizationKind",d.organizationKind());
+                result.put("role","ADMIN");result.put("adminKind",d.adminKind());
+            }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
+    }
+
     @PostMapping("/check")
     public Map<String,Object> check(@RequestHeader(value="X-FixOps-Service",required=false) String service,
         @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,

@@ -58,8 +58,8 @@ public class WorkOrderService {
         validateEstimatedDuration(dto.getEstimatedDurationMinutes());
 
         // 2. 작업지시 생성 권한 검증
-        AuthorizationDecision decision = workOrderAuthorization.requireCreate(bearer, dto.getOrganizationId(),
-                                                                              dto.getComplexId());
+        AuthorizationDecision decision = workOrderAuthorization.requireCreateOperation(bearer, dto.getOrganizationId(),
+                                                                              dto.getComplexId(), dto.getReportId() != null);
 
         // 3. 실제 생성자 ID 확보
         Long userId = decision.memberId();
@@ -212,7 +212,7 @@ public class WorkOrderService {
         }
 
         // ADMIN 및 조직·단지 접근 권한
-        workOrderAuthorization.requireAdmin(bearer, organizationId, complexId);
+        workOrderAuthorization.requireAdminRead(bearer, organizationId, complexId);
 
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
 
@@ -240,7 +240,7 @@ public class WorkOrderService {
 
 
         // 2. ADMIN 또는 해당 작업 담당 TECHNICIAN
-        workOrderAuthorization.requireRead(bearer, workOrder);
+        workOrderAuthorization.requireReadOperation(bearer, workOrder);
 
 
         // 3. 연관 작업지시 제목 조회
@@ -411,7 +411,7 @@ public class WorkOrderService {
         WorkOrder workOrder = findWorkOrder(id);
 
         // 작업지시 조회 권한 검증
-        workOrderAuthorization.requireRead(bearer, workOrder);
+        workOrderAuthorization.requireReadOperation(bearer, workOrder);
 
         return workOrderHistoryRepository.findByWorkOrderIdOrderByCreatedAtAscIdAsc(workOrder.getId()).stream().map(WorkOrderHistoryResponseDTO::fromEntity).toList();
     }
@@ -434,8 +434,8 @@ public class WorkOrderService {
 
         WorkOrder workOrder = findWorkOrder(id);
 
-        // 관리자 권한 확인
-        workOrderAuthorization.requireAdmin(bearer, workOrder);
+        // 관리자 작업지시 조회 권한 확인
+        workOrderAuthorization.requireAdminRead(bearer, workOrder.getOrganizationId(), workOrder.getComplexId());
 
         return workOrderAssignmentHistoryRepository.findByWorkOrderIdOrderByCreatedAtDescIdDesc(workOrder.getId())
                                                     .stream().map(WorkOrderAssignmentHistoryResponseDTO::fromEntity).toList();
