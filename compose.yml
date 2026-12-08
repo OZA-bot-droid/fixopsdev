@@ -48,6 +48,28 @@ services:
     ports:
       - "${REDIS_BIND_IP:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
 
+  rabbitmq:
+    image: rabbitmq:4.2.9-management
+    hostname: rabbitmq
+    profiles: ["messaging"]
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-fixops_local}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-}
+      RABBITMQ_DEFAULT_VHOST: fixops
+    volumes:
+      - fixops_rabbitdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    # Refuse to start with missing/placeholder credentials; existing volumes retain credentials.
+    command: ["sh", "-ec", 'test "${#RABBITMQ_DEFAULT_PASS}" -ge 32 && test "$RABBITMQ_DEFAULT_USER" != guest && exec rabbitmq-server']
+
   member:
     build: { context: ./member-service }
     environment:
@@ -56,6 +78,11 @@ services:
       ASSET_PROVISION_KEY: ${ASSET_PROVISION_KEY:-}
       WORKORDER_AUTHZ_KEY: ${WORKORDER_AUTHZ_KEY:-}
       WORKORDER_NOTIFICATION_KEY: ${WORKORDER_NOTIFICATION_KEY:-}
+      FIXOPS_MESSAGING_ENABLED: ${FIXOPS_MESSAGING_ENABLED:-false}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-fixops_local}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-}
       INVENTORY_AUTHZ_KEY: ${INVENTORY_AUTHZ_KEY:-}
       AI_AUTHZ_KEY: ${AI_AUTHZ_KEY:-}
       KAPT_SERVICE_KEY: ${KAPT_SERVICE_KEY:-}
@@ -131,6 +158,11 @@ services:
       MEMBER_SERVICE_URL: http://member:8081
       WORKORDER_AUTHZ_KEY: ${WORKORDER_AUTHZ_KEY:-}
       WORKORDER_NOTIFICATION_KEY: ${WORKORDER_NOTIFICATION_KEY:-}
+      FIXOPS_MESSAGING_ENABLED: ${FIXOPS_MESSAGING_ENABLED:-false}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-fixops_local}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-}
       WORKORDER_NOTIFICATION_RELAY_ENABLED: ${WORKORDER_NOTIFICATION_RELAY_ENABLED:-false}
       WORKORDER_GRPC_ENABLED: ${WORKORDER_GRPC_ENABLED:-false}
       WORKORDER_GRPC_HOST: 0.0.0.0
@@ -245,3 +277,4 @@ services:
 volumes:
   fixops_pgdata:
   fixops_redisdata:
+  fixops_rabbitdata:
