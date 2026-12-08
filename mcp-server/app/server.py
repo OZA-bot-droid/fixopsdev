@@ -1,8 +1,8 @@
 """FixOps MCP Streamable HTTP technical spike.
 
-Only a non-domain ping tool is registered. The security contract in docs/05
-requires service authentication, delegated user identity, and Java-side ACL
-before any real Asset/WorkOrder/Inventory tool becomes available.
+Only ping and the three read-only Inventory tools are registered.
+Domain tools require service authentication, delegated user identity, and
+independent downstream authorization. Other adapters remain unregistered.
 """
 import os
 

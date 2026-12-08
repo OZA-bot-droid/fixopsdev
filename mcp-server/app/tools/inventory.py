@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import os
 import uuid
-import hmac
 from datetime import datetime, timezone
 from typing import Annotated, Any
 
@@ -26,6 +25,7 @@ import httpx
 from mcp.server.mcpserver import Context
 from pydantic import Field, ValidationError
 from app.core.config import get_settings
+from app.core.delegation import parse_delegation
 from app.schemas.inventory import PartStockResponse, PartPageResponse, LowStockPageResponse
 # Inventory 주소. compose 에서는 http://inventory:8084, 내 컴퓨터에서 따로 띄우면 http://localhost:8084
 INVENTORY_URL = os.getenv("INVENTORY_SERVICE_URL", "http://localhost:8084").rstrip("/")
@@ -42,31 +42,10 @@ MAX_TEXT = 200   # 문자열은 200자까지. 넘으면 자르고 truncated: tru
 
 def _delegated_headers(ctx: Context) -> tuple[dict[str, str], dict[str, int]] | None:
     """검증된 AI Service 요청의 토큰 및 조직 범위를 Inventory로 전달한다."""
-    incoming = ctx.headers or {}
-    service_key = get_settings().mcp_service_key
-    supplied_key = incoming.get("x-fixops-mcp-key", "")
-    bearer = incoming.get("authorization", "")
-    organization_id = incoming.get("x-organization-id", "")
-    complex_id = incoming.get("x-complex-id", "")
-
-    if (len(service_key.encode("utf-8")) < 43
-            or not hmac.compare_digest(service_key.encode("utf-8"), supplied_key.encode("utf-8"))):
+    delegated = parse_delegation(ctx.headers, get_settings().mcp_service_key)
+    if delegated is None:
         return None
-    if not bearer.startswith("Bearer ") or not bearer[7:].strip():
-        return None
-    try:
-        org = int(organization_id)
-        complex_value = int(complex_id) if complex_id else None
-    except (ValueError, TypeError):
-        return None
-    if org <= 0 or (complex_value is not None and complex_value <= 0):
-        return None
-
-    params = {"organizationId": org}
-    if complex_value is not None:
-        params["complexId"] = complex_value
-    # JWT 유효성·권한은 원본 Inventory/Member가 최종 검증한다.
-    return {"Authorization": bearer}, params
+    return delegated.authorization_headers(), delegated.scope_params()
 
 
 # ======================================================================

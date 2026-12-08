@@ -12,6 +12,8 @@ from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
+ALLOWED_TOOLS = frozenset({"mcp_server_ping", "get_part_stock", "get_low_stock_parts", "search_parts"})
+
 ERROR_CODES = {
     "INVALID_INPUT", "UNAUTHENTICATED", "ORG_ACCESS_DENIED",
     "RESOURCE_NOT_FOUND", "DEPENDENCY_UNAVAILABLE", "RATE_LIMITED",
@@ -37,6 +39,8 @@ def validate_payload(payload: object) -> dict:
 
 
 async def invoke_tool(name: str, arguments: dict, *, headers: dict) -> dict:
+    if name not in ALLOWED_TOOLS:
+        raise HTTPException(status_code=403, detail="MCP tool not permitted")
     settings = get_settings()
     try:
         async with asyncio.timeout(12):

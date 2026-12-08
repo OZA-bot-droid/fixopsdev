@@ -107,3 +107,30 @@ def test_downstream_authorization_denial_is_not_bypassed(monkeypatch):
         result = inventory.search_parts("Bolt", ctx=context(headers()))
     assert result["error"]["code"] == "ORG_ACCESS_DENIED"
     get.assert_called_once()
+
+
+@pytest.mark.parametrize("changes", [
+    {"authorization": "Bearer sample token"},
+    {"authorization": "Bearer sample\r\n"},
+    {"x-organization-id": "1_000"},
+    {"x-organization-id": "9223372036854775808"},
+    {"x-complex-id": "0"},
+    {"x-complex-id": " "},
+    {"Authorization": "Bearer conflicting"},
+])
+def test_common_delegation_rejects_ambiguous_input(monkeypatch, changes):
+    monkeypatch.setenv("MCP_SERVICE_KEY", KEY)
+    with patch.object(inventory.httpx, "get") as get:
+        result = inventory.search_parts("Bolt", ctx=context(headers() | changes))
+    assert result["error"]["code"] == "UNAUTHENTICATED"
+    get.assert_not_called()
+
+def test_common_delegation_is_immutable_and_excludes_service_key():
+    from dataclasses import FrozenInstanceError
+    from app.core.delegation import parse_delegation
+    delegated = parse_delegation(headers(complex_id=""), KEY)
+    assert delegated.scope_params() == {"organizationId": 7}
+    assert delegated.authorization_headers() == {"Authorization": "Bearer sample"}
+    assert "sample" not in repr(delegated)
+    with pytest.raises(FrozenInstanceError):
+        delegated.organization_id = 8
