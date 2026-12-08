@@ -21,6 +21,10 @@ class SearchArguments(BaseModel):
     assetId: int | None = Field(default=None,gt=0,le=2**63-1)
     limit: int = Field(default=10,ge=1,le=50)
 
+class MyWorkOrdersArguments(SearchArguments):
+    """Only search filters; identity and scope come from delegated context."""
+
+
 class WorkOrderToolError(RuntimeError):
     pass
 
@@ -96,3 +100,35 @@ class WorkOrderRestAdapter:
             if any(getattr(arguments,k) is not None and r[k]!=getattr(arguments,k) for k in ("status","priority","assetId")):
                 raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE")
         return {"items":rows,"count":len(rows),"truncated":data["totalElements"]>len(rows)}
+
+    async def get_my_work_orders(self,arguments:MyWorkOrdersArguments,context:DelegatedContext):
+        """TECHNICIAN-only downstream route; never substitute the admin list."""
+        if not isinstance(arguments, MyWorkOrdersArguments):
+            raise WorkOrderToolError("INVALID_INPUT")
+        params={**context.scope_params(),"page":0,"size":arguments.limit}
+        for key,value in arguments.model_dump(exclude_none=True,exclude={"limit"}).items():
+            if value!="": params[key]=value
+        data=await self._get("/work-orders/my",context,params)
+        rows=data.get("content")
+        if (not isinstance(rows,list) or len(rows)>arguments.limit
+            or type(data.get("number")) is not int or data["number"]!=0
+            or type(data.get("totalElements")) is not int or data["totalElements"]<len(rows)):
+            raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE")
+        # The downstream role check and repository predicate bind assignedTo to
+        # the authenticated member. DelegatedContext does not authenticate a
+        # member ID; never infer it from unverified JWT claims or response rows.
+        # Require a valid assignee in every row before projecting it away.
+        if any(not isinstance(r,dict) or "complexId" not in r
+               or type(r.get("assignedTo")) is not int
+               or not 0<r["assignedTo"]<=2**63-1 for r in rows):
+            raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE")
+        if len({r["assignedTo"] for r in rows})>1:
+            raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE")
+        items=[_row(r,context) for r in rows]
+        if len({r["id"] for r in items})!=len(items):
+            raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE")
+        for r in items:
+            if any(getattr(arguments,k) is not None and r[k]!=getattr(arguments,k)
+                   for k in ("status","priority","assetId")):
+                raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE")
+        return {"items":items,"count":len(items),"truncated":data["totalElements"]>len(items)}
