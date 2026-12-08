@@ -21,6 +21,10 @@ public class NotificationIngressService {
         @NotNull @Pattern(regexp="WORK_ORDER_REPORTED|WORK_ORDER_ASSIGNED|WORK_ORDER_COMPLETED") String eventType,
         @NotNull Instant occurredAt){}
     @Transactional
+    public String receiveBroker(Event e){
+        return e.reporterOccupancyVersion()==null ? receive(e) : receiveHousehold(e);
+    }
+    @Transactional
     public String receive(Event e){
         // Do not acknowledge household events while V25's insertion gate remains closed.
         if(e.reporterOccupancyVersion()!=null)return "DEFERRED";
@@ -52,6 +56,31 @@ public class NotificationIngressService {
                 VALUES (?,?,?,?,?,?,?) ON CONFLICT(event_id,recipient_membership_id) DO NOTHING
                 """,e.eventId(),r.get("id"),r.get("role"),e.complexId(),e.locationId(),e.eventType(),e.reportId());
             if(changed>0)signals.publishEvent(new NotificationSignals.Changed(e.reporterMemberId()));
+        }
+        return "ACCEPTED";
+    }
+    private String receiveHousehold(Event e){
+        // Serialize with account reset (same member row lock); never infer current version.
+        db.queryForList("select id from members where id=? for update",e.reporterMemberId());
+        int inserted=db.update("insert into notification_event_receipts(event_id) values (?) on conflict do nothing",e.eventId());
+        if(inserted==0)return "ACCEPTED";
+        var recipients=db.queryForList("""
+            select om.id,h.location_id from household_accounts h
+            join members m on m.id=h.member_id and m.account_type='HOUSEHOLD' and not m.must_change_password
+            join organization_members om on om.member_id=h.member_id and om.organization_id=h.organization_id and om.status='ACTIVE' and om.role='USER'
+            join organizations o on o.id=h.organization_id and o.status='ACTIVE' and o.kind='BUILDING'
+            join household_occupancies ho on ho.member_id=h.member_id and ho.occupancy_version=h.occupancy_version and ho.ended_at is null
+            join complex_managements cm on cm.organization_id=h.organization_id and cm.complex_id=h.complex_id and cm.status='ACTIVE'
+            join apartment_complexes c on c.id=h.complex_id and c.verification_status='VERIFIED'
+            where h.member_id=? and h.organization_id=? and h.complex_id=? and h.location_id=?
+              and h.occupancy_status='ACTIVE' and h.occupancy_version=?
+            """,e.reporterMemberId(),e.organizationId(),e.complexId(),e.locationId(),e.reporterOccupancyVersion());
+        for(var r:recipients){
+            db.update("""
+                insert into member_notifications(event_id,recipient_membership_id,recipient_role,complex_id,location_id,event_type,resource_id,occupancy_version)
+                values (?,?,'USER',?,?,?,?,?) on conflict(event_id,recipient_membership_id) do nothing
+                """,e.eventId(),r.get("id"),e.complexId(),e.locationId(),e.eventType(),e.reportId(),e.reporterOccupancyVersion());
+            // No member-only Pub/Sub signal for household until the versioned wait path exists.
         }
         return "ACCEPTED";
     }

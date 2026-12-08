@@ -71,6 +71,7 @@ def env_for(service,integrate=False):
         )
     if service in ('member','workorder'):
         env['FIXOPS_MESSAGING_ENABLED']=vals.get('FIXOPS_MESSAGING_ENABLED','false')
+        env['FIXOPS_NOTIFICATION_CONSUMER_ENABLED']=vals.get('FIXOPS_NOTIFICATION_CONSUMER_ENABLED','false')
         env['WORKORDER_NOTIFICATION_RELAY_ENABLED']=vals.get('WORKORDER_NOTIFICATION_RELAY_ENABLED','false')
         env['RABBITMQ_HOST']=vals.get('RABBITMQ_HOST','127.0.0.1')
         env['RABBITMQ_PORT']=vals.get('RABBITMQ_PORT','5672')
