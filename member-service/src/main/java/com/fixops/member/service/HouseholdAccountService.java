@@ -16,6 +16,8 @@ public class HouseholdAccountService {
     private final AssetUnitClient asset;
     private final PasswordEncoder encoder;
     private final SecureRandom random=new SecureRandom();
+    @org.springframework.beans.factory.annotation.Autowired
+    private HouseholdOccupancyProfileService profiles;
     public HouseholdAccountService(JdbcTemplate db,AssetUnitClient asset,PasswordEncoder encoder){
         this.db=db;this.asset=asset;this.encoder=encoder;
     }
@@ -114,27 +116,54 @@ public class HouseholdAccountService {
         audit(actor,org,complex,"HOUSEHOLD_GENERATE");
         return Map.of("totalUnits",units.size(),"created",created,"skipped",skipped);
     }
+    public record IssueRequest(String expectedOccupancyVersion,String expectedOccupancyStatus,
+                               String profileSource,String rosterVersion,String rosterEntryId) {}
     @Transactional
-    public Map<String,Object> issue(long actor,long org,long complex,long member){
+    public Map<String,Object> issue(long actor,long org,long complex,long member,IssueRequest request){
         scope(actor,org,complex);
+        if(request==null||actor<=0||org<=0||complex<=0||member<=0)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        long expected=HouseholdOccupancyProfileService.decimal(request.expectedOccupancyVersion(),true);
+        if(db.queryForList("""
+            select m.id from members m join household_accounts h on h.member_id=m.id
+            where m.id=? and h.organization_id=? and h.complex_id=? and m.account_type='HOUSEHOLD'
+            for update of m
+            """,member,org,complex).size()!=1)throw denied();
         var rows=db.queryForList("""
-            select h.occupancy_status,h.occupancy_version,h.location_id,m.login_id
+            select h.occupancy_status,h.occupancy_version,h.location_id,h.building_no,h.unit_no,m.login_id
             from household_accounts h join members m on m.id=h.member_id
             join organization_members om on om.member_id=h.member_id and om.organization_id=h.organization_id
             where h.member_id=? and h.organization_id=? and h.complex_id=? and om.status='ACTIVE' and om.role='USER'
+              and m.account_type='HOUSEHOLD' and not m.platform_admin
             for update of h
             """,member,org,complex);
         if(rows.size()!=1)throw denied();
         var row=rows.getFirst();
         long location=((Number)row.get("location_id")).longValue();
-        if(asset.directUnits(org,complex).stream().noneMatch(u->u.locationId()==location))throw conflict();
+        String building=(String)row.get("building_no"),unit=(String)row.get("unit_no");
+        if(building==null||unit==null||!asset.resolve(org,complex,building,unit).filter(id->id==location).isPresent())throw conflict();
         String state=(String)row.get("occupancy_status");
         long version=((Number)row.get("occupancy_version")).longValue();
+        if(version!=expected||!state.equals(request.expectedOccupancyStatus()))throw conflict();
+        String profileSource;
         if("VACANT".equals(state)){
+            if(version==Long.MAX_VALUE)throw conflict();
+            profileSource=request.profileSource();
+            if(!"ROSTER".equals(profileSource)&&!"NONE".equals(profileSource))
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+            if("NONE".equals(profileSource)&&(request.rosterEntryId()!=null||request.rosterVersion()!=null))
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
             version++;
             db.update("insert into household_occupancies(member_id,occupancy_version) values (?,?)",member,version);
             db.update("update household_accounts set occupancy_status='PENDING_ACTIVATION',occupancy_version=? where member_id=?",version,member);
-        }else if(!"PENDING_ACTIVATION".equals(state))throw conflict();
+            if("ROSTER".equals(profileSource))
+                profiles.linkRoster(actor,org,complex,member,version,location,building,unit,request.rosterVersion(),request.rosterEntryId());
+        }else if("PENDING_ACTIVATION".equals(state)){
+            if(request.profileSource()!=null||request.rosterVersion()!=null||request.rosterEntryId()!=null)
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+            if(!exists("select exists(select 1 from household_occupancies where member_id=? and occupancy_version=? and ended_at is null)",member,version))throw conflict();
+            profileSource=db.queryForObject("select coalesce((select profile_source from household_occupancy_profiles where member_id=? and occupancy_version=?),'NONE')",String.class,member,version);
+        }else throw conflict();
         String code=secret();
         db.update("""
             insert into household_activation_codes(member_id,occupancy_version,code_hash,expires_at,issued_by)
@@ -143,7 +172,7 @@ public class HouseholdAccountService {
             code_hash=excluded.code_hash,expires_at=excluded.expires_at,issued_by=excluded.issued_by,issued_at=now(),consumed_at=null
             """,member,version,digest(code),actor);
         audit(actor,org,member,"HOUSEHOLD_ACTIVATION_ISSUE");
-        return Map.of("memberId",member,"loginId",row.get("login_id"),"activationCode",code,"expiresInSeconds",86400);
+        return Map.of("memberId",member,"loginId",row.get("login_id"),"activationCode",code,"expiresInSeconds",86400,"profileSource",profileSource,"occupancyVersion",Long.toString(version));
     }
     private void audit(long actor,long org,long target,String operation){
         db.update("insert into audit_logs(actor_id,operation,target_type,target_id,organization_id) values (?,?,'household',?,?)",actor,operation,Long.toString(target),org);

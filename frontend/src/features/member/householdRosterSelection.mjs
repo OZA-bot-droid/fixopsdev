@@ -39,3 +39,17 @@ export function initialRosterSelection(result) {
 export function selectedRosterCandidate(result, id) {
   return result?.candidates.find(c => c.rosterEntryId === id) ?? null;
 }
+
+export function rosterIssueRequest(result, selected) {
+  if (!result || result.occupancyStatus !== 'VACANT') throw new Error('INVALID_RESPONSE');
+  const candidate = selectedRosterCandidate(result, selected);
+  if (selected && !candidate) throw new Error('INVALID_RESPONSE');
+  const body = { expectedOccupancyVersion: result.occupancyVersion, expectedOccupancyStatus: 'VACANT', profileSource: candidate ? 'ROSTER' : 'NONE' };
+  if (candidate) { body.rosterVersion = result.rosterVersion; body.rosterEntryId = candidate.rosterEntryId; }
+  return body;
+}
+export function reissueRequest(row) {
+  const version = typeof row.occupancy_version === 'number' && Number.isSafeInteger(row.occupancy_version) ? String(row.occupancy_version) : row.occupancy_version;
+  if (row.occupancy_status !== 'PENDING_ACTIVATION' || !decimal(version, versionPattern) || version === '0') throw new Error('INVALID_RESPONSE');
+  return { expectedOccupancyVersion: version, expectedOccupancyStatus: 'PENDING_ACTIVATION' };
+}

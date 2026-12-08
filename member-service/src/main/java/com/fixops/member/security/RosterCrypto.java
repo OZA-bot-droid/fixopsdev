@@ -61,6 +61,12 @@ public class RosterCrypto {
     // Return only the last four digits to the authorized roster candidate caller.
     // Reject corrupt or wrong-context ciphertext without exposing cryptographic inputs.
     public String maskedContact(long rosterId,String ciphertext,String expectedLookup) {
+        String contact=verifiedContact(rosterId,ciphertext,expectedLookup);
+        return "***-****-"+contact.substring(contact.length()-4);
+    }
+
+    // Server-side only; never return this value from a controller.
+    public String verifiedContact(long rosterId,String ciphertext,String expectedLookup) {
         requireConfigured();
         byte[] plain=null;
         try {
@@ -79,9 +85,24 @@ public class RosterCrypto {
             if(!contact.matches("01[016789][0-9]{7,8}")||
                !java.security.MessageDigest.isEqual(lookup(rosterId,contact).getBytes(StandardCharsets.US_ASCII),expectedLookup.getBytes(StandardCharsets.US_ASCII)))
                 throw new IllegalArgumentException();
-            return "***-****-"+contact.substring(contact.length()-4);
+            return contact;
         }catch(java.security.GeneralSecurityException|IllegalArgumentException ex){
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");
         }finally{if(plain!=null)Arrays.fill(plain,(byte)0);}
+    }
+    // Separate authenticated context from roster encryption; independent nonce per field.
+    public String encryptProfile(long member,long version,String field,String value) {
+        requireConfigured();
+        if(member<=0||version<=0||!Set.of("name","contact").contains(field)||value==null||value.isBlank()||value.length()>100)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        try {
+            byte[] iv=new byte[12]; random.nextBytes(iv);
+            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE,new SecretKeySpec(key(encryptionKey),"AES"),new GCMParameterSpec(128,iv));
+            cipher.updateAAD(("household-profile:"+member+":"+version+":"+field).getBytes(StandardCharsets.UTF_8));
+            return "v1:"+Base64.getEncoder().encodeToString(iv)+":"+Base64.getEncoder().encodeToString(cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+        }catch(java.security.GeneralSecurityException ex){
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");
+        }
     }
 }
