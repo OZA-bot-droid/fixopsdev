@@ -70,6 +70,7 @@ public class DirectResidentReviewService {
             if(exists("select exists(select 1 from resident_enrollments e where e.member_id=? and e.complex_id=? and (e.status='PENDING_REVIEW' or (e.status='PENDING_VERIFICATION' and exists(select 1 from verification_challenges v where v.id=e.challenge_id and v.expires_at>now() and v.consumed_at is null and v.attempts<5))))",member,complex))throw conflict();
             String building=(String)row.get("building_no"),unit=(String)row.get("unit_no");
             long location=num(row,"location_id");
+            if(exists("select exists(select 1 from household_accounts where location_id=?)",location))throw conflict();
             if(asset.resolve(org,complex,building,unit).filter(x->x==location).isEmpty())throw conflict();
             // Reuse only an exact, unclaimed active entry; never overwrite identity or revive moved-out rows.
             crypto.requireConfigured();

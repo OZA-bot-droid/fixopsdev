@@ -234,6 +234,7 @@ public class ResidentEnrollmentService {
         try { location=asset.resolve(org,complex,(String)row.get("building_no"),(String)row.get("unit_no")); }
         catch(ResponseStatusException ex){if(automatic&&ex.getStatusCode().value()==503)return false;throw ex;}
         if(location.isEmpty())return false;
+        if(exists("select exists(select 1 from household_accounts where location_id=?)",location.get()))return false;
         if(membership.isEmpty())db.update("insert into organization_members(organization_id,member_id,role,status) values (?,?,'USER','ACTIVE')",org,member);
         long membershipId=db.queryForObject("select id from organization_members where organization_id=? and member_id=?",Long.class,org,member);
         db.update("update roster_entries set location_id=? where id=?",location.get(),entry);

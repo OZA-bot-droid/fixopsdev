@@ -148,6 +148,7 @@ public class MembershipService {
     @Transactional
     public Map<String,Object> changeRole(long org,long actor,long target,String role) {
         lockOrg(org); admin(org,actor);
+        if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from household_accounts where member_id=? and organization_id=?)",Boolean.class,target,org)))throw denied();
         if (!Set.of("ADMIN","TECHNICIAN","USER").contains(role)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         var rows=db.queryForList("select role from organization_members where organization_id=? and member_id=? and status='ACTIVE' for update",org,target);
         if(rows.isEmpty()) throw missing();
@@ -165,6 +166,7 @@ public class MembershipService {
     public Map<String,Object> deactivate(long org,long actor,long target) {
         lockOrg(org);
         if(actor!=target)admin(org,actor);
+        if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from household_accounts where member_id=? and organization_id=?)",Boolean.class,target,org)))throw denied();
         var rows=db.queryForList("select role,status from organization_members where organization_id=? and member_id=? for update",org,target);
         if(rows.isEmpty())throw missing();
         var row=rows.getFirst();
