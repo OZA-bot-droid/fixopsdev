@@ -64,6 +64,13 @@ public class HouseholdAuthorizationService {
         if(!scope.equals(latest))throw denied();
         return scope;
     }
+    public Scope requireAiChat(long memberId,UUID sid,long version,long organizationId,Long complexId,AssetUnitClient asset){
+        var scope=requireSession(memberId,sid,version);
+        if(scope.organizationId()!=organizationId||complexId==null||scope.complexId()!=complexId)throw denied();
+        if(!"UNIT".equals(asset.reportTarget(organizationId,complexId,scope.locationId()).locationType()))throw denied();
+        if(!scope.equals(requireSession(memberId,sid,version)))throw denied();
+        return scope;
+    }
     static boolean allowsReportTarget(long ownLocation,long targetLocation,String targetType){
         return "UNIT".equals(targetType)&&ownLocation==targetLocation || "COMMON_AREA".equals(targetType)&&ownLocation!=targetLocation;
     }

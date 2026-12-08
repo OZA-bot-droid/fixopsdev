@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from app.agent.service import run_chat
+from app.api.dependencies.authorization import authorize_household_chat
 from app.agent.tools.document_tools import create_document_tools
 from app.agent.tools.inventory_tools import create_inventory_tools
 from app.conversations.access import (
@@ -43,6 +44,11 @@ from app.schemas.auth import VerifiedUserContext
 from app.schemas.conversation import ConversationStartRequest, MessageCreate
 
 logger = logging.getLogger(__name__)
+
+
+async def _recheck_household(user, complex_id, access_token):
+    if user.account_type == "HOUSEHOLD":
+        await authorize_household_chat(user=user, complex_id=complex_id, access_token=access_token)
 
 
 async def _maintain_request_lease(**identity) -> None:
@@ -175,6 +181,8 @@ async def send_conversation_message(
             detail="Conversation not found",
         )
 
+    await _recheck_household(user, conversation["complex_id"], access_token)
+
     # 2. 요청 내용의 해시 계산
     payload_hash = request_hash(
         operation="MESSAGE",
@@ -222,7 +230,9 @@ async def send_conversation_message(
                     role=user.role,
                 )
 
-        return await run_in_threadpool(sanitize_cached)
+        result = await run_in_threadpool(sanitize_cached)
+        await _recheck_household(user, conversation["complex_id"], access_token)
+        return result
 
     if owner_token is None:
         raise HTTPException(
@@ -363,7 +373,7 @@ async def send_conversation_message(
             body.message,
             user,
             history,
-            **({"on_event": on_event} if on_event is not None else {}),
+            **({"on_event": on_event} if on_event is not None and user.account_type != "HOUSEHOLD" else {}),
             extra_tools=[
                 *document_tools,
                 *create_inventory_tools(
@@ -374,6 +384,7 @@ async def send_conversation_message(
             ],
         )
 
+        await _recheck_household(user, conversation["complex_id"], access_token)
         # 7. 메시지 + 멱등성 완료를 같은 트랜잭션으로 저장
         user_message, assistant_message = await run_in_threadpool(
             _save_conversation_messages,
@@ -394,7 +405,7 @@ async def send_conversation_message(
             "assistant_message": assistant_message,
         }
 
-        return await run_in_threadpool(
+        result = await run_in_threadpool(
             _sanitize_response,
             response,
             member_id=user.member_id,
@@ -402,6 +413,8 @@ async def send_conversation_message(
             complex_id=conversation["complex_id"],
             role=user.role,
         )
+        await _recheck_household(user, conversation["complex_id"], access_token)
+        return result
 
     except (Exception, asyncio.CancelledError) as exc:
         # 실패한 실행이 소유한 미완료 요청만 정리
@@ -457,6 +470,8 @@ async def start_conversation_message(
         top_k=body.top_k,
     )
 
+    await _recheck_household(user, body.complex_id, access_token)
+
     # 1. 최초 요청 선점
     try:
         owner_token, previous_result = await run_in_threadpool(
@@ -492,7 +507,9 @@ async def start_conversation_message(
                     role=user.role,
                 )
 
-        return await run_in_threadpool(sanitize_cached)
+        result = await run_in_threadpool(sanitize_cached)
+        await _recheck_household(user, body.complex_id, access_token)
+        return result
 
     if owner_token is None:
         raise HTTPException(
@@ -522,7 +539,7 @@ async def start_conversation_message(
             body.message,
             user,
             [],
-            **({"on_event": on_event} if on_event is not None else {}),
+            **({"on_event": on_event} if on_event is not None and user.account_type != "HOUSEHOLD" else {}),
             extra_tools=[
                 *document_tools,
                 *create_inventory_tools(
@@ -533,6 +550,7 @@ async def start_conversation_message(
             ],
         )
 
+        await _recheck_household(user, body.complex_id, access_token)
         # 4. 짧은 DB 트랜잭션에서 최종 저장
         def persist():
             with connect_database() as connection:
@@ -550,7 +568,7 @@ async def start_conversation_message(
                 )
 
         response =  await run_in_threadpool(persist)
-        return await run_in_threadpool(
+        result = await run_in_threadpool(
             _sanitize_response,
             response,
             member_id=user.member_id,
@@ -558,6 +576,8 @@ async def start_conversation_message(
             complex_id=body.complex_id,
             role=user.role,
         )
+        await _recheck_household(user, body.complex_id, access_token)
+        return result
 
     except (Exception, asyncio.CancelledError) as exc:
         # 현재 실행이 소유한 미완료 요청만 해제

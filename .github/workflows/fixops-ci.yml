@@ -85,4 +85,4 @@ jobs:
           fi
       - name: AI occupancy security unit tests
         if: matrix.service == 'ai-service'
-        run: uv run --locked pytest -q tests/unit/auth/test_household_occupancy_context.py tests/unit/auth/test_member_jwt_auth.py
+        run: uv run --locked pytest -q tests/unit/auth/test_household_occupancy_context.py tests/unit/auth/test_member_jwt_auth.py tests/unit/auth/test_household_live_authorization.py
