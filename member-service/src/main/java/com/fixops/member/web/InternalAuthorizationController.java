@@ -1,6 +1,10 @@
 package com.fixops.member.web;
 
 import jakarta.validation.Valid;
+import com.fixops.member.service.AdminPermissionPolicy;
+import com.fixops.member.service.ServicePermissionPolicy;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import jakarta.validation.constraints.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -52,13 +56,51 @@ public class InternalAuthorizationController {
     }
     public record Scope(@NotNull @Positive Long organizationId,@Positive Long complexId,@Positive Long locationId){}
     private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
+    private void requireServiceKey(String service,String credential){
+        String expected=service==null?"":keys.getOrDefault(service,"");
+        if(expected.length()<43||credential==null||!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),credential.getBytes(StandardCharsets.UTF_8)))
+            throw denied();
+    }
+
+    public record PermissionScope(@NotNull @Positive Long organizationId,@Positive Long complexId,
+        @NotNull @Size(min=1,max=16) List<@NotBlank @Size(max=64) String> permissionCodes){}
+
+    // ADMIN-only operation contract. Non-admin workflows retain their existing scoped checks.
+    // A denial here must never trigger a fallback to the legacy membership-only endpoint.
+    @PostMapping("/permissions/check")
+    public ResponseEntity<Map<String,Object>> checkPermissions(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody PermissionScope scope,JwtAuthenticationToken token){
+        requireServiceKey(service,credential);
+        if(scope==null||scope.organizationId()==null||scope.organizationId()<=0
+            ||(scope.complexId()!=null&&scope.complexId()<=0)||token==null)throw denied();
+        if(!"PERSONAL".equals(token.getToken().getClaims().getOrDefault("account_type","PERSONAL"))
+            ||token.getToken().hasClaim("occupancy_version"))throw denied();
+        long member;
+        try{member=Long.parseLong(token.getName());}catch(NumberFormatException e){throw denied();}
+        ServicePermissionPolicy.require(service,scope.permissionCodes());
+        var permissions=List.copyOf(scope.permissionCodes());
+        var decision=AdminPermissionPolicy.requireBatch(db,scope.organizationId(),member,scope.complexId(),permissions);
+        var result=new LinkedHashMap<String,Object>();
+        result.put("allowed",true);
+        result.put("memberId",member);
+        result.put("membershipId",decision.membershipId());
+        result.put("organizationId",scope.organizationId());
+        result.put("complexId",scope.complexId());
+        result.put("organizationKind",decision.organizationKind());
+        result.put("role","ADMIN");
+        result.put("adminKind",decision.adminKind());
+        result.put("accountType","PERSONAL");
+        result.put("permissionCodes",permissions);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
+    }
+
     @PostMapping("/check")
     public Map<String,Object> check(@RequestHeader(value="X-FixOps-Service",required=false) String service,
         @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
         @Valid @RequestBody Scope scope,JwtAuthenticationToken token){
-        String expected=service==null?"":keys.getOrDefault(service,"");
-        if(expected.length()<43||credential==null||!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),credential.getBytes(StandardCharsets.UTF_8)))
-            throw denied();
+        requireServiceKey(service,credential);
         long member=Long.parseLong(token.getName());
         Object accountType=token.getToken().getClaims().getOrDefault("account_type","PERSONAL");
         if("HOUSEHOLD".equals(accountType)) {
