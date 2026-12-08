@@ -109,6 +109,7 @@ def env_for(service,integrate=False):
         'MEMBER_UNIT_INTERNAL_KEY',
         'ASSET_AUTHZ_KEY',
         'WORKORDER_AUTHZ_KEY',
+        'WORKORDER_NOTIFICATION_KEY',
         'INVENTORY_AUTHZ_KEY',
         'AI_AUTHZ_KEY'
         )
@@ -129,6 +130,8 @@ def env_for(service,integrate=False):
             or vals.get('KAPT_SERVICE_KEY', ''))
     # WorkOrder 환경변수 주입
     if service == 'workorder':
+        env['WORKORDER_NOTIFICATION_KEY']=vals.get('WORKORDER_NOTIFICATION_KEY','')
+        env['WORKORDER_NOTIFICATION_RELAY_ENABLED']=vals.get('WORKORDER_NOTIFICATION_RELAY_ENABLED','false')
 
         # 공휴일 API 인증키
         env['KAPT_SERVICE_KEY'] = vals.get(
