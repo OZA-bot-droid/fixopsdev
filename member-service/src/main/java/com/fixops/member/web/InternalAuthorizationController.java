@@ -16,8 +16,6 @@ import java.util.*;
 @RequestMapping("/internal/authorization")
 public class InternalAuthorizationController {
     private final JdbcTemplate db;
-    @org.springframework.beans.factory.annotation.Value("${FIXOPS_HOUSEHOLD_AUTH_ENABLED:false}")
-    private boolean HOUSEHOLD_AUTHORIZATION_ENABLED=false;
     @org.springframework.beans.factory.annotation.Autowired
     private com.fixops.member.service.HouseholdAuthorizationService households;
     @org.springframework.beans.factory.annotation.Autowired
@@ -64,8 +62,7 @@ public class InternalAuthorizationController {
         long member=Long.parseLong(token.getName());
         Object accountType=token.getToken().getClaims().getOrDefault("account_type","PERSONAL");
         if("HOUSEHOLD".equals(accountType)) {
-            // Release gate remains in force; no expansion of household service admission here.
-            if(!HOUSEHOLD_AUTHORIZATION_ENABLED)throw denied();
+            // Service-specific household admission remains restricted below.
             return householdDecision(service,member,scope,token);
         }
         if(!"PERSONAL".equals(accountType)||token.getToken().hasClaim("occupancy_version"))throw denied();

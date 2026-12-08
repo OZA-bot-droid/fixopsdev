@@ -40,8 +40,6 @@ public class AuthService {
     private int accessMinutes;
     @Value("${fixops.jwt.refresh-days:7}")
     private int refreshDays;
-    @Value("${FIXOPS_HOUSEHOLD_AUTH_ENABLED:false}")
-    private boolean householdAuthEnabled;
 
     public AuthService(MemberRepository members, OrganizationMemberRepository memberships,
                        RefreshSessionRepository sessions, AuthSessionRepository authSessions,
@@ -65,10 +63,8 @@ public class AuthService {
         return members.save(new Member(normalized, encoder.encode(password), name.trim(), false));
     }
 
-    // Household identifier is accepted by the API, but session issuance stays fail closed
-    // until every service validates the current occupancy and stale sessions are tested.
+    // Household login requires active occupancy and a dedicated session identity.
     public TokenResult loginHousehold(String loginId,String password,String userAgent) {
-        if(!householdAuthEnabled)throw invalidHouseholdCredentials();
         return prepareHouseholdSession(loginId,password,userAgent);
     }
 
@@ -96,7 +92,7 @@ public class AuthService {
         }
     }
 
-    // Private preparation only; public household login remains disabled.
+    // Create the household session and activate its Redis identity after commit.
     private TokenResult prepareHouseholdSession(String loginId,String password,String userAgent){
         UUID sid=UUID.randomUUID();
         TokenResult tokens=txTemplate.execute(status->{
@@ -237,11 +233,10 @@ public class AuthService {
     // 의도적으로 @Transactional을 붙이지 않는다.
     // 재사용 탐지 시 DB 회수를 커밋하고 난 뒤 401을 반환해야 한다.
     public TokenResult refresh(String raw, UUID expectedSid, Long expectedMemberId) {
-        if(householdAuthEnabled){
-            boolean household=txTemplate.execute(status->sessions.findSessionIdByTokenHash(sha(raw))
-                .flatMap(authSessions::findOccupancyVersion).isPresent());
-            if(household)return refreshHousehold(raw,expectedSid,expectedMemberId);
-        }
+        // Select the refresh path from the stored session, never from client claims.
+        boolean household=Boolean.TRUE.equals(txTemplate.execute(status->sessions.findSessionIdByTokenHash(sha(raw))
+            .flatMap(authSessions::findOccupancyVersion).isPresent()));
+        if(household)return refreshHousehold(raw,expectedSid,expectedMemberId);
         if ((expectedSid == null) != (expectedMemberId == null))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "INVALID_INPUT");
         String hash = sha(raw);
@@ -250,7 +245,7 @@ public class AuthService {
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN"));
             AuthSession session = authSessions.lockById(sid)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_SESSION"));
-            // Household refresh remains disabled; reject before rotating credentials.
+            // The personal refresh path never rotates household credentials.
             if (session.occupancyVersion != null)
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_SESSION");
             // 세션을 먼저 잠그고 실제 토큰 엔티티를 조회한다.
@@ -287,7 +282,6 @@ public class AuthService {
 
     @Transactional
     public Map<String,Object> currentHousehold(long memberId,UUID sid,long version){
-        if(!householdAuthEnabled)throw invalidHouseholdCredentials();
         var scope=householdAuthorization.requireSession(memberId,sid,version);
         var member=members.findById(memberId).orElseThrow(AuthService::invalidHouseholdCredentials);
         return householdMemberView(member,memberships.findActiveScopes(memberId),scope);
@@ -295,7 +289,6 @@ public class AuthService {
 
     @Transactional
     public void logoutHousehold(Long memberId,UUID sid,long version,String raw){
-        if(!householdAuthEnabled)throw invalidHouseholdCredentials();
         members.lockById(memberId).orElseThrow(AuthService::invalidHouseholdCredentials);
         AuthSession session=authSessions.lockById(sid).orElseThrow(AuthService::invalidHouseholdCredentials);
         householdAuthorization.requireSession(memberId,sid,version);
@@ -433,7 +426,7 @@ public class AuthService {
         sessions.revokeByAuthSessionId(session.id);
     }
 
-    // Until activation and occupancy-scoped authorization are implemented, household sessions fail closed.
+    // The personal authentication path never accepts a household account.
     static void requirePersonalAuthentication(Member member) {
         if (!member.isPersonal())
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
@@ -467,7 +460,7 @@ public class AuthService {
     }
 
     private TokenResult issue(Member member, AuthSession session) {
-        // Release gate: no public household tokens until all downstream paths are verified.
+        // Personal issuance must not bypass the household-specific path.
         requirePersonalAuthentication(member);
         return issueScoped(member,session);
     }

@@ -19,16 +19,13 @@ import java.util.UUID;
 // Gateway 우회 호출에도 Redis SID 검증을 유지한다.
 final class MemberSessionFilter extends OncePerRequestFilter {
     private final AuthSessionCache sessions;
-    private boolean HOUSEHOLD_ADMISSION_ENABLED=false;
     private final HouseholdAuthorizationService households;
     MemberSessionFilter(AuthSessionCache sessions) { this(sessions,null); }
     MemberSessionFilter(AuthSessionCache sessions,HouseholdAuthorizationService households) {
         this.sessions=sessions;this.households=households;
     }
 
-    void setHouseholdEnabled(boolean enabled){this.HOUSEHOLD_ADMISSION_ENABLED=enabled;}
-
-    // Internal validation only. The public filter continues rejecting all household JWTs.
+    // Household validation requires both Redis identity and live occupancy scope.
     boolean isHouseholdActive(Jwt jwt){
         if(households==null||!"HOUSEHOLD".equals(jwt.getClaims().get("account_type"))||
            !Boolean.FALSE.equals(jwt.getClaims().get("platform_admin"))||jwt.hasClaim("email"))return false;
@@ -61,7 +58,7 @@ final class MemberSessionFilter extends OncePerRequestFilter {
                 Long memberId = Long.valueOf(auth.getToken().getSubject());
                 Object type=auth.getToken().getClaims().getOrDefault("account_type","PERSONAL");
                 active = "HOUSEHOLD".equals(type)
-                    ? HOUSEHOLD_ADMISSION_ENABLED && HouseholdRoutePolicy.allows(request.getMethod(),request.getRequestURI()) && isHouseholdActive(auth.getToken())
+                    ? HouseholdRoutePolicy.allows(request.getMethod(),request.getRequestURI()) && isHouseholdActive(auth.getToken())
                     : "PERSONAL".equals(type) && !auth.getToken().hasClaim("occupancy_version") && sessions.isActive(sid, memberId);
             } catch (IllegalArgumentException | NullPointerException invalidClaim) {
                 active = false;

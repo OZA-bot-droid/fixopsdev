@@ -62,14 +62,12 @@ public class MemberSecurityConfig {
 
     @Bean
     SecurityFilterChain filter(HttpSecurity http, AuthSessionCache sessions, HouseholdAuthorizationService households,
-                               @Value("${fixops.cookie.allowed-origins}") String allowedOrigins,
-                               @Value("${FIXOPS_HOUSEHOLD_AUTH_ENABLED:false}") boolean householdEnabled) throws Exception {
+                               @Value("${fixops.cookie.allowed-origins}") String allowedOrigins) throws Exception {
         AuthenticationEntryPoint entry = (request, response, ex) ->
                 AuthSecurityErrors.write(request, response, 401, "UNAUTHENTICATED", "인증이 필요합니다.");
         AccessDeniedHandler denied = (request, response, ex) ->
                 AuthSecurityErrors.write(request, response, 403, "ORG_ACCESS_DENIED", "접근할 수 없습니다.");
         var sessionFilter=new MemberSessionFilter(sessions,households);
-        sessionFilter.setHouseholdEnabled(householdEnabled);
         return http.csrf(csrf -> csrf.disable())
                 .addFilterBefore(new AuthOriginFilter(allowedOrigins), CsrfFilter.class)
                 .addFilterAfter(sessionFilter, BearerTokenAuthenticationFilter.class)

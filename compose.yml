@@ -74,7 +74,6 @@ services:
     build: { context: ./member-service }
     environment:
       PORT: 8081
-      FIXOPS_HOUSEHOLD_AUTH_ENABLED: ${FIXOPS_HOUSEHOLD_AUTH_ENABLED:-false}
       ASSET_AUTHZ_KEY: ${ASSET_AUTHZ_KEY:-}
       ASSET_PROVISION_KEY: ${ASSET_PROVISION_KEY:-}
       WORKORDER_AUTHZ_KEY: ${WORKORDER_AUTHZ_KEY:-}
@@ -245,7 +244,6 @@ services:
     build: { context: ./gateway }
     environment:
       PORT: 8080
-      FIXOPS_HOUSEHOLD_AUTH_ENABLED: ${FIXOPS_HOUSEHOLD_AUTH_ENABLED:-false}
       JWT_PUBLIC_KEY_PATH: /app/keys/public_key.pem
       REDIS_HOST: redis
       REDIS_PORT: 6379
