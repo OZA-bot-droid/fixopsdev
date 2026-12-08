@@ -1,3 +1,4 @@
+import { useAdminPermissions } from "./useAdminPermissions";
 import { createContext, useContext, useState, useEffect } from "react";
 import { isHousehold, householdScope } from "./onboardingPolicy";
 import { useAuth } from "./AuthProvider";
@@ -9,6 +10,7 @@ const Context = createContext(null);
 const roles = new Set(["ADMIN", "TECHNICIAN", "USER"]);
 
 function ComplexScope({ active, userId, children, ...organization }) {
+  const adminPermissions = useAdminPermissions(active);
   const orgId = active?.organizationId;
   const building = active?.organizationKind === "BUILDING";
   const [result, setResult] = useState({ items: [], loading: true, error: "" });
@@ -52,7 +54,7 @@ function ComplexScope({ active, userId, children, ...organization }) {
     writePreference(userId, "complex", orgId, value);
     return true;
   }
-  return <Context.Provider value={{ ...organization,
+  return <Context.Provider value={{ ...organization, ...adminPermissions,
     activeOrganizationKind: active?.organizationKind ?? null,
     activeOrganizationName: active?.organizationName ?? null,
     complexes, activeComplexId: complex?.id ?? null,
@@ -81,6 +83,7 @@ function OrganizationScope({ user, userId, children }) {
       complexes: fixed ? [{id:fixed.complexId, name:fixed.complexName || `단지 #${fixed.complexId}`}] : [],
       activeComplexId: fixed?.complexId ?? null, activeLocationId: fixed?.locationId ?? null,
       complexesLoading:false, complexesError:fixed ? "" : "세대 권한을 확인할 수 없습니다.",
+      adminKind:null,adminPermissions:[],adminPermissionsLoading:false,adminPermissionsError:"",hasAdminPermission:()=>false,reloadAdminPermissions:()=>{},
       scopeFixed:true, selectOrganization:()=>false, selectComplex:()=>false, reloadComplexes:()=>{} }}>{children}</Context.Provider>;
   }
   // A single active organization is authoritative; inconsistent scopes fail closed.

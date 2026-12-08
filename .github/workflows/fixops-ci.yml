@@ -60,6 +60,7 @@ jobs:
           src/features/member/householdManualIssue.test.mjs
           src/features/member/householdProfileLink.test.mjs
           src/features/member/householdMaskedProfile.test.mjs
+          src/features/member/adminPermissionPolicy.test.mjs
       - run: npm run build
   member-schema:
     needs: contract
