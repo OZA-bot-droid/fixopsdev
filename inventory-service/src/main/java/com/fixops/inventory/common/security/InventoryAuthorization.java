@@ -64,7 +64,9 @@ public class InventoryAuthorization {
 
     /** Operation-specific authorization. Legacy callers are migrated separately. */
     public enum Operation {
-        PART_READ(true), PART_WRITE(false), PART_DEACTIVATE(true), STOCK_READ(true), STOCK_WRITE(false), STOCK_USAGE(true);
+        PART_READ(true), PART_WRITE(false), PART_DEACTIVATE(true), STOCK_READ(true), STOCK_WRITE(false), STOCK_USAGE(true),
+        PART_REQUEST_READ(true), PART_REQUEST_WRITE(true), PART_REQUEST_APPROVE(false),
+        PART_REQUEST_APPROVE_CHANGE(false);
         private final boolean technician;
         Operation(boolean technician) { this.technician = technician; }
     }

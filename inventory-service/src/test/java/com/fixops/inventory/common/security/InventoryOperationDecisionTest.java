@@ -27,6 +27,14 @@ class InventoryOperationDecisionTest {
         assertThrows(OrgAccessDeniedException.class, () -> InventoryAuthorization.validateOperation(d, 20L, 30L, PART_READ));
     }
 
+    @Test void technicianRequestOperationsAreReadWriteOnly() {
+        var read = decision("BUILDING", "TECHNICIAN", null, 30L, "PART_REQUEST_READ");
+        var write = decision("BUILDING", "TECHNICIAN", null, 30L, "PART_REQUEST_WRITE");
+        var approve = decision("BUILDING", "TECHNICIAN", null, 30L, "PART_REQUEST_APPROVE_CHANGE");
+        assertFalse(InventoryAuthorization.validateOperation(read, 20L, 30L, PART_REQUEST_READ).isAdmin());
+        assertFalse(InventoryAuthorization.validateOperation(write, 20L, 30L, PART_REQUEST_WRITE).isAdmin());
+        assertThrows(OrgAccessDeniedException.class, () -> InventoryAuthorization.validateOperation(approve, 20L, 30L, PART_REQUEST_APPROVE_CHANGE));
+    }
     @Test void factoryRejectsComplexAndBuildingTechnicianRequiresOne() {
         var admin = decision("FACTORY", "ADMIN", "OWNER", 30L, "PART_READ");
         var technician = decision("BUILDING", "TECHNICIAN", null, null, "PART_READ");

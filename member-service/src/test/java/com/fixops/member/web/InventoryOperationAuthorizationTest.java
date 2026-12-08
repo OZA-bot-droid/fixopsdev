@@ -45,6 +45,23 @@ class InventoryOperationAuthorizationTest {
         assertDoesNotThrow(()->check("PART_DEACTIVATE",null));
         assertThrows(ResponseStatusException.class,()->check("PART_WRITE",30L));
     }
+    @Test void requestApprovalChangeRequiresBothPermissions(){
+        when(db.queryForList(contains("with requested as"),eq("PART_REQUEST_APPROVE"),isNull(),eq(20L),eq(5L)))
+            .thenReturn(List.of(Map.of("membership_id",6L,"kind","FACTORY","is_owner",false)));
+        assertDoesNotThrow(()->check("PART_REQUEST_APPROVE",null));
+        assertThrows(ResponseStatusException.class,()->check("PART_REQUEST_APPROVE_CHANGE",null));
+        when(db.queryForList(contains("with requested as"),eq("PART_REQUEST_APPROVE,PART_WRITE"),isNull(),eq(20L),eq(5L)))
+            .thenReturn(List.of(Map.of("membership_id",6L,"kind","FACTORY","is_owner",false)));
+        assertDoesNotThrow(()->check("PART_REQUEST_APPROVE_CHANGE",null));
+    }
+    @Test void technicianCanRequestButCannotApprove(){
+        when(db.queryForList(contains("om.role='TECHNICIAN'"),eq(20L),eq(5L),eq(30L),eq(30L)))
+            .thenReturn(List.of(Map.of("id",6L,"kind","BUILDING")));
+        assertDoesNotThrow(()->check("PART_REQUEST_READ",30L));
+        assertDoesNotThrow(()->check("PART_REQUEST_WRITE",30L));
+        assertThrows(ResponseStatusException.class,()->check("PART_REQUEST_APPROVE",30L));
+        assertThrows(ResponseStatusException.class,()->check("PART_REQUEST_APPROVE_CHANGE",30L));
+    }
     @Test void unknownOperationAndForeignServiceDenied(){
         assertThrows(ResponseStatusException.class,()->check("WORKORDER_READ",null));
         assertThrows(ResponseStatusException.class,()->controller.checkInventoryOperation("asset",key,
