@@ -11,7 +11,7 @@ from app.api.dependencies.authentication import (
     get_verified_access_token,
     require_verified_user,
 )
-from app.api.dependencies.authorization import authorize_document_access, authorize_household_chat
+from app.api.dependencies.authorization import authorize_document_access, authorize_household_chat, authorize_admin_permission
 from app.conversations.access import (
     get_allowed_document_ids,
     mask_inaccessible_messages,
@@ -80,7 +80,14 @@ async def require_chat_scope(
         # USER는 일반 채팅만 이용하며 문서 인가는 수행하지 않는다.
         return
 
-    if user.role in ("ADMIN", "TECHNICIAN"):
+    if user.role == "ADMIN":
+        await authorize_admin_permission(
+            user=user, complex_id=complex_id, access_token=access_token,
+            permission_code="AI_CHAT",
+        )
+        return
+
+    if user.role == "TECHNICIAN":
         await authorize_document_access(
             user=user,
             complex_id=complex_id,
@@ -150,8 +157,8 @@ async def create_conversation(
             )
 
     result = await run_in_threadpool(create)
-    if user.account_type == "HOUSEHOLD":
-        await authorize_household_chat(user=user, complex_id=body.complex_id, access_token=access_token)
+    if user.account_type == "HOUSEHOLD" or user.role == "ADMIN":
+        await require_chat_scope(user=user, complex_id=body.complex_id, access_token=access_token)
     return result
 
 
@@ -181,8 +188,8 @@ async def list_conversations(
             )
 
     result = await run_in_threadpool(fetch)
-    if user.account_type == "HOUSEHOLD":
-        await authorize_household_chat(user=user, complex_id=complex_id, access_token=access_token)
+    if user.account_type == "HOUSEHOLD" or user.role == "ADMIN":
+        await require_chat_scope(user=user, complex_id=complex_id, access_token=access_token)
     return result
 
 
@@ -260,8 +267,8 @@ async def get_conversation_detail(
             }
 
     result = await run_in_threadpool(fetch_detail)
-    if user.account_type == "HOUSEHOLD":
-        await authorize_household_chat(user=user, complex_id=conversation["complex_id"], access_token=access_token)
+    if user.account_type == "HOUSEHOLD" or user.role == "ADMIN":
+        await require_chat_scope(user=user, complex_id=conversation["complex_id"], access_token=access_token)
     return result
 
 
@@ -328,8 +335,8 @@ async def rename_conversation(
             detail="Conversation not found",
         )
 
-    if user.account_type == "HOUSEHOLD":
-        await authorize_household_chat(user=user, complex_id=conversation["complex_id"], access_token=access_token)
+    if user.account_type == "HOUSEHOLD" or user.role == "ADMIN":
+        await require_chat_scope(user=user, complex_id=conversation["complex_id"], access_token=access_token)
     return updated
 
 
@@ -457,10 +464,10 @@ async def start_conversation_stream(
         )
 
     async def before_delivery():
-        await authorize_household_chat(user=user, complex_id=body.complex_id, access_token=access_token)
+        await require_chat_scope(user=user, complex_id=body.complex_id, access_token=access_token)
 
     return StreamingResponse(
-        stream_agent_response(execute, before_delivery=before_delivery) if user.account_type == "HOUSEHOLD"
+        stream_agent_response(execute, before_delivery=before_delivery) if user.account_type == "HOUSEHOLD" or user.role == "ADMIN"
         else stream_agent_response(execute),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
@@ -498,10 +505,10 @@ async def send_message_stream(
         )
 
     async def before_delivery():
-        await authorize_household_chat(user=user, complex_id=conversation["complex_id"], access_token=access_token)
+        await require_chat_scope(user=user, complex_id=conversation["complex_id"], access_token=access_token)
 
     return StreamingResponse(
-        stream_agent_response(execute, before_delivery=before_delivery) if user.account_type == "HOUSEHOLD"
+        stream_agent_response(execute, before_delivery=before_delivery) if user.account_type == "HOUSEHOLD" or user.role == "ADMIN"
         else stream_agent_response(execute),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
