@@ -167,6 +167,7 @@ async def send_conversation_message(
     access_token: str,
     request_key: UUID,
     on_event=None,
+    on_document_sources=None,
 ) -> dict:
     """멱등성 검증 후 AI를 실행하고 결과를 저장한다."""
 
@@ -243,6 +244,8 @@ async def send_conversation_message(
         if cached_role == "ADMIN":
             await require_document_sources(user, conversation["complex_id"], access_token, previous_result.get("assistant_message", {}).get("sources", []))
         await _recheck_chat_permission(user, conversation["complex_id"], access_token)
+        if on_document_sources is not None:
+            on_document_sources(previous_result.get("assistant_message", {}).get("sources", []))
         return result
 
     if owner_token is None:
@@ -428,6 +431,8 @@ async def send_conversation_message(
         )
         await require_document_sources(user, conversation["complex_id"], access_token, sources)
         await _recheck_chat_permission(user, conversation["complex_id"], access_token)
+        if on_document_sources is not None:
+            on_document_sources(sources)
         return result
 
     except (Exception, asyncio.CancelledError) as exc:
@@ -473,6 +478,7 @@ async def start_conversation_message(
     access_token: str,
     request_key: UUID,
     on_event=None,
+    on_document_sources=None,
 ) -> dict:
     """최초 메시지 실행 후 대화방과 결과를 함께 저장."""
 
@@ -526,6 +532,8 @@ async def start_conversation_message(
         if cached_role == "ADMIN":
             await require_document_sources(user, body.complex_id, access_token, previous_result.get("assistant_message", {}).get("sources", []))
         await _recheck_chat_permission(user, body.complex_id, access_token)
+        if on_document_sources is not None:
+            on_document_sources(previous_result.get("assistant_message", {}).get("sources", []))
         return result
 
     if owner_token is None:
@@ -596,6 +604,8 @@ async def start_conversation_message(
         )
         await require_document_sources(user, body.complex_id, access_token, sources)
         await _recheck_chat_permission(user, body.complex_id, access_token)
+        if on_document_sources is not None:
+            on_document_sources(sources)
         return result
 
     except (Exception, asyncio.CancelledError) as exc:

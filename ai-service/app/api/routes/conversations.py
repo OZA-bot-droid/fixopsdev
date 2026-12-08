@@ -15,6 +15,8 @@ from app.api.dependencies.authorization import authorize_document_access, author
 from app.conversations.access import (
     get_allowed_document_ids,
     effective_document_role,
+    require_document_sources,
+    message_is_accessible,
     mask_inaccessible_messages,
     referenced_document_ids,
 )
@@ -449,6 +451,25 @@ async def send_message(
     )
 
 
+
+async def require_stream_document_access(user, complex_id, access_token, sources):
+    """Check private source dependencies, including non-public listing metadata."""
+    if not sources:
+        return
+    await require_document_sources(user, complex_id, access_token, sources)
+    def check_acl():
+        message = {"role": "assistant", "sources": sources}
+        with connect_database() as connection:
+            allowed = get_allowed_document_ids(
+                connection, document_ids=referenced_document_ids([message]),
+                member_id=user.member_id, organization_id=user.organization_id,
+                complex_id=complex_id, role=user.role,
+            )
+        return message_is_accessible(message, allowed)
+    if not await run_in_threadpool(check_acl):
+        raise HTTPException(status_code=403, detail="Document access changed")
+
+
 @router.post("/start/stream")
 async def start_conversation_stream(
     body: ConversationStartRequest,
@@ -462,17 +483,24 @@ async def start_conversation_stream(
         complex_id=body.complex_id,
     )
 
+    dependencies = []
+
+    def remember_sources(sources):
+        dependencies.extend(sources)
+
     async def execute(on_event):
         return await start_conversation_message(
             body=body, user=user, access_token=access_token,
             request_key=idempotency_key, on_event=on_event,
+            on_document_sources=remember_sources,
         )
 
     async def before_delivery():
         await require_chat_scope(user=user, complex_id=body.complex_id, access_token=access_token)
+        await require_stream_document_access(user, body.complex_id, access_token, dependencies)
 
     return StreamingResponse(
-        stream_agent_response(execute, before_delivery=before_delivery) if user.account_type == "HOUSEHOLD" or user.role == "ADMIN"
+        stream_agent_response(execute, before_delivery=before_delivery, buffer_events=True) if user.account_type == "HOUSEHOLD" or user.role in ("ADMIN", "TECHNICIAN")
         else stream_agent_response(execute),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
@@ -502,18 +530,25 @@ async def send_message_stream(
         complex_id=conversation["complex_id"],
     )
 
+    dependencies = []
+
+    def remember_sources(sources):
+        dependencies.extend(sources)
+
     async def execute(on_event):
         return await send_conversation_message(
             conversation_id=conversation_id, body=body,
             user=user, access_token=access_token,
             request_key=idempotency_key, on_event=on_event,
+            on_document_sources=remember_sources,
         )
 
     async def before_delivery():
         await require_chat_scope(user=user, complex_id=conversation["complex_id"], access_token=access_token)
+        await require_stream_document_access(user, conversation["complex_id"], access_token, dependencies)
 
     return StreamingResponse(
-        stream_agent_response(execute, before_delivery=before_delivery) if user.account_type == "HOUSEHOLD" or user.role == "ADMIN"
+        stream_agent_response(execute, before_delivery=before_delivery, buffer_events=True) if user.account_type == "HOUSEHOLD" or user.role in ("ADMIN", "TECHNICIAN")
         else stream_agent_response(execute),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},

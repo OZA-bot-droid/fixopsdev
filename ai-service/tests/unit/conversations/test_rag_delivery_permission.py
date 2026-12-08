@@ -1,0 +1,64 @@
+import pytest
+from unittest.mock import AsyncMock
+from fastapi import HTTPException
+from app.api.routes import conversations as routes
+from app.api.dependencies import authorization
+from app.conversations.access import effective_document_role, filter_history_messages, mask_inaccessible_messages, REVOKED_MESSAGE
+from app.conversations.streaming import stream_agent_response
+from app.schemas.auth import VerifiedUserContext
+
+ADMIN=VerifiedUserContext(member_id=1,organization_id=2,role="ADMIN")
+LISTING={"kind":"document_listing","document_ids":[]}
+SOURCE={"document_id":4,"filename":"manual.pdf","page_number":1}
+
+@pytest.mark.asyncio
+async def test_revoked_grant_filters_history_and_masks_listing(monkeypatch):
+    check=AsyncMock(side_effect=HTTPException(status_code=403))
+    monkeypatch.setattr(authorization,"authorize_document_management",check)
+    assert await effective_document_role(ADMIN,3,"fixture")=="USER"
+    messages=[{"role":"user","content":"manual"},{"role":"assistant","content":"private","sources":[SOURCE]},
+              {"role":"user","content":"list"},{"role":"assistant","content":"private list","sources":[LISTING]},
+              {"role":"user","content":"hello"},{"role":"assistant","content":"hello","sources":[]}]
+    assert filter_history_messages(messages,set())==messages[-2:]
+    masked=mask_inaccessible_messages(messages,set())
+    assert masked[1]["content"]==masked[3]["content"]==REVOKED_MESSAGE
+    assert masked[5]["content"]=="hello"
+
+@pytest.mark.asyncio
+async def test_dependency_outage_not_downgraded(monkeypatch):
+    monkeypatch.setattr(authorization,"authorize_document_management",AsyncMock(side_effect=HTTPException(status_code=503)))
+    with pytest.raises(HTTPException) as exc:
+        await effective_document_role(ADMIN,3,"fixture")
+    assert exc.value.status_code==503
+
+@pytest.mark.asyncio
+async def test_hidden_listing_dependency_blocks_delivery(monkeypatch):
+    check=AsyncMock(side_effect=HTTPException(status_code=403))
+    monkeypatch.setattr(routes,"require_document_sources",check)
+    async def execute(on_event):
+        await on_event("delta",{"text":"unverified private token"})
+        return {"assistant_message":{"content":"private listing","sources":[]}}
+    async def before():
+        await routes.require_stream_document_access(ADMIN,3,"fixture",[LISTING])
+    events=[e async for e in stream_agent_response(execute,before_delivery=before,buffer_events=True)]
+    assert any("ACCESS_DENIED" in e for e in events)
+    assert not any("private" in e or "event: done" in e or "event: delta" in e for e in events)
+    check.assert_awaited_once_with(ADMIN,3,"fixture",[LISTING])
+
+@pytest.mark.asyncio
+async def test_plain_chat_does_not_require_document_grant(monkeypatch):
+    check=AsyncMock(side_effect=HTTPException(status_code=403))
+    monkeypatch.setattr(routes,"require_document_sources",check)
+    await routes.require_stream_document_access(ADMIN,3,"fixture",[])
+    check.assert_not_awaited()
+
+@pytest.mark.asyncio
+async def test_revocation_between_delta_and_done():
+    check=AsyncMock(side_effect=[None,HTTPException(status_code=403)])
+    async def execute(on_event):
+        await on_event("delta",{"text":"unverified"})
+        return {"assistant_message":{"content":"verified"}}
+    events=[e async for e in stream_agent_response(execute,before_delivery=check,buffer_events=True)]
+    assert any("verified" in e for e in events)
+    assert not any("unverified" in e or "event: done" in e for e in events)
+    assert any("ACCESS_DENIED" in e for e in events)

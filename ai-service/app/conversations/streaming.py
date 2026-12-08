@@ -61,12 +61,14 @@ def event(name: str, data: dict) -> str:
     return f"event: {name}\ndata: {json.dumps(jsonable_encoder(data), ensure_ascii=False)}\n\n"
 
 
-async def stream_agent_response(execute, *, before_delivery=None) -> AsyncIterator[str]:
+async def stream_agent_response(execute, *, before_delivery=None, buffer_events=False) -> AsyncIterator[str]:
     queue = asyncio.Queue(maxsize=32)
     emitted = False
 
     async def on_event(name, data):
         nonlocal emitted
+        if buffer_events:
+            return
         if name == "delta":
             emitted = True
         await queue.put((name, data))
