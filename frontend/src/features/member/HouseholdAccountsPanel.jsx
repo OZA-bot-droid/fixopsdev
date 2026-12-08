@@ -7,6 +7,12 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
   const base = `/organizations/${orgId}/complexes/${complexId}/household-accounts`;
   const [rows,setRows]=useState([]);
   const [page,setPage]=useState(0);
+  const [draft,setDraft]=useState("");
+  const [query,setQuery]=useState("");
+  const [status,setStatus]=useState("ALL");
+  const [total,setTotal]=useState(0);
+  const [summary,setSummary]=useState(null);
+  const labels={VACANT:"공실",PENDING_ACTIVATION:"활성화 대기",ACTIVE:"입주 중"};
   const [revision,setRevision]=useState(0);
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
@@ -17,12 +23,13 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
   const lock=useRef(false);
   useEffect(()=>{
     const controller=new AbortController();
-    setLoading(true);
-    api.get(base,{params:{page,size:20},signal:controller.signal}).then(unwrap).then(v=>{
-      if(!controller.signal.aborted){setRows(v);setLoading(false);}
+    setLoading(true);setRows([]);setError("");setSummary(null);
+    api.get(base+"/search",{params:{page,size:20,q:query,status},signal:controller.signal}).then(unwrap).then(v=>{
+      if(!Array.isArray(v?.items)||!Number.isSafeInteger(v?.total)||v.total<0||!v.summary)throw new Error("INVALID_RESPONSE");
+      if(!controller.signal.aborted){setRows(v.items);setTotal(v.total);setSummary(v.summary);setLoading(false);if(page>0&&page*20>=v.total)setPage(Math.max(0,Math.ceil(v.total/20)-1));}
     }).catch(e=>{if(!controller.signal.aborted){setError(explainError(e));setLoading(false);}});
     return ()=>controller.abort();
-  },[base,page,revision]);
+  },[base,page,revision,query,status]);
   async function run(path,issue=false){
     if(lock.current)return;
     lock.current=true;setBusy(true);setError("");setNotice("");setCredential(null);
@@ -38,6 +45,12 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
   return <Card className="grid gap-4 p-6">
     <h2 className="font-bold">세대 계정 관리</h2>
     <p className="text-sm text-fixops-muted">선택 단지의 등록된 UNIT 기준으로 계정을 생성합니다. 세대 로그인은 개인정보 격리 구현 후 활성화됩니다.</p>
+    {summary&&<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[["발급된 전체 세대","total"],["입주 중","active"],["활성화 대기","pending"],["공실","vacant"]].map(([label,key])=><div key={key} className="rounded-lg border border-fixops-border p-4"><p className="text-xs text-fixops-muted">{label}</p><p className="mt-2 text-2xl font-bold">{summary[key]}</p></div>)}</div>}
+    <form className="grid gap-3 sm:grid-cols-[1fr_180px_auto]" onSubmit={e=>{e.preventDefault();setCredential(null);setPage(0);setQuery(draft.trim());}}>
+      <Field label="동·호수 또는 로그인 ID" value={draft} maxLength={100} onChange={e=>setDraft(e.target.value)} disabled={busy}/>
+      <Field label="입주 상태" as="select" value={status} disabled={busy} onChange={e=>{setCredential(null);setPage(0);setStatus(e.target.value);}}><option value="ALL">전체</option>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</Field>
+      <Button type="submit" variant="secondary" disabled={busy} className="self-end">검색</Button>
+    </form>
     <Button disabled={busy||loading} onClick={()=>run("/generate")}>세대 계정 일괄 생성</Button>
     {error&&<Alert tone="error">{error}</Alert>}
     {notice&&<Alert tone="success">{notice}</Alert>}
@@ -49,12 +62,12 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
       <Button variant="secondary" onClick={()=>setCredential(null)}>닫기</Button>
     </div>}
     {loading&&<p role="status">조회 중…</p>}
-    {!loading&&!rows.length&&<p>등록된 세대 계정이 없습니다.</p>}
+    {!loading&&!error&&!rows.length&&<p>검색 조건에 해당하는 세대 계정이 없습니다.</p>}
     {rows.map(row=><div key={row.member_id} className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-3">
-      <div><p className="font-semibold">{row.building_no} / {row.unit_no}</p><p className="text-xs text-fixops-muted">{row.login_id} · {row.occupancy_status}</p></div>
+      <div><p className="font-semibold">{row.building_no} / {row.unit_no}</p><p className="text-xs text-fixops-muted">{row.login_id} · {labels[row.occupancy_status] || row.occupancy_status}</p></div>
       <div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy||loading||row.occupancy_status==="ACTIVE"} onClick={()=>run(`/${row.member_id}/activation-code`,true)}>활성화 코드 발급</Button><Button variant="danger" disabled={busy||loading||row.occupancy_status==="VACANT"} onClick={()=>{setCredential(null);setResetTarget(row)}}>계정 초기화</Button></div>
     </div>)}
-    <div className="flex justify-between"><Button variant="secondary" disabled={busy||loading||page===0} onClick={()=>{setCredential(null);setPage(p=>p-1)}}>이전</Button><span>{page+1} 페이지</span><Button variant="secondary" disabled={busy||loading||rows.length<20} onClick={()=>{setCredential(null);setPage(p=>p+1)}}>다음</Button></div>
+    <div className="flex justify-between"><Button variant="secondary" disabled={busy||loading||page===0} onClick={()=>{setCredential(null);setPage(p=>p-1)}}>이전</Button><span>{page+1} / {Math.max(1,Math.ceil(total/20))} 페이지 · 검색 {total}건</span><Button variant="secondary" disabled={busy||loading||(page+1)*20>=total} onClick={()=>{setCredential(null);setPage(p=>p+1)}}>다음</Button></div>
     <Modal open={!!resetTarget} title="세대 계정 초기화" description={`${resetTarget?.building_no ?? ""} / ${resetTarget?.unit_no ?? ""}`} onClose={()=>{if(!busy)setResetTarget(null)}} footer={<><Button variant="secondary" disabled={busy} onClick={()=>setResetTarget(null)}>취소</Button><Button variant="danger" disabled={busy||!resetTarget} onClick={()=>run(`/${resetTarget.member_id}/reset`)}>초기화 확인</Button></>}><p>기존 비밀번호와 활성화 코드를 폐기하고 모든 로그인 세션을 종료합니다. 입주 이력은 보존됩니다.</p>{error&&<Alert tone="error">{error}</Alert>}</Modal>
   </Card>;
 }
