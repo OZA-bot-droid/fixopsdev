@@ -245,3 +245,27 @@ def mask_cached_response(
 
     result["assistant_message"] = masked[0]
     return result
+
+
+async def effective_document_role(user, complex_id, access_token):
+    """A denied document grant masks RAG history without denying ordinary chat."""
+    if user.role != "ADMIN":
+        return user.role
+    from fastapi import HTTPException
+    from app.api.dependencies.authorization import authorize_document_management
+    try:
+        await authorize_document_management(user=user, complex_id=complex_id,
+            access_token=access_token, permission_code="AI_DOCUMENT_READ")
+    except HTTPException as exc:
+        if exc.status_code == 403:
+            return "USER"
+        raise
+    return "ADMIN"
+
+
+async def require_document_sources(user, complex_id, access_token, sources):
+    """Recheck before persistence/delivery of a document-derived result."""
+    if user.role == "ADMIN" and sources:
+        from app.api.dependencies.authorization import authorize_document_management
+        await authorize_document_management(user=user, complex_id=complex_id,
+            access_token=access_token, permission_code="AI_DOCUMENT_READ")

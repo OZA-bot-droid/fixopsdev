@@ -59,7 +59,7 @@ async def test_admin_listing_tool_checks_scope(monkeypatch):
 
     monkeypatch.setattr(
         document_tools,
-        "authorize_document_access",
+        "authorize_document_management",
         deny_scope,
     )
 
@@ -150,7 +150,7 @@ async def test_admin_listing_records_successful_execution(
 
     monkeypatch.setattr(
         document_tools,
-        "authorize_document_access",
+        "authorize_document_management",
         allow_scope,
     )
     monkeypatch.setattr(
@@ -211,7 +211,7 @@ async def test_denied_listing_does_not_record_execution(
 
     monkeypatch.setattr(
         document_tools,
-        "authorize_document_access",
+        "authorize_document_management",
         deny_scope,
     )
 
@@ -238,3 +238,21 @@ async def test_denied_listing_does_not_record_execution(
 
     assert exc.value.status_code == 403
     assert executed_tools == set()
+
+
+@pytest.mark.asyncio
+async def test_admin_search_revoked_after_retrieval(monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.agent.tools import document_tools
+    check=AsyncMock(side_effect=[SimpleNamespace(member_id=10,organization_id=20,complex_id=None),
+                                HTTPException(status_code=403)])
+    monkeypatch.setattr(document_tools,"authorize_document_management",check)
+    monkeypatch.setattr(document_tools,"run_in_threadpool",AsyncMock(return_value=[]))
+    sources=[]
+    tools=create_document_tools(user=VerifiedUserContext(member_id=10,organization_id=20,role="ADMIN"),
+        complex_id=None,access_token="fixture",top_k=3,sources=sources)
+    with pytest.raises(HTTPException) as exc:
+        await tools[0].ainvoke({"query":"manual"})
+    assert exc.value.status_code==403
+    assert sources==[]
+    assert check.await_count==2

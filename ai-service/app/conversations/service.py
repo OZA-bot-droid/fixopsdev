@@ -14,6 +14,8 @@ from app.agent.tools.document_tools import create_document_tools
 from app.agent.tools.inventory_tools import create_inventory_tools
 from app.conversations.access import (
     filter_history_messages,
+    effective_document_role,
+    require_document_sources,
     get_allowed_document_ids,
     mask_cached_response,
     referenced_document_ids,
@@ -185,6 +187,9 @@ async def send_conversation_message(
         )
 
     await _recheck_chat_permission(user, conversation["complex_id"], access_token)
+    document_role = await effective_document_role(user, conversation["complex_id"], access_token)
+    if document_role == "USER" and user.role == "ADMIN":
+        previous_messages = filter_history_messages(previous_messages, set())
 
     # 2. 요청 내용의 해시 계산
     payload_hash = request_hash(
@@ -222,6 +227,7 @@ async def send_conversation_message(
 
     # 동일 요청이 이미 완료되었다면 LLM을 실행하지 않음
     if previous_result is not None:
+        cached_role = await effective_document_role(user, conversation["complex_id"], access_token)
         def sanitize_cached():
             with connect_database() as connection:
                 return mask_cached_response(
@@ -230,10 +236,12 @@ async def send_conversation_message(
                     member_id=user.member_id,
                     organization_id=user.organization_id,
                     complex_id=conversation["complex_id"],
-                    role=user.role,
+                    role=cached_role,
                 )
 
         result = await run_in_threadpool(sanitize_cached)
+        if cached_role == "ADMIN":
+            await require_document_sources(user, conversation["complex_id"], access_token, previous_result.get("assistant_message", {}).get("sources", []))
         await _recheck_chat_permission(user, conversation["complex_id"], access_token)
         return result
 
@@ -270,7 +278,7 @@ async def send_conversation_message(
             conversation_id=conversation_id, member_id=user.member_id,
             organization_id=user.organization_id, complex_id=conversation["complex_id"],
             **user.occupancy_scope(),
-            role=user.role, before_sequence=before_sequence,
+            role=document_role, before_sequence=before_sequence,
         )
         if reserved_summary > 0:
             try:
@@ -370,6 +378,7 @@ async def send_conversation_message(
             conversation["next_message_seq"]
         )
 
+        await require_document_sources(user, conversation["complex_id"], access_token, sources)
         # 6. Agent 실행
         # 이 구간에서는 DB 연결을 점유하지 않는다.
         answer = await run_chat(
@@ -388,6 +397,7 @@ async def send_conversation_message(
         )
 
         await _recheck_chat_permission(user, conversation["complex_id"], access_token)
+        await require_document_sources(user, conversation["complex_id"], access_token, sources)
         # 7. 메시지 + 멱등성 완료를 같은 트랜잭션으로 저장
         user_message, assistant_message = await run_in_threadpool(
             _save_conversation_messages,
@@ -416,6 +426,7 @@ async def send_conversation_message(
             complex_id=conversation["complex_id"],
             role=user.role,
         )
+        await require_document_sources(user, conversation["complex_id"], access_token, sources)
         await _recheck_chat_permission(user, conversation["complex_id"], access_token)
         return result
 
@@ -499,6 +510,7 @@ async def start_conversation_message(
         ) from exc
 
     if previous_result is not None:
+        cached_role = await effective_document_role(user, body.complex_id, access_token)
         def sanitize_cached():
             with connect_database() as connection:
                 return mask_cached_response(
@@ -507,10 +519,12 @@ async def start_conversation_message(
                     member_id=user.member_id,
                     organization_id=user.organization_id,
                     complex_id=body.complex_id,
-                    role=user.role,
+                    role=cached_role,
                 )
 
         result = await run_in_threadpool(sanitize_cached)
+        if cached_role == "ADMIN":
+            await require_document_sources(user, body.complex_id, access_token, previous_result.get("assistant_message", {}).get("sources", []))
         await _recheck_chat_permission(user, body.complex_id, access_token)
         return result
 
@@ -554,6 +568,7 @@ async def start_conversation_message(
         )
 
         await _recheck_chat_permission(user, body.complex_id, access_token)
+        await require_document_sources(user, body.complex_id, access_token, sources)
         # 4. 짧은 DB 트랜잭션에서 최종 저장
         def persist():
             with connect_database() as connection:
@@ -579,6 +594,7 @@ async def start_conversation_message(
             complex_id=body.complex_id,
             role=user.role,
         )
+        await require_document_sources(user, body.complex_id, access_token, sources)
         await _recheck_chat_permission(user, body.complex_id, access_token)
         return result
 

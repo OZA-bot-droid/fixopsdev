@@ -14,6 +14,7 @@ from app.api.dependencies.authentication import (
 from app.api.dependencies.authorization import authorize_document_access, authorize_household_chat, authorize_admin_permission
 from app.conversations.access import (
     get_allowed_document_ids,
+    effective_document_role,
     mask_inaccessible_messages,
     referenced_document_ids,
 )
@@ -224,6 +225,7 @@ async def get_conversation_detail(
         complex_id=conversation["complex_id"],
     )
 
+    document_role = await effective_document_role(user, conversation['complex_id'], access_token)
     # 3. 메시지 및 문서 ACL 조회
     def fetch_detail():
         with connect_database() as connection:
@@ -253,7 +255,7 @@ async def get_conversation_detail(
                 member_id=user.member_id,
                 organization_id=user.organization_id,
                 complex_id=current["complex_id"],
-                role=user.role,
+                role=document_role,
             )
 
             safe_messages = mask_inaccessible_messages(
@@ -267,6 +269,9 @@ async def get_conversation_detail(
             }
 
     result = await run_in_threadpool(fetch_detail)
+    if document_role == 'ADMIN' and await effective_document_role(user, conversation['complex_id'], access_token) != 'ADMIN':
+        document_role = 'USER'
+        result = await run_in_threadpool(fetch_detail)
     if user.account_type == "HOUSEHOLD" or user.role == "ADMIN":
         await require_chat_scope(user=user, complex_id=conversation["complex_id"], access_token=access_token)
     return result
