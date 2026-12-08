@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 import api, { unwrap } from "../../api/client";
 import { explainError } from "../../api/errors";
 import { Alert, Button, Field, Modal } from "../../components/ui";
-import { householdId, parseRosterCandidates, initialRosterSelection, selectedRosterCandidate, rosterIssueRequest } from "./householdRosterSelection.mjs";
+import { householdId, parseRosterCandidates, initialRosterSelection, selectedRosterCandidate, rosterIssueRequest, manualIssueRequest } from "./householdRosterSelection.mjs";
 
 // Mounted only while open; closing or switching organization discards all candidate data.
 export default function HouseholdRosterCandidateModal({ base, target, onClose, busy, issueError, onIssue }) {
@@ -12,11 +12,14 @@ export default function HouseholdRosterCandidateModal({ base, target, onClose, b
   const [selected, setSelected] = useState("");
   const [failed, setFailed] = useState(false);
   const [skip, setSkip] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [name, setName] = useState("");
+  const [contact, setContact] = useState("");
   const memberId = target.member_id;
   useEffect(() => {
     const controller = new AbortController();
     setState({ loading: true, error: "", data: null });
-    setSelected("");setFailed(false);setSkip(false);
+    setSelected("");setFailed(false);setSkip(false);setManual(false);setName("");setContact("");
     async function load() {
       try {
         const id = householdId(memberId);
@@ -36,10 +39,12 @@ export default function HouseholdRosterCandidateModal({ base, target, onClose, b
   const data = state.data;
   const stale = data && (data.occupancyStatus !== target.occupancy_status || String(target.occupancy_version) !== data.occupancyVersion);
   const candidate = stale ? null : selectedRosterCandidate(data, selected);
-  const canIssue = !busy && !state.loading && !state.error && !stale && !failed && data?.occupancyStatus === "VACANT" && (data.matchType === "NONE" || !!candidate || skip);
+  let manualBody = null;
+  if(manual && data && !stale){try{manualBody=manualIssueRequest(data,name,contact);}catch{/* Invalid input keeps issue disabled. */}}
+  const canIssue = !busy && !state.loading && !state.error && !stale && !failed && data?.occupancyStatus === "VACANT" && (data.matchType === "NONE" ? (!manual || !!manualBody) : !!candidate || skip);
   async function issue(){
     if(!canIssue)return;
-    const ok=await onIssue(rosterIssueRequest(data,skip?"":selected));
+    const ok=await onIssue(manual ? manualBody : rosterIssueRequest(data,skip?"":selected));
     if(!ok)setFailed(true);
   }
   return <Modal open title="세대 계정 활성화 코드 발급" description={`${target.building_no ?? ""} / ${target.unit_no ?? ""}`} onClose={onClose}
@@ -51,7 +56,16 @@ export default function HouseholdRosterCandidateModal({ base, target, onClose, b
       {state.error && <><Alert tone="error">{state.error}</Alert><Button variant="secondary" disabled={busy} onClick={()=>setRevision(v=>v+1)}>다시 조회</Button></>}
       {stale && <Alert tone="warning">세대 상태가 변경되었습니다. 창을 닫고 세대 목록을 다시 조회해 주세요.</Alert>}
       {data && !stale && <>
-        {data.matchType === "NONE" ? <Alert>일치하는 활성 입주자 명부가 없습니다. 개인정보 없이 활성화 코드를 발급할 수 있습니다. 직접 입력은 후속 단계에서 지원합니다.</Alert> : <fieldset disabled={busy||skip} className="grid min-w-0 gap-2">
+        {data.matchType === "NONE" ? <>
+          <Alert>일치하는 활성 입주자 명부가 없습니다. 직접 등록하거나 개인정보 없이 발급할 수 있습니다.</Alert>
+          <label className="flex gap-2 text-sm"><input type="checkbox" checked={manual} disabled={busy} onChange={e=>{setManual(e.target.checked);setName("");setContact("");}}/> 개인정보 직접 입력</label>
+          {manual && <section className="grid gap-3 rounded-xl border border-fixops-border p-4">
+            <Field label="성명 (선택)" value={name} maxLength={100} autoComplete="off" disabled={busy} onChange={e=>setName(e.target.value)}/>
+            <Field label="연락처 (선택)" type="tel" value={contact} maxLength={30} autoComplete="off" disabled={busy} onChange={e=>setContact(e.target.value)} hint="국내 휴대전화 번호"/>
+            <p className="text-xs text-fixops-muted">최소 한 항목을 입력해 주세요. 직접 입력은 본인인증이나 입주 승인이 아닙니다.</p>
+            {!manualBody && (name.trim() || contact.trim()) && <Alert tone="warning">성명 또는 연락처 입력 형식을 확인해 주세요.</Alert>}
+          </section>}
+        </> : <fieldset disabled={busy||skip} className="grid min-w-0 gap-2">
           <legend className="mb-2 text-sm font-semibold">대표 입주민 후보 ({data.candidateCount}명)</legend>
           <p className="text-xs text-fixops-muted">{data.matchType === "SINGLE" ? "한 명의 후보를 자동 선택했습니다." : "대표 입주민을 직접 선택해 주세요."}</p>
           {data.candidates.map(c=><label key={c.rosterEntryId} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 ${selected===c.rosterEntryId ? "border-fixops-primary" : "border-fixops-border"}`}>

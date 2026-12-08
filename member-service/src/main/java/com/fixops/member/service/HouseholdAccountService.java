@@ -117,7 +117,14 @@ public class HouseholdAccountService {
         return Map.of("totalUnits",units.size(),"created",created,"skipped",skipped);
     }
     public record IssueRequest(String expectedOccupancyVersion,String expectedOccupancyStatus,
-                               String profileSource,String rosterVersion,String rosterEntryId) {}
+                               String profileSource,String rosterVersion,String rosterEntryId,
+                               String manualName,String manualContact) {
+        public IssueRequest(String expectedOccupancyVersion,String expectedOccupancyStatus,
+                            String profileSource,String rosterVersion,String rosterEntryId){
+            this(expectedOccupancyVersion,expectedOccupancyStatus,profileSource,rosterVersion,rosterEntryId,null,null);
+        }
+        @Override public String toString(){return "IssueRequest[redacted]";}
+    }
     @Transactional
     public Map<String,Object> issue(long actor,long org,long complex,long member,IssueRequest request){
         scope(actor,org,complex);
@@ -149,17 +156,20 @@ public class HouseholdAccountService {
         if("VACANT".equals(state)){
             if(version==Long.MAX_VALUE)throw conflict();
             profileSource=request.profileSource();
-            if(!"ROSTER".equals(profileSource)&&!"NONE".equals(profileSource))
+            if(!"ROSTER".equals(profileSource)&&!"NONE".equals(profileSource)&&!"MANUAL".equals(profileSource))
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
-            if("NONE".equals(profileSource)&&(request.rosterEntryId()!=null||request.rosterVersion()!=null))
+            if((!"ROSTER".equals(profileSource)&&(request.rosterEntryId()!=null||request.rosterVersion()!=null))
+                ||(!"MANUAL".equals(profileSource)&&(request.manualName()!=null||request.manualContact()!=null)))
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
             version++;
             db.update("insert into household_occupancies(member_id,occupancy_version) values (?,?)",member,version);
             db.update("update household_accounts set occupancy_status='PENDING_ACTIVATION',occupancy_version=? where member_id=?",version,member);
             if("ROSTER".equals(profileSource))
                 profiles.linkRoster(actor,org,complex,member,version,location,building,unit,request.rosterVersion(),request.rosterEntryId());
+            else if("MANUAL".equals(profileSource))
+                profiles.linkManual(actor,org,complex,member,version,location,building,unit,request.manualName(),request.manualContact());
         }else if("PENDING_ACTIVATION".equals(state)){
-            if(request.profileSource()!=null||request.rosterVersion()!=null||request.rosterEntryId()!=null)
+            if(request.profileSource()!=null||request.rosterVersion()!=null||request.rosterEntryId()!=null||request.manualName()!=null||request.manualContact()!=null)
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
             if(!exists("select exists(select 1 from household_occupancies where member_id=? and occupancy_version=? and ended_at is null)",member,version))throw conflict();
             profileSource=db.queryForObject("select coalesce((select profile_source from household_occupancy_profiles where member_id=? and occupancy_version=?),'NONE')",String.class,member,version);

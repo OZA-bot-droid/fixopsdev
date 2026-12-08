@@ -53,3 +53,18 @@ export function reissueRequest(row) {
   if (row.occupancy_status !== 'PENDING_ACTIVATION' || !decimal(version, versionPattern) || version === '0') throw new Error('INVALID_RESPONSE');
   return { expectedOccupancyVersion: version, expectedOccupancyStatus: 'PENDING_ACTIVATION' };
 }
+
+export function manualIssueRequest(result, name, contact) {
+  if (!result || result.occupancyStatus !== 'VACANT' || result.matchType !== 'NONE' || result.candidateCount !== 0 || result.candidates?.length !== 0 || !decimal(result.occupancyVersion, versionPattern)) throw new Error('INVALID_RESPONSE');
+  if (typeof name !== 'string' || typeof contact !== 'string') throw new Error('INVALID_INPUT');
+  name = name.trim(); contact = contact.trim();
+  if ((!name && !contact) || name.length > 100 || /[\u0000-\u001f\u007f-\u009f]/u.test(name) || contact.length > 30) throw new Error('INVALID_INPUT');
+  if (contact) {
+    if (!/^[0-9+ ()-]{9,30}$/.test(contact)) throw new Error('INVALID_INPUT');
+    let digits = contact.replace(/[^0-9]/g, '');
+    if (contact.startsWith('+') && digits.startsWith('82')) digits = '0' + digits.slice(2);
+    if (!/^01[016789][0-9]{7,8}$/.test(digits)) throw new Error('INVALID_INPUT');
+    contact = digits;
+  }
+  return {expectedOccupancyVersion: result.occupancyVersion, expectedOccupancyStatus:'VACANT', profileSource:'MANUAL', manualName:name || null, manualContact:contact || null};
+}
