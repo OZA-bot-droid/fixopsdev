@@ -1,24 +1,26 @@
 import { useEffect, useState } from "react";
+import { authHttp } from "../../api/authSession";
 import { getResidentVerificationMethods } from "./residentApi";
 import { explainError } from "../../api/errors";
 import { Alert, Button } from "../../components/ui";
 import { legacyMutationAllowed } from "./legacyResidentPolicy.mjs";
 
-export function useLegacyResidentPolicy(scopeKey) {
+export function useLegacyResidentPolicy(scopeKey, { publicAccess = false } = {}) {
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState(null);
-  const key = JSON.stringify([scopeKey, revision]);
+  const key = JSON.stringify([scopeKey, revision, publicAccess]);
   useEffect(() => {
     if (!scopeKey) return;
     const controller = new AbortController();
-    getResidentVerificationMethods(controller.signal).then(data => {
+    const request = publicAccess ? authHttp.get("/resident-enrollments/verification-methods", { signal: controller.signal }).then(r => r.data?.data) : getResidentVerificationMethods(controller.signal);
+    request.then(data => {
       if (typeof data?.legacyEnrollmentEnabled !== "boolean") throw new Error("INVALID_RESPONSE");
       if (!controller.signal.aborted) setResult({ key, data, error: "" });
     }).catch(e => {
       if (!controller.signal.aborted) setResult({ key, data: null, error: explainError(e) });
     });
     return () => controller.abort();
-  }, [key, scopeKey]);
+  }, [key, scopeKey, publicAccess]);
   const current = result?.key === key ? result : null;
   return {
     allowed: legacyMutationAllowed(current?.data),

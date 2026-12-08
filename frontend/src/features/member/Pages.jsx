@@ -9,6 +9,7 @@ import {
   onboardingDestination,
 } from "./onboardingPolicy";
 import { PlatformOnboardingInvitations, MyOnboardingInvitations } from "./OnboardingInvitations";
+import { useLegacyResidentPolicy } from "./useLegacyResidentPolicy";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
@@ -167,7 +168,7 @@ export function LoginPage() {
           </Link>
           <Link to="/forgot-email" className="text-center text-xs text-fixops-muted">이메일을 잊으셨나요?</Link>
           </> : <p className="text-center text-xs text-fixops-muted">세대 ID 또는 비밀번호는 관리사무소에 문의해 주세요.</p>}
-          <Link to="/household/activate" className="text-center text-sm text-fixops-primary">세대 계정 활성화</Link>
+          <Link to="/household/activate" className="text-center text-sm text-fixops-primary">관리사무소에서 발급받은 세대 계정 활성화</Link>
         </div>
       </form>
     </AuthShell>
@@ -175,7 +176,9 @@ export function LoginPage() {
 }
 export function SignupPage() {
   const initialIntent = onboardingIntent(useLocation().search);
+  const residentPolicy = useLegacyResidentPolicy("signup", { publicAccess: true });
   const [intent, setIntent] = useState(initialIntent);
+  const allowedIntent = intent === "resident" && !residentPolicy.allowed ? "" : intent;
   const [email, setEmail] = useState(""),
     [name, setName] = useState(""),
     [password, setPassword] = useState(""),
@@ -188,7 +191,7 @@ export function SignupPage() {
         className="grid gap-5"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!intent || pending) return;
+          if (!allowedIntent || pending) return;
           setError("");
           setMsg("");
           setPending(true);
@@ -212,8 +215,11 @@ export function SignupPage() {
           <Button type="button" variant={intent === "member" || intent === "resident" ? "primary" : "secondary"} onClick={() => setIntent("member")}>기존 조직 이용하기</Button>
           {(intent === "member" || intent === "resident") && <Field label="이용 방법" as="select" value={intent} onChange={e => setIntent(e.target.value)}>
             <option value="member">직원·기술자 초대 수락</option>
-            <option value="resident">기존 개인 입주민 등록 (전환 전용)</option>
+            {residentPolicy.allowed && <option value="resident">기존 개인 입주민 등록 (전환 전용)</option>}
+            {intent === "resident" && !residentPolicy.allowed && <option value="resident" disabled>기존 개인 입주민 등록 (이용 불가)</option>}
           </Field>}
+          {!residentPolicy.allowed && <p className="text-xs text-fixops-muted">{residentPolicy.loading || residentPolicy.error ? "기존 입주민 등록 정책 확인이 필요합니다." : "아파트 신규 입주민은 관리사무소에서 세대 계정을 발급받으세요."}</p>}
+          {residentPolicy.error && <Button type="button" variant="secondary" onClick={residentPolicy.retry}>등록 정책 다시 확인</Button>}
           <p className="text-xs text-fixops-muted">{intent === "organization" || intent === "invitation" ? "이메일 인증 후 조직 개설을 신청하거나 플랫폼 개설 초대를 수락하세요." : "조직 관리자에게 초대 또는 등록 정보를 받은 후 이용하세요."} 이용 목적은 권한을 부여하지 않습니다.</p>
         </div>
         <Field
@@ -249,13 +255,13 @@ export function SignupPage() {
         </p>
         {error && <Alert tone="error">{error}</Alert>}
         {msg && <Alert tone="success">{msg}</Alert>}
-        <Button type="submit" className="mt-4 w-full" disabled={pending || !intent}>
+        <Button type="submit" className="mt-4 w-full" disabled={pending || !allowedIntent}>
           {pending ? "처리 중…" : "계정 만들기"}
         </Button>
         <p className="text-center text-xs">
           이미 계정이 있으신가요?{" "}
           <Link
-            to={"/login" + onboardingQuery(intent)}
+            to={"/login" + onboardingQuery(allowedIntent)}
             className="font-semibold text-fixops-primary"
           >
             로그인

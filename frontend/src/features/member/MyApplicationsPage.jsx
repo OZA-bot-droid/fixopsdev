@@ -12,6 +12,7 @@ import {
 import { PageHeader } from "../../components/layout/AppLayout";
 import { myResidentEnrollments } from "./residentApi";
 import { myOrgs } from "./memberApi";
+import { useOnboardingAccess } from "./OnboardingAccessProvider";
 import { useAuth } from "./AuthProvider";
 import {
   canApplyOrganization,
@@ -128,6 +129,7 @@ function ApplicationsList({ kind, load, paged = true }) {
 }
 export default function MyApplicationsPage() {
   const { user } = useAuth();
+  const { residentPolicy } = useOnboardingAccess();
   const [tab, setTab] = useState("join");
   const tabs = [
     { id: "join", label: "조직 가입" },
@@ -160,13 +162,15 @@ export default function MyApplicationsPage() {
         {canJoinOrganization(user) && (
           <LinkButton to="/organizations/join">조직 가입·초대 수락</LinkButton>
         )}
-        {canEnrollResident(user) && (
-          <LinkButton to="/residents/enroll">주민 등록</LinkButton>
+        {canEnrollResident(user) && residentPolicy.allowed && (
+          <LinkButton to="/residents/enroll">기존 개인 입주민 등록</LinkButton>
         )}
         {canApplyOrganization(user) && (
           <LinkButton to="/organizations/apply">서비스 도입 신청</LinkButton>
         )}
       </div>
+      {tab === "resident" && !residentPolicy.allowed && <Alert>{residentPolicy.loading || residentPolicy.error ? "등록 정책 확인 중이거나 확인에 실패했습니다. 기존 신청 내역은 조회할 수 있습니다." : "기존 개인 입주민 신규 등록은 종료되었습니다. 기존 신청 내역은 계속 조회할 수 있습니다."}</Alert>}
+      {tab === "resident" && residentPolicy.error && <Button variant="secondary" onClick={residentPolicy.retry}>정책 다시 확인</Button>}
       {tab === "join" ? (
         <ApplicationsList key="join" kind="join" load={loadJoins} />
       ) : tab === "resident" ? (

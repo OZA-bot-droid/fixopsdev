@@ -48,7 +48,7 @@ export default function AppLayout() {
   );
 }
 function LayoutContent() {
-  const { applications } = useOnboardingAccess();
+  const { applications, residentPolicy } = useOnboardingAccess();
   const { user, signOut, signingOut } = useAuth();
   const loc = useLocation();
   const [open, setOpen] = useState(false);
@@ -66,7 +66,7 @@ function LayoutContent() {
     complexes,
   } = useOrganization();
   const visibleNav = nav.filter((item) =>
-    canSeeNavigation(
+    (!item.resident || residentPolicy.allowed) && canSeeNavigation(
       user,
       item,
       { activeRole, activeOrganizationId, activeOrganizationKind, activeComplexId },
