@@ -237,3 +237,50 @@ async def test_admin_list_grant_does_not_grant_items(monkeypatch):
     assert decision == access.WorkOrderAccess(True, frozenset())
     assert access.workorder_sources_accessible([sources[0]], decision)
     assert not access.workorder_sources_accessible(sources, decision)
+
+
+@pytest.mark.asyncio
+async def test_workorder_candidate_pairs_live_filter(monkeypatch):
+    check = AsyncMock(side_effect=[HTTPException(403), None])
+    monkeypatch.setattr(resource, "authorize_workorder_items", check)
+    first = [{"role": "user", "content": "question 1"},
+             {"role": "assistant", "content": "secret", "sources": [item_marker(list(range(1, 101)))]}]
+    second = [{"role": "user", "content": "question 2"},
+              {"role": "assistant", "content": "allowed", "sources": [item_marker([101])]}]
+    ordinary = [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "world", "sources": []}]
+    rows = first + second + ordinary
+    assert access.filter_history_messages(rows, set()) == ordinary
+    candidates = access.filter_history_messages(rows, set(), pending_workorder=True)
+    assert candidates == rows
+    filtered = await access.filter_workorder_history(candidates, user=TECH, complex_id=3, access_token="fixture")
+    assert filtered == second + ordinary
+    assert check.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_workorder_history_outage_never_returns_candidates(monkeypatch):
+    monkeypatch.setattr(resource, "authorize_workorder_items", AsyncMock(side_effect=HTTPException(503)))
+    rows = [{"role": "user", "content": "question"},
+            {"role": "assistant", "content": "secret", "sources": [item_marker([81])]}]
+    with pytest.raises(HTTPException) as exc:
+        await access.filter_workorder_history(rows, user=TECH, complex_id=3, access_token="fixture")
+    assert exc.value.status_code == 503
+
+
+def test_private_markers_not_in_model_history():
+    from app.conversations.history import build_conversation_history, selected_history_sources
+    markers = [{"kind": "workorder_read"}, item_marker([81]), {"kind": "asset_read"}, {"kind": "inventory_read"}]
+    rows = [{"role": "user", "content": "question"},
+            {"role": "assistant", "content": "answer", "sources": markers}]
+    turns = build_conversation_history(rows)
+    assert turns[-1].content == "answer"
+    assert selected_history_sources(rows, turns) == markers
+    assert access.mask_inaccessible_messages(rows, set())[-1]["sources"] == []
+
+
+def test_candidate_filter_does_not_bypass_other_acl_or_bad_marker():
+    def pair(sources):
+        return [{"role": "user", "content": "q"},
+                {"role": "assistant", "content": "secret", "sources": sources}]
+    assert not access.filter_history_messages(pair([item_marker([True])]), set(), pending_workorder=True)
+    assert not access.filter_history_messages(pair([item_marker([81]), {"kind": "asset_read"}]), set(), pending_workorder=True)

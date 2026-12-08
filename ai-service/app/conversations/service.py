@@ -26,6 +26,9 @@ from app.conversations.access import (
     get_allowed_document_ids,
     mask_cached_response,
     referenced_document_ids,
+    filter_workorder_history,
+    require_workorder_sources,
+    has_workorder_dependency,
 )
 from app.conversations.history import (
     allocate_history_budget,
@@ -91,6 +94,7 @@ def _load_conversation_context(
     role: str,
     inventory_allowed: bool = False,
     asset_allowed: bool = False,
+    pending_workorder: bool = False,
 ) -> tuple[dict | None, list[dict]]:
     """대화방 소유권과 이전 메시지를 조회한다."""
 
@@ -131,6 +135,7 @@ def _load_conversation_context(
         safe_messages = filter_history_messages(
             messages,
             allowed_ids,
+            pending_workorder=pending_workorder,
         )
 
         return conversation, safe_messages
@@ -205,10 +210,13 @@ async def send_conversation_message(
         _load_conversation_context, conversation_id=conversation_id,
         member_id=user.member_id, organization_id=user.organization_id,
         **user.occupancy_scope(), role=document_role, inventory_allowed=inventory_allowed, asset_allowed=asset_allowed,
+        pending_workorder=True,
     )
     if checked_conversation is None or checked_conversation["complex_id"] != conversation["complex_id"]:
         raise HTTPException(status_code=409, detail="Conversation scope changed")
     conversation = checked_conversation
+    previous_messages = await filter_workorder_history(previous_messages, user=user,
+        complex_id=conversation['complex_id'], access_token=access_token)
 
     # 2. 요청 내용의 해시 계산
     payload_hash = request_hash(
@@ -329,7 +337,10 @@ async def send_conversation_message(
                     **scope,
                     query=body.message,
                     after_sequence=0,
+                    pending_workorder=True,
                 )
+                older_messages = await filter_workorder_history(older_messages, user=user,
+                    complex_id=conversation['complex_id'], access_token=access_token)
                 older_history = trim_history_by_tokens(
                     build_conversation_history(older_messages),
                     token_budget=search_budget,
@@ -412,13 +423,14 @@ async def send_conversation_message(
         await require_inventory_sources(user, conversation["complex_id"], access_token, sources)
         await require_asset_sources(user, conversation["complex_id"], access_token, sources)
         await require_document_sources(user, conversation["complex_id"], access_token, sources)
+        await require_workorder_sources(user, conversation["complex_id"], access_token, sources)
         # 6. Agent 실행
         # 이 구간에서는 DB 연결을 점유하지 않는다.
         answer = await run_chat(
             body.message,
             user,
             history,
-            **({"on_event": on_event} if on_event is not None and user.account_type != "HOUSEHOLD" and user.role != "ADMIN" else {}),
+            **({"on_event": on_event} if on_event is not None and user.account_type != "HOUSEHOLD" and user.role != "ADMIN" and not has_workorder_dependency(sources) else {}),
             extra_tools=[
                 *document_tools,
                 *create_inventory_tools(
@@ -436,6 +448,7 @@ async def send_conversation_message(
         await require_inventory_sources(user, conversation["complex_id"], access_token, sources)
         await require_asset_sources(user, conversation["complex_id"], access_token, sources)
         await require_document_sources(user, conversation["complex_id"], access_token, sources)
+        await require_workorder_sources(user, conversation["complex_id"], access_token, sources)
         # 7. 메시지 + 멱등성 완료를 같은 트랜잭션으로 저장
         user_message, assistant_message = await run_in_threadpool(
             _save_conversation_messages,
@@ -468,6 +481,7 @@ async def send_conversation_message(
         await require_inventory_sources(user, conversation["complex_id"], access_token, sources)
         await require_asset_sources(user, conversation["complex_id"], access_token, sources)
         await require_document_sources(user, conversation["complex_id"], access_token, sources)
+        await require_workorder_sources(user, conversation["complex_id"], access_token, sources)
         await _recheck_chat_permission(user, conversation["complex_id"], access_token)
         if on_document_sources is not None:
             on_document_sources(sources)
@@ -728,6 +742,7 @@ def _load_older_history(
     after_sequence: int = 0,
     inventory_allowed: bool = False,
     asset_allowed: bool = False,
+    pending_workorder: bool = False,
 ) -> list[dict]:
     terms = history_search_terms(query)
     if before_sequence <= 1 or not terms:
@@ -752,7 +767,7 @@ def _load_older_history(
             role=role,
             inventory_allowed=inventory_allowed, asset_allowed=asset_allowed,
         )
-        return filter_history_messages(messages, allowed)
+        return filter_history_messages(messages, allowed, pending_workorder=pending_workorder)
 
 
 def _load_summary_history(

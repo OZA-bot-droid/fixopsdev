@@ -265,6 +265,9 @@ def get_allowed_document_ids(
 def message_is_accessible(
     message: dict,
     allowed_ids: set[int],
+    *,
+    workorder_access: WorkOrderAccess | None = None,
+    pending_workorder: bool = False,
 ) -> bool:
     """출처 형식과 문서 접근권한을 모두 확인"""
 
@@ -286,9 +289,16 @@ def message_is_accessible(
             return False
 
         kind = source.get("kind")
-        if kind in _WORKORDER_KINDS or (kind is not None and not isinstance(kind, str)):
-            # Phase 2c-3 must supply live decisions before history can be exposed.
+        if kind is not None and not isinstance(kind, str):
             return False
+        if kind in _WORKORDER_KINDS:
+            try:
+                parse_workorder_marker(source)
+            except ValueError:
+                return False
+            if not pending_workorder and not workorder_sources_accessible(sources, workorder_access):
+                return False
+            continue
         if kind in _BUSINESS_MARKERS:
             if source != {"kind": source["kind"]} or _BUSINESS_MARKERS[source["kind"]] not in allowed_ids:
                 return False
@@ -326,6 +336,8 @@ def message_is_accessible(
 def filter_history_messages(
     messages: list[dict],
     allowed_ids: set[int],
+    *,
+    pending_workorder: bool = False,
 ) -> list[dict]:
     """권한이 없는 AI 답변과 대응되는 사용자 질문을 제외한다."""
 
@@ -343,6 +355,7 @@ def filter_history_messages(
             if message_is_accessible(
                 assistant_message,
                 allowed_ids,
+                pending_workorder=pending_workorder,
             ):
                 filtered.extend(
                     [user_message, assistant_message]
@@ -354,9 +367,41 @@ def filter_history_messages(
     return filtered
 
 
+async def filter_workorder_history(messages, *, user, complex_id, access_token):
+    """Authorize DB-filtered candidate pairs outside the DB connection.
+
+    Preserve private dependencies for inheritance; never expose unverified pairs.
+    """
+    sources = []
+    for message in messages:
+        if message["role"] == "assistant":
+            sources.extend(message.get("sources", []))
+    decision = await resolve_workorder_access(user, complex_id, access_token, sources)
+    filtered = []
+    index = 0
+    while index + 1 < len(messages):
+        first, second = messages[index:index + 2]
+        if first["role"] == "user" and second["role"] == "assistant":
+            if workorder_sources_accessible(second.get("sources", []), decision):
+                filtered.extend((first, second))
+            index += 2
+        else:
+            index += 1
+    return filtered
+
+
+def has_workorder_dependency(sources):
+    return isinstance(sources, list) and any(
+        isinstance(source, dict) and source.get("kind") in _WORKORDER_KINDS
+        for source in sources
+    )
+
+
 def mask_inaccessible_messages(
     messages: list[dict],
     allowed_ids: set[int],
+    *,
+    workorder_access: WorkOrderAccess | None = None,
 ) -> list[dict]:
     """대화 조회 시 접근권한이 없는 답변을 마스킹한다."""
 
@@ -365,14 +410,14 @@ def mask_inaccessible_messages(
     for message in messages:
         item = dict(message)
 
-        if not message_is_accessible(item, allowed_ids):
+        if not message_is_accessible(item, allowed_ids, workorder_access=workorder_access):
             item["content"] = REVOKED_MESSAGE
             item["sources"] = []
 
         else:
             # Internal access metadata must not reach the public RagSource schema.
             item["sources"] = [source for source in item.get("sources", [])
-                               if source.get("kind") not in ("document_listing", "inventory_read", "asset_read")]
+                               if source.get("kind") not in ("document_listing", "inventory_read", "asset_read", *_WORKORDER_KINDS)]
 
         result.append(item)
 
@@ -389,6 +434,7 @@ def mask_cached_response(
     role: str,
     inventory_allowed: bool = False,
     asset_allowed: bool = False,
+    workorder_access: WorkOrderAccess | None = None,
 ) -> dict:
     """이미 저장된 멱등성 응답에도 현재 문서 권한을 적용한다."""
 
@@ -416,6 +462,7 @@ def mask_cached_response(
     masked = mask_inaccessible_messages(
         [assistant],
         allowed_ids,
+        workorder_access=workorder_access,
     )
 
     result["assistant_message"] = masked[0]
@@ -440,7 +487,7 @@ async def effective_document_role(user, complex_id, access_token):
 
 async def require_document_sources(user, complex_id, access_token, sources):
     """Recheck before persistence/delivery of a document-derived result."""
-    if user.role == "ADMIN" and any(not isinstance(source, dict) or source.get("kind") not in _BUSINESS_MARKERS for source in sources):
+    if user.role == "ADMIN" and any(not isinstance(source, dict) or (source.get("kind") not in _WORKORDER_KINDS and source.get("kind") not in _BUSINESS_MARKERS) for source in sources):
         from app.api.dependencies.authorization import authorize_document_management
         await authorize_document_management(user=user, complex_id=complex_id,
             access_token=access_token, permission_code="AI_DOCUMENT_READ")
