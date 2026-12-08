@@ -147,7 +147,15 @@ public final class ScheduleSpecifications {
     }
 
     public static Specification<MaintenanceSchedule> reportOwner(Long userId, Long occupancyVersion) {
+        return reportOwner(userId, occupancyVersion, null);
+    }
 
+    public static Specification<MaintenanceSchedule> reportOwner(Long userId, Long occupancyVersion, Long homeLocationId) {
+        // A household query without a complete occupancy identity must fail closed.
+        if ((occupancyVersion == null) != (homeLocationId == null)
+                || (occupancyVersion != null && (occupancyVersion <= 0 || homeLocationId <= 0))) {
+            return (root, query, cb) -> cb.disjunction();
+        }
         return (root, query, cb) -> {
             Subquery<Long> subquery = query.subquery(Long.class);
 
@@ -163,6 +171,7 @@ public final class ScheduleSpecifications {
                                                           cb.equal(report.get("workOrderId"), workOrder.get("id")),
                                                           cb.equal(report.get("reportedBy"), userId),
                                                           occupancyVersion == null ? cb.isNull(report.get("reporterOccupancyVersion")) : cb.equal(report.get("reporterOccupancyVersion"), occupancyVersion),
+                                                          homeLocationId == null ? cb.isNull(report.get("reporterHomeLocationId")) : cb.equal(report.get("reporterHomeLocationId"), homeLocationId),
                                                           cb.equal(report.get("organizationId"), workOrder.get("organizationId")),
                                                           sameComplex,
                                                           cb.equal(report.get("locationId"), workOrder.get("locationId")));
