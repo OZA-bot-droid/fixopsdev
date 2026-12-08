@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect } from "react";
+import { isHousehold, householdScope } from "./onboardingPolicy";
 import { useAuth } from "./AuthProvider";
 import api, { unwrap } from "../../api/client";
 import { explainError } from "../../api/errors";
@@ -70,6 +71,18 @@ function OrganizationScope({ user, userId, children }) {
   const memberships = (Array.isArray(user?.memberships) ? user.memberships : [])
     .filter(m => validId(m?.organizationId) && validId(m?.membershipId) && roles.has(m.role)
       && (m.status == null || m.status === "ACTIVE") && (m.organizationStatus == null || m.organizationStatus === "ACTIVE"));
+  if (isHousehold(user)) {
+    const h = householdScope(user);
+    const active = h && memberships.length === 1 && String(memberships[0].organizationId) === String(h.organizationId) ? memberships[0] : null;
+    const fixed = active ? h : null;
+    return <Context.Provider value={{ memberships: active ? [active] : [], activeOrganizationId: active?.organizationId ?? null,
+      activeMembershipId: active?.membershipId ?? null, activeRole: active?.role ?? null,
+      activeOrganizationKind: active?.organizationKind ?? null, activeOrganizationName: active?.organizationName ?? null,
+      complexes: fixed ? [{id:fixed.complexId, name:fixed.complexName || `단지 #${fixed.complexId}`}] : [],
+      activeComplexId: fixed?.complexId ?? null, activeLocationId: fixed?.locationId ?? null,
+      complexesLoading:false, complexesError:fixed ? "" : "세대 권한을 확인할 수 없습니다.",
+      scopeFixed:true, selectOrganization:()=>false, selectComplex:()=>false, reloadComplexes:()=>{} }}>{children}</Context.Provider>;
+  }
   // A single active organization is authoritative; inconsistent scopes fail closed.
   const active = memberships.length === 1 ? memberships[0] : null;
   function selectOrganization(id) {
@@ -83,7 +96,7 @@ function OrganizationScope({ user, userId, children }) {
 export function OrganizationProvider({ children }) {
   const { user, loggedIn } = useAuth();
   const authenticated = loggedIn && validId(user?.id);
-  return <OrganizationScope key={authenticated ? `member:${user.id}` : "anonymous"} user={authenticated ? user : null} userId={authenticated ? user.id : null}>{children}</OrganizationScope>;
+  return <OrganizationScope key={authenticated ? `member:${user.id}:${user.accountType ?? "PERSONAL"}:${user.occupancyVersion ?? "none"}` : "anonymous"} user={authenticated ? user : null} userId={authenticated ? user.id : null}>{children}</OrganizationScope>;
 }
 export function useOrganization() {
   const value = useContext(Context);
