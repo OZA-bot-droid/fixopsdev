@@ -16,13 +16,15 @@ public class HouseholdAccountService {
     private final AssetUnitClient asset;
     private final PasswordEncoder encoder;
     private final SecureRandom random=new SecureRandom();
+    @org.springframework.beans.factory.annotation.Autowired
+    private HouseholdOccupancyProfileService profiles;
     public HouseholdAccountService(JdbcTemplate db,AssetUnitClient asset,PasswordEncoder encoder){
         this.db=db;this.asset=asset;this.encoder=encoder;
     }
     private static ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
     private static ResponseStatusException conflict(){return new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");}
     private boolean exists(String sql,Object... args){return Boolean.TRUE.equals(db.queryForObject(sql,Boolean.class,args));}
-    // Serialize with legacy resident approvals and management-right changes.
+    // Serialize with management-right changes and roster maintenance.
     void scope(long actor,long org,long complex){
         db.queryForList("select id from organizations where id=? for update",org);
         db.queryForList("select id from apartment_complexes where id=? for update",complex);
@@ -49,6 +51,7 @@ public class HouseholdAccountService {
         scope(actor,org,complex);
         return db.queryForList("""
             select h.member_id,h.location_id,h.building_no,h.unit_no,m.login_id,h.occupancy_status,h.occupancy_version,
+                   coalesce((select p.profile_source from household_occupancy_profiles p where p.member_id=h.member_id and p.occupancy_version=h.occupancy_version and h.occupancy_status in ('PENDING_ACTIVATION','ACTIVE')),'NONE') as profile_source,
                    ac.expires_at as activation_expires_at
             from household_accounts h join members m on m.id=h.member_id
             left join household_activation_codes ac on ac.member_id=h.member_id and ac.consumed_at is null
@@ -71,6 +74,7 @@ public class HouseholdAccountService {
         Long total=db.queryForObject("select count(*) "+filter,Long.class,org,complex,state,state,q,q);
         var items=db.queryForList("""
             select h.member_id,h.location_id,h.building_no,h.unit_no,m.login_id,h.occupancy_status,h.occupancy_version,
+                   coalesce((select p.profile_source from household_occupancy_profiles p where p.member_id=h.member_id and p.occupancy_version=h.occupancy_version and h.occupancy_status in ('PENDING_ACTIVATION','ACTIVE')),'NONE') as profile_source,
               (select ac.expires_at from household_activation_codes ac where ac.member_id=h.member_id
                 and ac.occupancy_version=h.occupancy_version and ac.consumed_at is null) as activation_expires_at
             """+filter+"""
@@ -94,12 +98,11 @@ public class HouseholdAccountService {
         scope(actor,org,complex);
         var units=asset.directUnits(org,complex);
         if(units.isEmpty())throw conflict();
-        int created=0,skipped=0,legacyBlocked=0;
+        int created=0,skipped=0;
         for(var u:units){
             long location=u.locationId();
             if(exists("select exists(select 1 from household_accounts where location_id=? and (organization_id<>? or complex_id<>?))",location,org,complex))throw conflict();
             if(exists("select exists(select 1 from household_accounts where location_id=?)",location)){skipped++;continue;}
-            if(exists("select exists(select 1 from resident_units where location_id=? and status='ACTIVE')",location)){legacyBlocked++;continue;}
             String login="hh-"+org+"-"+complex+"-"+location;
             Long member=db.queryForObject("""
                 insert into members(email,password_hash,display_name,email_verified,platform_admin,account_type,login_id,must_change_password)
@@ -113,29 +116,66 @@ public class HouseholdAccountService {
             created++;
         }
         audit(actor,org,complex,"HOUSEHOLD_GENERATE");
-        return Map.of("totalUnits",units.size(),"created",created,"skipped",skipped,"legacyBlocked",legacyBlocked);
+        return Map.of("totalUnits",units.size(),"created",created,"skipped",skipped);
+    }
+    public record IssueRequest(String expectedOccupancyVersion,String expectedOccupancyStatus,
+                               String profileSource,String rosterVersion,String rosterEntryId,
+                               String manualName,String manualContact) {
+        public IssueRequest(String expectedOccupancyVersion,String expectedOccupancyStatus,
+                            String profileSource,String rosterVersion,String rosterEntryId){
+            this(expectedOccupancyVersion,expectedOccupancyStatus,profileSource,rosterVersion,rosterEntryId,null,null);
+        }
+        @Override public String toString(){return "IssueRequest[redacted]";}
     }
     @Transactional
-    public Map<String,Object> issue(long actor,long org,long complex,long member){
+    public Map<String,Object> issue(long actor,long org,long complex,long member,IssueRequest request){
         scope(actor,org,complex);
+        if(request==null||actor<=0||org<=0||complex<=0||member<=0)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        long expected=HouseholdOccupancyProfileService.decimal(request.expectedOccupancyVersion(),true);
+        if(db.queryForList("""
+            select m.id from members m join household_accounts h on h.member_id=m.id
+            where m.id=? and h.organization_id=? and h.complex_id=? and m.account_type='HOUSEHOLD'
+            for update of m
+            """,member,org,complex).size()!=1)throw denied();
         var rows=db.queryForList("""
-            select h.occupancy_status,h.occupancy_version,h.location_id,m.login_id
+            select h.occupancy_status,h.occupancy_version,h.location_id,h.building_no,h.unit_no,m.login_id
             from household_accounts h join members m on m.id=h.member_id
             join organization_members om on om.member_id=h.member_id and om.organization_id=h.organization_id
             where h.member_id=? and h.organization_id=? and h.complex_id=? and om.status='ACTIVE' and om.role='USER'
+              and m.account_type='HOUSEHOLD' and not m.platform_admin
             for update of h
             """,member,org,complex);
         if(rows.size()!=1)throw denied();
         var row=rows.getFirst();
         long location=((Number)row.get("location_id")).longValue();
-        if(asset.directUnits(org,complex).stream().noneMatch(u->u.locationId()==location))throw conflict();
+        String building=(String)row.get("building_no"),unit=(String)row.get("unit_no");
+        if(building==null||unit==null||!asset.resolve(org,complex,building,unit).filter(id->id==location).isPresent())throw conflict();
         String state=(String)row.get("occupancy_status");
         long version=((Number)row.get("occupancy_version")).longValue();
+        if(version!=expected||!state.equals(request.expectedOccupancyStatus()))throw conflict();
+        String profileSource;
         if("VACANT".equals(state)){
+            if(version==Long.MAX_VALUE)throw conflict();
+            profileSource=request.profileSource();
+            if(!"ROSTER".equals(profileSource)&&!"NONE".equals(profileSource)&&!"MANUAL".equals(profileSource))
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+            if((!"ROSTER".equals(profileSource)&&(request.rosterEntryId()!=null||request.rosterVersion()!=null))
+                ||(!"MANUAL".equals(profileSource)&&(request.manualName()!=null||request.manualContact()!=null)))
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
             version++;
             db.update("insert into household_occupancies(member_id,occupancy_version) values (?,?)",member,version);
             db.update("update household_accounts set occupancy_status='PENDING_ACTIVATION',occupancy_version=? where member_id=?",version,member);
-        }else if(!"PENDING_ACTIVATION".equals(state))throw conflict();
+            if("ROSTER".equals(profileSource))
+                profiles.linkRoster(actor,org,complex,member,version,location,building,unit,request.rosterVersion(),request.rosterEntryId());
+            else if("MANUAL".equals(profileSource))
+                profiles.linkManual(actor,org,complex,member,version,location,building,unit,request.manualName(),request.manualContact());
+        }else if("PENDING_ACTIVATION".equals(state)){
+            if(request.profileSource()!=null||request.rosterVersion()!=null||request.rosterEntryId()!=null||request.manualName()!=null||request.manualContact()!=null)
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+            if(!exists("select exists(select 1 from household_occupancies where member_id=? and occupancy_version=? and ended_at is null)",member,version))throw conflict();
+            profileSource=db.queryForObject("select coalesce((select profile_source from household_occupancy_profiles where member_id=? and occupancy_version=?),'NONE')",String.class,member,version);
+        }else throw conflict();
         String code=secret();
         db.update("""
             insert into household_activation_codes(member_id,occupancy_version,code_hash,expires_at,issued_by)
@@ -144,7 +184,7 @@ public class HouseholdAccountService {
             code_hash=excluded.code_hash,expires_at=excluded.expires_at,issued_by=excluded.issued_by,issued_at=now(),consumed_at=null
             """,member,version,digest(code),actor);
         audit(actor,org,member,"HOUSEHOLD_ACTIVATION_ISSUE");
-        return Map.of("memberId",member,"loginId",row.get("login_id"),"activationCode",code,"expiresInSeconds",86400);
+        return Map.of("memberId",member,"loginId",row.get("login_id"),"activationCode",code,"expiresInSeconds",86400,"profileSource",profileSource,"occupancyVersion",Long.toString(version));
     }
     private void audit(long actor,long org,long target,String operation){
         db.update("insert into audit_logs(actor_id,operation,target_type,target_id,organization_id) values (?,?,'household',?,?)",actor,operation,Long.toString(target),org);

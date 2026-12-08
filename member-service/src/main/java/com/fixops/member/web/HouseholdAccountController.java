@@ -31,5 +31,5 @@ public class HouseholdAccountController {
     @PostMapping("/{member}/reset")
     public ResponseEntity<Map<String,Object>> reset(@PathVariable long org,@PathVariable long complex,@PathVariable long member,JwtAuthenticationToken token){return response(lifecycle.reset(actor(token),org,complex,member));}
     @PostMapping("/{member}/activation-code")
-    public ResponseEntity<Map<String,Object>> issue(@PathVariable long org,@PathVariable long complex,@PathVariable long member,JwtAuthenticationToken token){return response(service.issue(actor(token),org,complex,member));}
+    public ResponseEntity<Map<String,Object>> issue(@PathVariable long org,@PathVariable long complex,@PathVariable long member,@RequestBody HouseholdAccountService.IssueRequest request,JwtAuthenticationToken token){return response(service.issue(actor(token),org,complex,member,request));}
 }

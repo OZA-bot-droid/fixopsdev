@@ -10,7 +10,7 @@ class HouseholdAccountServiceTest {
   var db=mock(JdbcTemplate.class);var asset=mock(AssetUnitClient.class);var encoder=mock(PasswordEncoder.class);
   var service=new HouseholdAccountService(db,asset,encoder);
   assertEquals(403,assertThrows(ResponseStatusException.class,()->service.generate(1,2,3)).getStatusCode().value());
-  assertEquals(403,assertThrows(ResponseStatusException.class,()->service.issue(1,2,3,4)).getStatusCode().value());
+  assertEquals(403,assertThrows(ResponseStatusException.class,()->service.issue(1,2,3,4,new HouseholdAccountService.IssueRequest("0","VACANT","NONE",null,null))).getStatusCode().value());
   verifyNoInteractions(asset,encoder);
  }
  @Test void activationCodeIsHashed(){assertEquals(64,HouseholdAccountService.digest("sample").length());assertNotEquals("sample",HouseholdAccountService.digest("sample"));}

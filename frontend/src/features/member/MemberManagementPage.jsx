@@ -63,8 +63,11 @@ function Pager({ data, busy }) {
 }
 export default function MemberManagementPage() {
   const { user, clearAuth } = useAuth();
-  const { activeOrganizationId: orgId, activeOrganizationName, activeOrganizationKind, activeComplexId } =
+  const { activeOrganizationId: orgId, activeOrganizationName, activeOrganizationKind } =
     useOrganization();
+  const building = activeOrganizationKind === "BUILDING";
+  const inviteRoles = building ? ["TECHNICIAN"] : ["USER", "TECHNICIAN"];
+  const personalRoles = building ? ["ADMIN", "TECHNICIAN"] : ["ADMIN", "TECHNICIAN", "USER"];
   const [revision, setRevision] = useState(0);
   const [draftQuery, setDraftQuery] = useState("");
   const [filters, setFilters] = useState({ q: "", role: "", status: "ACTIVE" });
@@ -92,12 +95,14 @@ export default function MemberManagementPage() {
     };
   }, []);
   function open(next, initialRole = "USER") {
+    if (next.item?.account_type === "HOUSEHOLD" && (next.type === "role" || next.type === "remove")) return;
     setError("");
     setNotice("");
     setInvitation(null);
     setEmail("");
-    setRole(initialRole);
-    setAction(next);
+    const allowed = next.type === "invite" ? inviteRoles : personalRoles;
+    setRole(allowed.includes(initialRole) ? initialRole : "TECHNICIAN");
+    setAction({ ...next, organizationId: orgId });
   }
   function close() {
     if (!pending.current) {
@@ -109,6 +114,13 @@ export default function MemberManagementPage() {
   async function confirm(e) {
     e?.preventDefault();
     if (pending.current || !action) return;
+    if (String(action.organizationId) !== String(orgId)) {
+      setError("조직이 변경되었습니다. 창을 닫고 다시 선택해 주세요.");
+      return;
+    }
+    if ((action.type === "invite" && !inviteRoles.includes(role)) ||
+        (action.type === "role" && !personalRoles.includes(role)) ||
+        ((action.type === "role" || action.type === "remove") && action.item?.account_type === "HOUSEHOLD")) return;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -172,6 +184,7 @@ export default function MemberManagementPage() {
         }
       />
       {notice && <Alert tone="success">{notice}</Alert>}
+      {building && <Alert>공동주택 입주민은 세대 계정 관리에서 발급·활성화·퇴거 처리합니다. 개인 업무 계정은 관리자와 기술자 역할만 사용할 수 있습니다.</Alert>}
       <div className="grid gap-6">
 
         <Card className="grid gap-4 p-6">
@@ -254,7 +267,7 @@ export default function MemberManagementPage() {
               <option value="">전체 역할</option>
               {Object.entries(ROLE_LABELS).map(([key, label]) => (
                 <option key={key} value={key}>
-                  {label}
+                  {building && key === "USER" ? "세대 사용자" : label}
                 </option>
               ))}
             </Field>
@@ -304,11 +317,11 @@ export default function MemberManagementPage() {
             >
               <div className="min-w-0">
                 <p className="font-semibold">
-                  {item.display_name} · {ROLE_LABELS[item.role] || item.role}{" "}
+                  {item.display_name} · {item.account_type === "HOUSEHOLD" ? "세대 사용자" : ROLE_LABELS[item.role] || item.role}{" "}
                   <StatusBadge status={item.status} />
                 </p>
                 <p className="break-all text-xs text-fixops-muted">
-                  {item.email}
+                  {item.account_type === "HOUSEHOLD" ? "세대 계정 관리에서 발급·퇴거 처리" : item.email}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -319,7 +332,7 @@ export default function MemberManagementPage() {
                 >
                   상세 보기
                 </Button>
-                {item.status === "ACTIVE" && (
+                {item.status === "ACTIVE" && item.account_type !== "HOUSEHOLD" && (
                   <>
                     <Button
                       variant="secondary"
@@ -398,8 +411,7 @@ export default function MemberManagementPage() {
                     value={role}
                     onChange={(e) => setRole(e.target.value)}
                   >
-                    <option value="USER">일반 사용자</option>
-                    <option value="TECHNICIAN">현장 기술자</option>
+                    {inviteRoles.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
                   </Field>
                 </>
               ))}
@@ -412,14 +424,14 @@ export default function MemberManagementPage() {
                   value={role}
                   onChange={(e) => setRole(e.target.value)}
                 >
-                  {["ADMIN", "TECHNICIAN", "USER"].map((r) => (
+                  {personalRoles.map((r) => (
                     <option key={r} value={r}>
                       {ROLE_LABELS[r]}
                     </option>
                   ))}
                 </Field>
                 <Alert>
-                  역할 변경 시 기존 단지 및 세대 권한이 회수되며 재로그인이
+                  역할 변경 시 기존 업무 접근 권한이 회수되며 재로그인이
                   필요합니다.
                 </Alert>
               </>
@@ -445,8 +457,9 @@ export default function MemberManagementPage() {
                 <Button
                   type="submit"
                   disabled={
-                    busy ||
-                    (action.type === "role" && role === action.item.role)
+                    busy || String(action.organizationId) !== String(orgId) ||
+                    (action.type === "invite" && !inviteRoles.includes(role)) ||
+                    (action.type === "role" && (!personalRoles.includes(role) || role === action.item.role))
                   }
                 >
                   {busy ? "처리 중…" : "확인"}

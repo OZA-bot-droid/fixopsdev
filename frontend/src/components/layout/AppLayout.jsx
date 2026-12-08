@@ -35,9 +35,6 @@ const titles = {
   "/complexes/manage": "단지 관리",
   "/complexes/access": "단지 접근 권한",
   "/roster": "입주자 명부 관리",
-  "/residents/enroll": "주민 등록·세대 연결",
-  "/residents/registration-codes": "입주자 등록 코드 관리",
-  "/residents/review": "주민 등록 심사",
   "/platform/complex-managements": "플랫폼 단지 심사",
 };
 export default function AppLayout() {

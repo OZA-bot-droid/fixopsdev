@@ -52,7 +52,26 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - name: Household profile unit tests
+        run: >-
+          node --test
+          src/features/member/householdRosterSelection.test.mjs
+          src/features/member/householdIssueRequest.test.mjs
+          src/features/member/householdManualIssue.test.mjs
+          src/features/member/householdProfileLink.test.mjs
+          src/features/member/householdMaskedProfile.test.mjs
       - run: npm run build
+  member-schema:
+    needs: contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Isolated PostgreSQL schema and profile assertions
+        run: python scripts/check_member_fresh_schema.py
   python:
     needs: contract
     runs-on: ubuntu-latest

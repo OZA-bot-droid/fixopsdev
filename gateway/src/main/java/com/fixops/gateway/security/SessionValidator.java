@@ -11,7 +11,7 @@ public class SessionValidator {
     private final ReactiveStringRedisTemplate redis;
     public SessionValidator(ReactiveStringRedisTemplate redis) { this.redis = redis; }
 
-    // Deliberately not reachable from the public authorization manager before rollout.
+    // Household sessions have an independent, occupancy-scoped Redis identity.
     Mono<Boolean> isHouseholdActive(Jwt jwt){
         if(!"HOUSEHOLD".equals(jwt.getClaims().get("account_type")) ||
            !Boolean.FALSE.equals(jwt.getClaims().get("platform_admin")) ||
@@ -31,7 +31,7 @@ public class SessionValidator {
     }
 
     public Mono<Boolean> isActive(Jwt jwt) {
-        // Release gate: deny household tokens and malformed personal scope until rollout.
+        // Personal validation must never accept household or occupancy-scoped tokens.
         if(!"PERSONAL".equals(jwt.getClaims().getOrDefault("account_type","PERSONAL")) || jwt.hasClaim("occupancy_version")) return Mono.just(false);
         String sid = jwt.getClaimAsString("sid");
         if (sid == null || jwt.getSubject() == null) return Mono.just(false);

@@ -9,7 +9,8 @@ final class HouseholdRoutePolicy {
         if(path==null||method==null)return false;
         return switch(method){
             case "GET" -> path.equals("/members/me")||path.equals("/members/me/notifications")||
-                path.equals("/members/me/notifications/unread-count")||path.equals("/members/me/notifications/wait");
+                path.equals("/members/me/notifications/unread-count")||path.equals("/members/me/notifications/wait")||
+                path.matches("/organizations/[1-9][0-9]{0,18}/complexes/[1-9][0-9]{0,18}/resident-units/mine");
             case "POST" -> path.equals("/members/logout")||path.equals("/internal/authorization/check");
             case "PATCH" -> path.equals("/members/me/notifications/read-all")||
                 path.matches("/members/me/notifications/[1-9][0-9]{0,18}/read");

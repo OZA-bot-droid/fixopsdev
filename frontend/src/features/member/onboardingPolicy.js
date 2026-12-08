@@ -33,11 +33,6 @@ export function canApplyOrganization(user) {
 export function canJoinOrganization(user) {
   return !isHousehold(user) && verifiedRoles(user)?.length === 0;
 }
-export function canEnrollResident(user) {
-  if (isHousehold(user)) return false;
-  const roles = verifiedRoles(user);
-  return roles !== null && (roles.length === 0 || roles.includes("USER"));
-}
 export function eligibleBuildingOrganizations(user, applications = []) {
   const result = new Map();
   if (isHousehold(user) || verifiedRoles(user) === null) return result;
@@ -88,6 +83,7 @@ export function canUseOrganizationFeature(
   );
   return Boolean(
     m &&
+    !(m.organizationKind === "BUILDING" && m.role === "USER") &&
     (!roles || roles.includes(m.role)) &&
     (!buildingOnly || m.organizationKind === "BUILDING"),
   );
@@ -97,14 +93,13 @@ export function canSeeNavigation(user, item, scope, applications) {
   if (item.url === "/member") return Boolean(user);
   if (item.onboarding) return canApplyOrganization(user);
   if (item.join) return canJoinOrganization(user);
-  if (item.resident) return canEnrollResident(user);
+  if (item.resident || item.url?.startsWith("/residents/")) return false;
   if (item.buildingManagement)
     return eligibleBuildingOrganizations(user, applications).size > 0;
   return canUseOrganizationFeature(user, scope, item);
 }
 
 const targets = Object.freeze({
-  resident: "/residents/enroll",
   member: "/organizations/join",
   organization: "/organizations/apply",
   invitation: "/organizations/apply",
@@ -121,10 +116,8 @@ export function onboardingDestination(user, intent) {
   if (!user || !Object.hasOwn(targets, intent)) return "/member";
   if (user.emailVerified !== true)
     return "/email-verification" + onboardingQuery(intent);
-  if (intent !== "resident" && !canJoinOrganization(user)) return "/member";
+  if (!canJoinOrganization(user)) return "/member";
   if (intent === "organization" && !canApplyOrganization(user))
     return "/organizations/join";
-  if (intent === "resident" && !canEnrollResident(user))
-    return "/member";
   return targets[intent];
 }

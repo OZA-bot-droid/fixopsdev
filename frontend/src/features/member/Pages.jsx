@@ -167,7 +167,7 @@ export function LoginPage() {
           </Link>
           <Link to="/forgot-email" className="text-center text-xs text-fixops-muted">이메일을 잊으셨나요?</Link>
           </> : <p className="text-center text-xs text-fixops-muted">세대 ID 또는 비밀번호는 관리사무소에 문의해 주세요.</p>}
-          <Link to="/household/activate" className="text-center text-sm text-fixops-primary">세대 계정 활성화</Link>
+          <Link to="/household/activate" className="text-center text-sm text-fixops-primary">관리사무소에서 발급받은 세대 계정 활성화</Link>
         </div>
       </form>
     </AuthShell>
@@ -209,12 +209,8 @@ export function SignupPage() {
         <div className="grid gap-3">
           <LinkButton to="/household/activate" variant="secondary">아파트 입주민 · 세대 계정 활성화</LinkButton>
           <Button type="button" variant={intent === "organization" || intent === "invitation" ? "primary" : "secondary"} onClick={() => setIntent("organization")}>새로운 조직 개설</Button>
-          <Button type="button" variant={intent === "member" || intent === "resident" ? "primary" : "secondary"} onClick={() => setIntent("member")}>기존 조직 이용하기</Button>
-          {(intent === "member" || intent === "resident") && <Field label="이용 방법" as="select" value={intent} onChange={e => setIntent(e.target.value)}>
-            <option value="member">직원·기술자 초대 수락</option>
-            <option value="resident">기존 개인 입주민 등록 (전환 전용)</option>
-          </Field>}
-          <p className="text-xs text-fixops-muted">{intent === "organization" || intent === "invitation" ? "이메일 인증 후 조직 개설을 신청하거나 플랫폼 개설 초대를 수락하세요." : "조직 관리자에게 초대 또는 등록 정보를 받은 후 이용하세요."} 이용 목적은 권한을 부여하지 않습니다.</p>
+          <Button type="button" variant={intent === "member" ? "primary" : "secondary"} onClick={() => setIntent("member")}>기존 조직 이용하기</Button>
+          <p className="text-xs text-fixops-muted">{intent === "organization" || intent === "invitation" ? "이메일 인증 후 조직 개설을 신청하거나 플랫폼 개설 초대를 수락하세요." : "조직 관리자에게 받은 초대 코드를 이용하세요."} 이용 목적은 권한을 부여하지 않습니다.</p>
         </div>
         <Field
           label="이메일 주소"
