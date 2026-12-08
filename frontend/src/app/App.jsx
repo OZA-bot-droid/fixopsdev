@@ -221,6 +221,8 @@ export default function App() {
                   }
                 >
                   <Route path="/asset" element={<LocationManagementPage />} />
+                </Route>
+                <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} requireComplex inventoryPermission />}>
                   <Route path="/inventory" element={<InventoryPage />} />
                 </Route>
                 <Route

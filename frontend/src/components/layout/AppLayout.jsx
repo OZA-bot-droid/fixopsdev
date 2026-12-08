@@ -1,3 +1,4 @@
+import { canAccessInventory } from "../../features/inventory/inventoryPermissionPolicy.mjs";
 import NotificationBell from "./NotificationBell";
 import { ToastProvider } from "../ui/ToastProvider";
 import { canSeeNavigation, isHousehold } from "../../features/member/onboardingPolicy";
@@ -60,10 +61,10 @@ function LayoutContent() {
     activeComplexId,
     activeOrganizationKind,
     activeOrganizationName,
-    complexes,
+    complexes, hasAdminPermission, adminPermissionsLoading, adminPermissionsError,
   } = useOrganization();
   const visibleNav = nav.filter((item) =>
-    canSeeNavigation(
+    (item.url !== "/inventory" || canAccessInventory({activeRole,activeOrganizationId,activeComplexId,hasAdminPermission,adminPermissionsLoading,adminPermissionsError})) && canSeeNavigation(
       user,
       item,
       { activeRole, activeOrganizationId, activeOrganizationKind, activeComplexId },
