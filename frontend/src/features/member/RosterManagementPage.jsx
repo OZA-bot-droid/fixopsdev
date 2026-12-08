@@ -475,7 +475,7 @@ export default function RosterManagementPage() {
   return (
     <>
       <PageHeader
-        title="입주자 명부 관리"
+        title="입주자 명부 관리 (선택 사항)"
         description={activeOrganizationName || "업무 조직"}
       />
       {activeOrganizationKind !== "BUILDING" ||
@@ -486,10 +486,9 @@ export default function RosterManagementPage() {
         <>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <p className="font-semibold">{complex.display_name}</p>
-            <LinkButton to="/residents/registration-codes" variant="secondary">
-              입주자 등록 코드 관리
-            </LinkButton>
+            <div className="flex flex-wrap gap-2"><LinkButton to="/households/manage" variant="primary">세대 계정 관리</LinkButton><LinkButton to="/residents/registration-codes" variant="secondary">기존 등록 코드 관리</LinkButton></div>
           </div>
+          <Alert>세대 계정 발급에 XLSX 명부는 필요하지 않습니다. 이 명부는 기존 개인 입주민 등록 및 관리 자료용입니다. 명부의 퇴거 표시는 기존 개인 입주민 연결에만 영향을 주며, 세대 계정의 퇴거는 세대 계정 관리에서 별도로 초기화해야 합니다.</Alert>
           <ManualResidentEntry key={activeOrganizationId + ":" + activeComplexId} organizationId={activeOrganizationId} complexId={activeComplexId} />
           <RosterImport
             key={activeOrganizationId + ":" + activeComplexId}

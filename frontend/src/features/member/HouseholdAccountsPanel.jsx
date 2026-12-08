@@ -37,14 +37,14 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
       const v=unwrap(await api.post(base+path,{}));
       if(issue)setCredential(v);
       else if(path.endsWith("/reset")) {setNotice("세대 계정 초기화 완료");setResetTarget(null);}
-      else setNotice(`신규 ${v.created}개 · 기존 ${v.skipped}개`);
+      else setNotice(`신규 ${v.created}개 · 기존 ${v.skipped}개 · 기존 입주민 연결로 제외 ${v.legacyBlocked ?? 0}개`);
       setRevision(x=>x+1);
     }catch(e){setError(explainError(e));}
     finally{lock.current=false;setBusy(false);}
   }
   return <Card className="grid gap-4 p-6">
     <h2 className="font-bold">세대 계정 관리</h2>
-    <p className="text-sm text-fixops-muted">선택 단지의 등록된 UNIT 기준으로 계정을 생성합니다. 세대 로그인은 개인정보 격리 구현 후 활성화됩니다.</p>
+    <p className="text-sm text-fixops-muted">선택 단지의 등록된 UNIT 기준으로 계정을 생성합니다. 입주자 명부 업로드는 필요하지 않습니다. 기존 활성 개인 입주민 연결이 있는 세대는 먼저 기존 연결을 정리해야 합니다. 세대 로그인은 별도 인증 활성화 설정을 따릅니다.</p>
     {summary&&<div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[["발급된 전체 세대","total"],["입주 중","active"],["활성화 대기","pending"],["공실","vacant"]].map(([label,key])=><div key={key} className="rounded-lg border border-fixops-border p-4"><p className="text-xs text-fixops-muted">{label}</p><p className="mt-2 text-2xl font-bold">{summary[key]}</p></div>)}</div>}
     <form className="grid gap-3 sm:grid-cols-[1fr_180px_auto]" onSubmit={e=>{e.preventDefault();setCredential(null);setPage(0);setQuery(draft.trim());}}>
       <Field label="동·호수 또는 로그인 ID" value={draft} maxLength={100} onChange={e=>setDraft(e.target.value)} disabled={busy}/>
@@ -68,6 +68,6 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
       <div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy||loading||row.occupancy_status==="ACTIVE"} onClick={()=>run(`/${row.member_id}/activation-code`,true)}>활성화 코드 발급</Button><Button variant="danger" disabled={busy||loading||row.occupancy_status==="VACANT"} onClick={()=>{setCredential(null);setResetTarget(row)}}>계정 초기화</Button></div>
     </div>)}
     <div className="flex justify-between"><Button variant="secondary" disabled={busy||loading||page===0} onClick={()=>{setCredential(null);setPage(p=>p-1)}}>이전</Button><span>{page+1} / {Math.max(1,Math.ceil(total/20))} 페이지 · 검색 {total}건</span><Button variant="secondary" disabled={busy||loading||(page+1)*20>=total} onClick={()=>{setCredential(null);setPage(p=>p+1)}}>다음</Button></div>
-    <Modal open={!!resetTarget} title="세대 계정 초기화" description={`${resetTarget?.building_no ?? ""} / ${resetTarget?.unit_no ?? ""}`} onClose={()=>{if(!busy)setResetTarget(null)}} footer={<><Button variant="secondary" disabled={busy} onClick={()=>setResetTarget(null)}>취소</Button><Button variant="danger" disabled={busy||!resetTarget} onClick={()=>run(`/${resetTarget.member_id}/reset`)}>초기화 확인</Button></>}><p>기존 비밀번호와 활성화 코드를 폐기하고 모든 로그인 세션을 종료합니다. 입주 이력은 보존됩니다.</p>{error&&<Alert tone="error">{error}</Alert>}</Modal>
+    <Modal open={!!resetTarget} title="세대 계정 초기화" description={`${resetTarget?.building_no ?? ""} / ${resetTarget?.unit_no ?? ""}`} onClose={()=>{if(!busy)setResetTarget(null)}} footer={<><Button variant="secondary" disabled={busy} onClick={()=>setResetTarget(null)}>취소</Button><Button variant="danger" disabled={busy||!resetTarget} onClick={()=>run(`/${resetTarget.member_id}/reset`)}>초기화 확인</Button></>}><p>기존 비밀번호와 활성화 코드를 폐기하고 모든 로그인 세션을 종료합니다. 입주 이력은 보존됩니다. 기존 개인 입주자 명부는 자동 수정되지 않습니다.</p>{error&&<Alert tone="error">{error}</Alert>}</Modal>
   </Card>;
 }
