@@ -8,7 +8,7 @@ export function inventoryTabKeys(scope) {
   const keys = [];
   // Existing screens still perform these auxiliary reads and writes.
   if (has("PART_READ")) keys.push("list");
-  if (has("PART_READ") && has("PART_WRITE") && has("STOCK_WRITE")) keys.push("receive");
+  if (partCapabilities(scope).modes.length) keys.push("receive");
   if (has("PART_READ") && has("STOCK_READ") && has("STOCK_WRITE")
       && scope.hasAdminPermission("WORKORDER_READ",scope.activeComplexId ?? null)) keys.push("usage");
   if (has("STOCK_READ")) keys.push("history");
@@ -16,3 +16,23 @@ export function inventoryTabKeys(scope) {
   return keys;
 }
 export const canAccessInventory = scope => inventoryTabKeys(scope).length > 0;
+
+export function partCapabilities(scope) {
+  const enabled = scope?.activeOrganizationId != null && scope.activeRole === "ADMIN"
+    && !scope.adminPermissionsLoading && !scope.adminPermissionsError
+    && typeof scope.hasAdminPermission === "function";
+  const has = code => Boolean(enabled && scope.hasAdminPermission(code));
+  const read=has("PART_READ"), write=has("PART_WRITE"), stock=has("STOCK_WRITE"),
+    history=has("STOCK_READ"), requests=has("PART_REQUEST_READ");
+  const modes=[];
+  if(write)modes.push("new");
+  if(read&&(write||stock))modes.push("existing");
+  return {read,write,stock,history,requests,modes};
+}
+export function canSavePartForm(c, {mode,quantity,changes=false,requestLinked=false}) {
+  if(!c.modes.includes(mode)||!Number.isInteger(quantity)||quantity<0)return false;
+  if(quantity>0&&!c.stock)return false;
+  if(changes&&!c.write)return false;
+  if(requestLinked&&(!c.requests||!c.stock||quantity<=0))return false;
+  return mode==="new" ? c.write : quantity>0||changes;
+}

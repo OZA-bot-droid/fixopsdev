@@ -1,3 +1,5 @@
+import { useOrganization } from "../../member/OrganizationProvider";
+import { partCapabilities } from "../inventoryPermissionPolicy.mjs";
 import { useState } from "react";
 import { Alert, Button, Field, Modal } from "../../../components/ui";
 import { adjustStock, inventoryErrorMessage, listMovements, newOperationKey, receiveStock, requestReactivation, setPartActive } from "../inventoryApi";
@@ -24,12 +26,19 @@ import MovementCsvButton from "./MovementCsvButton";
  * onChanged: 입고가 끝나면 부르는 함수 (목록의 수량을 새로 고치기 위해)
  */
 export default function PartHistoryPanel({ part, onBack, onChanged, readOnly = false, canDeactivate = false }) {
+  const scope = useOrganization();
+  const caps = partCapabilities(scope);
+  const technician = scope.activeRole === "TECHNICIAN";
+  const canReadHistory = technician || caps.history;
+  const canChangeStatus = !readOnly && caps.write;
+  const canWriteStock = !readOnly && caps.stock;
+  const canShowImage = technician || caps.read;
   const [type, setType] = useState("ALL");
   const [quantity, setQuantity] = useState(part.quantity);   // 입고 후 바뀐 수량을 창 안에서 바로 보여 주기 위해
   const [form, setFormMode] = useState(null);                 // 열린 입력칸: null | "receive" | "adjust"
   const receiving = form === "receive";
   const [notice, setNotice] = useState("");
-  const { loading, error, data, reload } = useLoad(() => listMovements({ partId: part.id, type }), [part.id, type]);
+  const { loading, error, data, reload } = useLoad(() => canReadHistory ? listMovements({ partId: part.id, type }) : Promise.resolve([]), [part.id, type, canReadHistory]);
   const rows = data || [];
   const totalIn = rows.filter((m) => m.delta > 0).reduce((s, m) => s + m.delta, 0);
   const totalOut = rows.filter((m) => m.delta < 0).reduce((s, m) => s - m.delta, 0);
@@ -79,7 +88,7 @@ export default function PartHistoryPanel({ part, onBack, onChanged, readOnly = f
       {/* 제목 + 오른쪽 위 뒤로가기 */}
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-fixops-border pb-4">
         <div className="flex items-start gap-3">
-          <PartImage part={part} />
+          {canShowImage && <PartImage part={part} />}
           <div>
             <h2 className="text-[18px] font-bold">{part.sku} · {part.name}</h2>
             <p className="mt-1 text-[12px] text-fixops-muted">이 부품의 입고·사용·반납·조정 기록입니다.</p>
@@ -87,13 +96,13 @@ export default function PartHistoryPanel({ part, onBack, onChanged, readOnly = f
         </div>
         <div className="flex gap-2">
           {/* 관리자: 중지·다시 사용 둘 다 / 기술자: 중지만 (다시 사용은 관리자) */}
-          {(!readOnly || (canDeactivate && !inactive)) && (
+          {(canChangeStatus || (technician && canDeactivate && !inactive)) && (
             <Button variant={inactive ? "primary" : "danger"} size="sm" onClick={() => { setConfirming(true); setNotice(""); }}>
               {inactive ? "다시 사용" : "사용 중지"}
             </Button>
           )}
           {/* 기술자: 중지된 부품은 [사용 중지] 자리에 [다시 사용 요청] (관리자가 승인해야 바뀜) */}
-          {readOnly && canDeactivate && inactive && (
+          {technician && readOnly && canDeactivate && inactive && (
             <Button variant="primary" size="sm" onClick={() => { setAskingReactivate(true); setNotice(""); }}>다시 사용 요청</Button>
           )}
           <Button variant="secondary" size="sm" onClick={onBack}>← 목록으로</Button>
@@ -102,11 +111,11 @@ export default function PartHistoryPanel({ part, onBack, onChanged, readOnly = f
       {inactive && (
         <div className="mb-4"><Alert tone="error">사용 중지된 부품입니다. 입고·사용·요청은 막히고, 반납·재고 조정만 할 수 있습니다.{readOnly && " 다시 사용하려면 [다시 사용 요청]을 보내세요. 관리자가 승인하면 다시 사용할 수 있습니다."}</Alert></div>
       )}
-      {askingReactivate && (
+      {technician && canDeactivate && askingReactivate && (
         <ReactivateRequest partId={part.id} name={`${part.sku} · ${part.name}`} onClose={() => setAskingReactivate(false)}
           onDone={() => { setAskingReactivate(false); setNotice("다시 사용 요청을 보냈습니다. 관리자가 승인하면 다시 사용할 수 있습니다. ([부품 요청] 탭의 내 요청 내역에서 확인)"); }} />
       )}
-      {confirming && (
+      {(canChangeStatus || (technician && canDeactivate && !inactive)) && confirming && (
         <StatusConfirm partId={part.id} name={`${part.sku} · ${part.name}`} quantity={quantity} unit={part.unit}
           active={inactive} onClose={() => setConfirming(false)} onDone={handleStatusChanged} />
       )}
@@ -116,9 +125,9 @@ export default function PartHistoryPanel({ part, onBack, onChanged, readOnly = f
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
           <span>현재 <b>{quantity}</b> / 안전 {part.safetyStock} {part.unit || ""}</span>
           <StockBadge part={current} />
-          <span className="text-fixops-muted">늘어난 합계 <b className="text-fixops-primary">+{totalIn}</b> · 줄어든 합계 <b className="text-fixops-danger">-{totalOut}</b></span>
+          {canReadHistory && <span className="text-fixops-muted">늘어난 합계 <b className="text-fixops-primary">+{totalIn}</b> · 줄어든 합계 <b className="text-fixops-danger">-{totalOut}</b></span>}
         </div>
-        {!readOnly && <div className="flex gap-2">
+        {canWriteStock && <div className="flex gap-2">
           <Button size="sm" variant="secondary"
             onClick={() => { setFormMode((m) => (m === "adjust" ? null : "adjust")); setNotice(""); }}>
             {form === "adjust" ? "조정 닫기" : "- 재고 조정"}
@@ -132,9 +141,10 @@ export default function PartHistoryPanel({ part, onBack, onChanged, readOnly = f
       </div>
 
       {notice && <div className="mb-3"><Alert tone="success">{notice}</Alert></div>}
-      {receiving && <ReceiveForm partId={part.id} onDone={handleReceived} />}
-      {form === "adjust" && <AdjustForm partId={part.id} current={quantity} onDone={handleAdjusted} />}
+      {canWriteStock && receiving && <ReceiveForm partId={part.id} onDone={handleReceived} />}
+      {canWriteStock && form === "adjust" && <AdjustForm partId={part.id} current={quantity} onDone={handleAdjusted} />}
 
+      {canReadHistory && <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Pills value={type} onChange={setType}
           options={[{ value: "ALL", label: "전체" }, { value: "RECEIPT", label: "입고" }, { value: "USAGE", label: "사용" }, { value: "STOCK_RETURN", label: "반납" }, { value: "ADJUSTMENT", label: "조정" }]} />
@@ -146,6 +156,7 @@ export default function PartHistoryPanel({ part, onBack, onChanged, readOnly = f
       {error && <Alert tone="error">{error}</Alert>}
       {loading ? <p className="p-8 text-center text-fixops-muted" role="status">불러오는 중…</p>
         : <Table columns={columns} rows={rows} rowKey={(m) => m.movementId} empty="변동 이력이 없습니다." />}
+      </>}
     </div>
   );
 }

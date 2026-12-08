@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {inventoryTabKeys,canAccessInventory} from "./inventoryPermissionPolicy.mjs";
+import {inventoryTabKeys,canAccessInventory,partCapabilities,canSavePartForm} from "./inventoryPermissionPolicy.mjs";
 const scope=(permissions=[],extra={})=>({activeRole:"ADMIN",activeOrganizationId:20,activeComplexId:30,hasAdminPermission:(code,complex=null)=>permissions.includes(complex===null?code:code+":"+complex),...extra});
 test("no grants or unavailable grants deny access",()=>{
  assert.equal(canAccessInventory(scope()),false);
@@ -22,4 +22,21 @@ test("technician preserved and users denied",()=>{
  assert.deepEqual(inventoryTabKeys(scope([],{activeRole:"TECHNICIAN"})),["use","request","usages"]);
  assert.deepEqual(inventoryTabKeys(scope([],{activeRole:"USER"})),[]);
  assert.deepEqual(inventoryTabKeys(scope(["PART_READ"],{activeOrganizationId:null})),[]);
+});
+
+test("registration and receipt modes are independent",()=>{
+ assert.deepEqual(inventoryTabKeys(scope(["PART_WRITE"])),["receive"]);
+ assert.deepEqual(partCapabilities(scope(["PART_READ","STOCK_WRITE"])).modes,["existing"]);
+ assert.deepEqual(partCapabilities(scope(["PART_READ","PART_WRITE"])).modes,["new","existing"]);
+ assert.deepEqual(partCapabilities(scope(["STOCK_WRITE"])).modes,[]);
+});
+test("save rejects unauthorized side effects before any write",()=>{
+ const writer=partCapabilities(scope(["PART_WRITE"]));
+ const receiver=partCapabilities(scope(["PART_READ","STOCK_WRITE"]));
+ assert.equal(canSavePartForm(writer,{mode:"new",quantity:0}),true);
+ assert.equal(canSavePartForm(writer,{mode:"new",quantity:1}),false);
+ assert.equal(canSavePartForm(receiver,{mode:"existing",quantity:2}),true);
+ assert.equal(canSavePartForm(receiver,{mode:"existing",quantity:2,changes:true}),false);
+ assert.equal(canSavePartForm(receiver,{mode:"existing",quantity:2,requestLinked:true}),false);
+ assert.equal(canSavePartForm(partCapabilities(scope(["PART_READ","STOCK_WRITE","PART_REQUEST_READ"])),{mode:"existing",quantity:2,requestLinked:true}),true);
 });
