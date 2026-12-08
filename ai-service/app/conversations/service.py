@@ -29,6 +29,8 @@ from app.conversations.access import (
     filter_workorder_history,
     require_workorder_sources,
     has_workorder_dependency,
+    resolve_workorder_access,
+    workorder_sources_accessible,
 )
 from app.conversations.history import (
     allocate_history_budget,
@@ -319,11 +321,19 @@ async def send_conversation_message(
             role=document_role, before_sequence=before_sequence,
             inventory_allowed=inventory_allowed, asset_allowed=asset_allowed,
         )
+        async def summary_workorder_check(sources):
+            decision = await resolve_workorder_access(user, conversation["complex_id"], access_token, sources)
+            return workorder_sources_accessible(sources, decision)
+
+        def check_summary_from_worker(sources):
+            return anyio.from_thread.run(summary_workorder_check, sources)
+
         if reserved_summary > 0:
             try:
                 summary_history, summary_sources, summarized_until = await run_in_threadpool(
                     load_or_refresh_summary, **scope,
                     token_budget=reserved_summary, model_name=settings.openai_model,
+                    workorder_check=check_summary_from_worker,
                 )
             except Exception as exc:
                 logger.warning(
@@ -356,7 +366,9 @@ async def send_conversation_message(
         summary_messages = []
         if reserved_summary > 0 and not summary_history:
             try:
-                candidates = await run_in_threadpool(_load_summary_history, **scope)
+                candidates = await run_in_threadpool(_load_summary_history, **scope, pending_workorder=True)
+                candidates = await filter_workorder_history(candidates, user=user,
+                    complex_id=conversation['complex_id'], access_token=access_token)
                 selected_sequences = {
                     item["sequence_number"]
                     for item in (older_messages[-len(older_history):] if older_history else [])
@@ -775,6 +787,7 @@ def _load_summary_history(
     complex_id: int | None, role: str, before_sequence: int,
     inventory_allowed: bool = False,
     asset_allowed: bool = False,
+    pending_workorder: bool = False,
 ) -> list[dict]:
     with connect_database() as connection:
         messages = repo.get_older_summary_messages(
@@ -788,4 +801,4 @@ def _load_summary_history(
             member_id=member_id, organization_id=organization_id,
             complex_id=complex_id, role=role, inventory_allowed=inventory_allowed, asset_allowed=asset_allowed,
         )
-        return filter_history_messages(messages, allowed)
+        return filter_history_messages(messages, allowed, pending_workorder=pending_workorder)

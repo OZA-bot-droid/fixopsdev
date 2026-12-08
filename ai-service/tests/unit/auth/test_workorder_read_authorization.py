@@ -284,3 +284,45 @@ def test_candidate_filter_does_not_bypass_other_acl_or_bad_marker():
                 {"role": "assistant", "content": "secret", "sources": sources}]
     assert not access.filter_history_messages(pair([item_marker([True])]), set(), pending_workorder=True)
     assert not access.filter_history_messages(pair([item_marker([81]), {"kind": "asset_read"}]), set(), pending_workorder=True)
+
+
+def test_summary_workorder_acl_is_pending_only_with_explicit_gate():
+    from app.conversations import incremental_summary as summary
+    scope = dict(member_id=1, organization_id=2, complex_id=3, role="TECHNICIAN")
+    sources = [item_marker([81])]
+    assert not summary._accessible(None, sources, scope)
+    assert summary._accessible(None, sources, scope, pending_workorder=True)
+    assert not summary._accessible(None, [item_marker([True])], scope, pending_workorder=True)
+
+
+def test_revoked_summary_invalidated_outside_db(monkeypatch):
+    from contextlib import contextmanager
+    from app.conversations import incremental_summary as summary
+    from unittest.mock import Mock
+    active = False
+    state = {"sources": [item_marker([81])], "version": 2,
+             "generation": "fixture", "summarized_until_seq": 4, "summary": "private"}
+    @contextmanager
+    def db():
+        nonlocal active
+        assert not active
+        active = True
+        try:
+            yield None
+        finally:
+            active = False
+    def check(sources):
+        assert not active
+        return False
+    monkeypatch.setattr(summary, "connect_database", db)
+    monkeypatch.setattr(summary.repo, "get_summary", Mock(return_value=state))
+    delete = Mock(return_value=False)
+    monkeypatch.setattr(summary.repo, "delete_summary", delete)
+    llm = Mock()
+    monkeypatch.setattr(summary, "get_llm", llm)
+    assert summary.load_or_refresh_summary(conversation_id="fixture", member_id=1,
+        organization_id=2, complex_id=3, role="TECHNICIAN", before_sequence=10,
+        token_budget=500, model_name="fixture", workorder_check=check) == ([], [], 0)
+    assert delete.call_args.kwargs["expected_version"] == 2
+    assert delete.call_args.kwargs["expected_generation"] == "fixture"
+    llm.assert_not_called()
