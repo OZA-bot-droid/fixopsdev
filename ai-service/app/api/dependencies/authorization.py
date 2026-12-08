@@ -46,6 +46,7 @@ async def _request_member_authorization(
     access_token: str,
     organization_id: int,
     complex_id: int | None,
+    permission_code: str | None = None,
 ) -> httpx.Response:
     """Member Service에 권한 검증을 요청한다.
 
@@ -57,7 +58,8 @@ async def _request_member_authorization(
 
     url = (
         settings.member_service_url.rstrip("/")
-        + "/internal/authorization/check"
+        + ("/internal/authorization/permissions/check" if permission_code is not None
+           else "/internal/authorization/check")
     )
 
     max_attempts = (
@@ -85,7 +87,8 @@ async def _request_member_authorization(
                     json={
                         "organizationId": organization_id,
                         "complexId": complex_id,
-                        "locationId": None,
+                        **({"permissionCodes": [permission_code]} if permission_code is not None
+                           else {"locationId": None}),
                     },
                 )
                 request.extensions["timeout"] = timeout.as_dict()
@@ -259,3 +262,58 @@ async def authorize_household_chat(*, user: VerifiedUserContext, complex_id: int
             and data.get("accountType") == "HOUSEHOLD"
             and data.get("organizationKind") == "BUILDING" and data.get("role") == "USER"):
         raise HTTPException(status_code=403, detail="Household chat access denied")
+
+
+async def authorize_admin_permission(
+    *, user: VerifiedUserContext, complex_id: int | None,
+    access_token: str, permission_code: str,
+) -> DocumentAccessScope:
+    """Exact ADMIN grant contract. No fallback to membership-only authorization."""
+    if user.account_type != "PERSONAL" or user.role != "ADMIN":
+        raise HTTPException(status_code=403, detail="AI permission denied")
+    if permission_code not in ("AI_CHAT", "AI_DOCUMENT_READ", "AI_DOCUMENT_WRITE"):
+        raise HTTPException(status_code=403, detail="AI permission denied")
+    if complex_id is not None and (type(complex_id) is not int or complex_id <= 0):
+        raise HTTPException(status_code=422, detail="Invalid complex")
+    if permission_code != "AI_CHAT" and complex_id is not None:
+        raise HTTPException(status_code=422, detail="Document permission requires organization scope")
+    if not access_token or not access_token.strip():
+        raise HTTPException(status_code=401, detail="Authentication required")
+    if len(get_settings().ai_authz_key.encode("utf-8")) < 43:
+        raise HTTPException(status_code=503, detail="Authorization unavailable")
+    response = await _request_member_authorization(
+        access_token=access_token, organization_id=user.organization_id,
+        complex_id=complex_id, permission_code=permission_code,
+    )
+    if response.status_code in (401, 403):
+        raise HTTPException(status_code=response.status_code, detail="AI permission denied")
+    if response.status_code != 200:
+        raise HTTPException(status_code=503, detail="Authorization unavailable")
+    try:
+        result = response.json()
+        data = result["data"]
+        if (not isinstance(data, dict) or type(result["success"]) is not bool
+                or type(data["allowed"]) is not bool
+                or any(type(data[k]) is not int for k in
+                       ("memberId", "organizationId", "membershipId"))
+                or (data["complexId"] is not None and type(data["complexId"]) is not int)
+                or not isinstance(data["permissionCodes"], list)):
+            raise ValueError("Invalid response types")
+    except (ValueError, KeyError, TypeError, IndexError):
+        raise HTTPException(status_code=503, detail="Invalid authorization response")
+    kind = data.get("organizationKind")
+    expected_scope = (
+        kind == "FACTORY" and complex_id is None
+        or kind == "BUILDING" and
+        ((permission_code == "AI_CHAT" and complex_id is not None)
+         or (permission_code != "AI_CHAT" and complex_id is None))
+    )
+    if not (result["success"] and data["allowed"] and data["membershipId"] > 0
+            and data["memberId"] == user.member_id
+            and data["organizationId"] == user.organization_id
+            and data["complexId"] == complex_id and expected_scope
+            and data.get("role") == "ADMIN" and data.get("accountType") == "PERSONAL"
+            and data.get("adminKind") in ("OWNER", "DELEGATED")
+            and data["permissionCodes"] == [permission_code]):
+        raise HTTPException(status_code=403, detail="AI permission denied")
+    return DocumentAccessScope(user.member_id, user.organization_id, complex_id)
