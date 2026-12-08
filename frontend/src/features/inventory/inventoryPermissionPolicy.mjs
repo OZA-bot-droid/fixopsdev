@@ -9,8 +9,8 @@ export function inventoryTabKeys(scope) {
   // Existing screens still perform these auxiliary reads and writes.
   if (has("PART_READ")) keys.push("list");
   if (partCapabilities(scope).modes.length) keys.push("receive");
-  if (has("PART_READ") && has("STOCK_READ") && has("STOCK_WRITE")
-      && scope.hasAdminPermission("WORKORDER_READ",scope.activeComplexId ?? null)) keys.push("usage");
+  const usage=usageCapabilities(scope);
+  if (usage.read || usage.write) keys.push("usage");
   if (has("STOCK_READ")) keys.push("history");
   if (has("PART_REQUEST_READ")) keys.push("requests");
   return keys;
@@ -35,4 +35,19 @@ export function canSavePartForm(c, {mode,quantity,changes=false,requestLinked=fa
   if(changes&&!c.write)return false;
   if(requestLinked&&(!c.requests||!c.stock||quantity<=0))return false;
   return mode==="new" ? c.write : quantity>0||changes;
+}
+
+export function usageCapabilities(scope) {
+  const part=partCapabilities(scope);
+  const technician=scope?.activeRole==="TECHNICIAN" && scope.activeOrganizationId!=null;
+  const admin=scope?.activeRole==="ADMIN";
+  const workOrders=technician || Boolean(admin && !scope.adminPermissionsLoading && !scope.adminPermissionsError
+    && typeof scope.hasAdminPermission==="function"
+    && (scope.activeOrganizationKind==="FACTORY" || scope.activeComplexId!=null)
+    && scope.hasAdminPermission("WORKORDER_READ",scope.activeComplexId??null));
+  return {read:technician||part.history,write:technician||(part.read&&part.stock),workOrders,returnOwn:technician};
+}
+export function canReturnOwnUsage(usage,memberId,capabilities) {
+  return Boolean(capabilities?.returnOwn && memberId!=null && usage?.usedById!=null
+    && String(memberId)===String(usage.usedById) && Number(usage.returnable)>0);
 }

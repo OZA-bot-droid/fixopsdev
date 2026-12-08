@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {inventoryTabKeys,canAccessInventory,partCapabilities,canSavePartForm} from "./inventoryPermissionPolicy.mjs";
+import {inventoryTabKeys,canAccessInventory,partCapabilities,canSavePartForm,usageCapabilities,canReturnOwnUsage} from "./inventoryPermissionPolicy.mjs";
 const scope=(permissions=[],extra={})=>({activeRole:"ADMIN",activeOrganizationId:20,activeComplexId:30,hasAdminPermission:(code,complex=null)=>permissions.includes(complex===null?code:code+":"+complex),...extra});
 test("no grants or unavailable grants deny access",()=>{
  assert.equal(canAccessInventory(scope()),false);
@@ -9,14 +9,28 @@ test("no grants or unavailable grants deny access",()=>{
 });
 test("only permitted tabs",()=>{
  assert.deepEqual(inventoryTabKeys(scope(["PART_READ"])),["list"]);
- assert.deepEqual(inventoryTabKeys(scope(["STOCK_READ"])),["history"]);
+ assert.deepEqual(inventoryTabKeys(scope(["STOCK_READ"])),["usage","history"]);
  assert.deepEqual(inventoryTabKeys(scope(["PART_REQUEST_READ"])),["requests"]);
- assert.deepEqual(inventoryTabKeys(scope(["PART_READ","PART_WRITE","STOCK_WRITE"])),["list","receive"]);
+ assert.deepEqual(inventoryTabKeys(scope(["PART_READ","PART_WRITE","STOCK_WRITE"])),["list","receive","usage"]);
 });
-test("usage requires current complex workorder read until picker is separated",()=>{
+test("usage read and write independent of public workorder read",()=>{
  const grants=["PART_READ","STOCK_READ","STOCK_WRITE","WORKORDER_READ:30"];
  assert.ok(inventoryTabKeys(scope(grants)).includes("usage"));
- assert.ok(!inventoryTabKeys(scope(grants,{activeComplexId:31})).includes("usage"));
+ assert.ok(inventoryTabKeys(scope(grants,{activeComplexId:31})).includes("usage"));
+ assert.equal(usageCapabilities(scope(grants,{activeComplexId:31})).workOrders,false);
+ assert.equal(usageCapabilities(scope(["STOCK_READ"])).read,true);
+ assert.equal(usageCapabilities(scope(["STOCK_READ"])).write,false);
+ assert.equal(usageCapabilities(scope(["PART_READ","STOCK_WRITE"])).read,false);
+ assert.equal(usageCapabilities(scope(["PART_READ","STOCK_WRITE"])).write,true);
+ assert.equal(usageCapabilities(scope(["STOCK_WRITE"])).write,false);
+});
+test("only original technician may return via the current UI policy",()=>{
+ const usage={usedById:5,returnable:2};
+ const tech=usageCapabilities(scope([],{activeRole:"TECHNICIAN"}));
+ assert.equal(canReturnOwnUsage(usage,5,tech),true);
+ assert.equal(canReturnOwnUsage(usage,6,tech),false);
+ assert.equal(canReturnOwnUsage({...usage,returnable:0},5,tech),false);
+ assert.equal(canReturnOwnUsage(usage,5,usageCapabilities(scope(["STOCK_WRITE"]))),false);
 });
 test("technician preserved and users denied",()=>{
  assert.deepEqual(inventoryTabKeys(scope([],{activeRole:"TECHNICIAN"})),["use","request","usages"]);

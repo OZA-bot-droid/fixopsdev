@@ -141,8 +141,8 @@ export default function PartHistoryPanel({ part, onBack, onChanged, readOnly = f
       </div>
 
       {notice && <div className="mb-3"><Alert tone="success">{notice}</Alert></div>}
-      {canWriteStock && receiving && <ReceiveForm partId={part.id} onDone={handleReceived} />}
-      {canWriteStock && form === "adjust" && <AdjustForm partId={part.id} current={quantity} onDone={handleAdjusted} />}
+      {canWriteStock && receiving && <ReceiveForm allowed={canWriteStock} partId={part.id} onDone={handleReceived} />}
+      {canWriteStock && form === "adjust" && <AdjustForm allowed={canWriteStock} partId={part.id} current={quantity} onDone={handleAdjusted} />}
 
       {canReadHistory && <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -251,7 +251,7 @@ function ReactivateRequest({ partId, name, onClose, onDone }) {
  *   실사한 실제 수량을 적으면 차이(실제 - 장부)를 계산해서 보낸다. 사유 필수.
  *   멱등 키는 입력칸을 열 때 한 번 만든다 (실패 후 다시 누르면 같은 키로 재시도).
  */
-function AdjustForm({ partId, current, onDone }) {
+function AdjustForm({ allowed, partId, current, onDone }) {
   const [actual, setActual] = useState(String(current));
   const [reason, setReason] = useState("");
   const [key] = useState(() => newOperationKey("adjust"));
@@ -263,6 +263,7 @@ function AdjustForm({ partId, current, onDone }) {
   async function submit(e) {
     e.preventDefault();
     setError("");
+    if (!allowed) return setError("재고 조정 권한이 없습니다.");
     if (!Number.isInteger(counted) || counted < 0) return setError("실제 수량은 0 이상의 정수여야 합니다.");
     if (delta === 0) return setError("장부와 실제 수량이 같습니다. 조정할 것이 없습니다.");
     if (!reason.trim()) return setError("조정 사유를 입력해 주세요.");
@@ -297,7 +298,7 @@ function AdjustForm({ partId, current, onDone }) {
  * 창 안의 입고 입력칸 (POST /inventory/receipts)
  * 멱등 키는 입력칸을 열 때 한 번 만들고, 실패 후 다시 누르면 같은 키로 재시도한다 (두 번 입고 방지).
  */
-function ReceiveForm({ partId, onDone }) {
+function ReceiveForm({ allowed, partId, onDone }) {
   const [form, setForm] = useState({ quantity: 1, note: "" });
   const [key] = useState(() => newOperationKey("receipt"));
   const [saving, setSaving] = useState(false);
@@ -307,6 +308,7 @@ function ReceiveForm({ partId, onDone }) {
   async function submit(e) {
     e.preventDefault();
     setError("");
+    if (!allowed) return setError("입고 권한이 없습니다.");
     const qty = Number(form.quantity);
     if (!Number.isInteger(qty) || qty < 1) return setError("입고 수량은 1 이상이어야 합니다.");
     setSaving(true);
