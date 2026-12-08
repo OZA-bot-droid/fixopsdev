@@ -16,6 +16,7 @@ import java.util.*;
 @RequestMapping("/internal/authorization")
 public class InternalAuthorizationController {
     private final JdbcTemplate db;
+    private static final boolean HOUSEHOLD_AUTHORIZATION_ENABLED=false;
     @org.springframework.beans.factory.annotation.Autowired
     private com.fixops.member.service.HouseholdAuthorizationService households;
     @org.springframework.beans.factory.annotation.Autowired
@@ -29,7 +30,7 @@ public class InternalAuthorizationController {
         this.db=db;this.keys=Map.of("asset",asset,"workorder",workorder,"inventory",inventory,"ai",ai);
     }
     private Map<String,Object> householdDecision(String service,long member,Scope scope,JwtAuthenticationToken token){
-        if(!Set.of("asset","workorder","ai").contains(service))throw denied();
+        if(!Set.of("asset","workorder").contains(service))throw denied();
         Object raw=token.getToken().getClaims().get("occupancy_version");
         if(!(raw instanceof Integer || raw instanceof Long))throw denied();
         long version=((Number)raw).longValue();
@@ -62,8 +63,9 @@ public class InternalAuthorizationController {
         long member=Long.parseLong(token.getName());
         Object accountType=token.getToken().getClaims().getOrDefault("account_type","PERSONAL");
         if("HOUSEHOLD".equals(accountType)) {
-            // Release gate remains closed until callers and public session guard are integrated.
-            throw denied();
+            // Release gate stays closed until all public admission controls are ready.
+            if(!HOUSEHOLD_AUTHORIZATION_ENABLED)throw denied();
+            return householdDecision(service,member,scope,token);
         }
         if(!"PERSONAL".equals(accountType)||token.getToken().hasClaim("occupancy_version"))throw denied();
         var rows=db.queryForList("""

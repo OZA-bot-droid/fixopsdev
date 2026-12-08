@@ -19,6 +19,7 @@ import java.util.UUID;
 // Gateway 우회 호출에도 Redis SID 검증을 유지한다.
 final class MemberSessionFilter extends OncePerRequestFilter {
     private final AuthSessionCache sessions;
+    private static final boolean HOUSEHOLD_ADMISSION_ENABLED=false;
     private final HouseholdAuthorizationService households;
     MemberSessionFilter(AuthSessionCache sessions) { this(sessions,null); }
     MemberSessionFilter(AuthSessionCache sessions,HouseholdAuthorizationService households) {
@@ -57,7 +58,9 @@ final class MemberSessionFilter extends OncePerRequestFilter {
                 UUID sid = UUID.fromString(auth.getToken().getClaimAsString("sid"));
                 Long memberId = Long.valueOf(auth.getToken().getSubject());
                 Object type=auth.getToken().getClaims().getOrDefault("account_type","PERSONAL");
-                active = "PERSONAL".equals(type) && !auth.getToken().hasClaim("occupancy_version") && sessions.isActive(sid, memberId);
+                active = "HOUSEHOLD".equals(type)
+                    ? HOUSEHOLD_ADMISSION_ENABLED && HouseholdRoutePolicy.allows(request.getMethod(),request.getRequestURI()) && isHouseholdActive(auth.getToken())
+                    : "PERSONAL".equals(type) && !auth.getToken().hasClaim("occupancy_version") && sessions.isActive(sid, memberId);
             } catch (IllegalArgumentException | NullPointerException invalidClaim) {
                 active = false;
             } catch (DataAccessException ex) {
