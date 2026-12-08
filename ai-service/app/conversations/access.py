@@ -77,6 +77,82 @@ def collect_workorder_dependencies(sources: object) -> WorkOrderDependencies:
     ))
 
 
+
+@dataclass(frozen=True)
+class WorkOrderAccess:
+    """Request-local decisions only; never persisted or shared across scopes."""
+    admin_read: bool = False
+    item_ids: frozenset[int] = frozenset()
+
+
+async def resolve_workorder_access(user, complex_id, access_token, sources) -> WorkOrderAccess:
+    """Resolve exact dependencies. A denied batch grants none of its IDs.
+
+    No singleton retry or fallback: the downstream endpoint is all-or-nothing.
+    Authentication and availability failures abort the whole resolution.
+    """
+    from fastapi import HTTPException
+    from app.api.dependencies.authorization import authorize_workorder_admin_read
+    from app.integrations.workorder_authorization import authorize_workorder_items
+
+    try:
+        deps = collect_workorder_dependencies(sources)
+    except ValueError:
+        return WorkOrderAccess()
+    if user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
+        return WorkOrderAccess()
+    if not deps.admin_read and not deps.batches:
+        return WorkOrderAccess()
+
+    admin_read = False
+    if deps.admin_read and user.role == "ADMIN":
+        try:
+            await authorize_workorder_admin_read(
+                user=user, complex_id=complex_id, access_token=access_token,
+            )
+        except HTTPException as exc:
+            if exc.status_code != 403:
+                raise
+        else:
+            admin_read = True
+
+    allowed = set()
+    for batch in deps.batches:
+        try:
+            await authorize_workorder_items(
+                user=user, complex_id=complex_id, access_token=access_token,
+                work_order_ids=list(batch),
+            )
+        except HTTPException as exc:
+            if exc.status_code != 403:
+                raise
+        else:
+            allowed.update(batch)
+    return WorkOrderAccess(admin_read, frozenset(allowed))
+
+
+def workorder_sources_accessible(sources, decision: WorkOrderAccess | None = None) -> bool:
+    """All dependencies must be covered by independent live decisions."""
+    try:
+        deps = collect_workorder_dependencies(sources)
+    except ValueError:
+        return False
+    if not deps.admin_read and not deps.batches:
+        return True
+    if decision is None:
+        return False
+    return ((not deps.admin_read or decision.admin_read is True)
+            and all(item in decision.item_ids for batch in deps.batches for item in batch))
+
+
+async def require_workorder_sources(user, complex_id, access_token, sources) -> None:
+    """Strict live recheck for a single result or inherited dependency set."""
+    from fastapi import HTTPException
+    decision = await resolve_workorder_access(user, complex_id, access_token, sources)
+    if not workorder_sources_accessible(sources, decision):
+        raise HTTPException(403, "WorkOrder access denied")
+
+
 REVOKED_MESSAGE = (
     "이 답변에 사용된 문서의 접근권한이 "
     "변경되어 내용을 표시할 수 없습니다."

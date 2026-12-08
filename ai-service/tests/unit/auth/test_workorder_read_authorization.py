@@ -153,3 +153,87 @@ def test_workorder_history_remains_fail_closed(marker):
     assert not access.message_is_accessible(message, {81, -1, -2, -3})
     masked = access.mask_inaccessible_messages([message], {81})[0]
     assert masked["content"] == access.REVOKED_MESSAGE and masked["sources"] == []
+
+
+@pytest.mark.asyncio
+async def test_live_workorder_decisions_independent(monkeypatch):
+    sources = [{"kind": "workorder_read"}, item_marker([81, 82])]
+    admin = AsyncMock(side_effect=HTTPException(403))
+    items = AsyncMock()
+    monkeypatch.setattr(auth, "authorize_workorder_admin_read", admin)
+    monkeypatch.setattr(resource, "authorize_workorder_items", items)
+    decision = await access.resolve_workorder_access(ADMIN, 3, "fixture", sources)
+    assert decision == access.WorkOrderAccess(False, frozenset({81, 82}))
+    assert access.workorder_sources_accessible([item_marker([81])], decision)
+    assert not access.workorder_sources_accessible(sources, decision)
+    assert not access.workorder_sources_accessible([item_marker([83])], decision)
+    admin.assert_awaited_once_with(user=ADMIN, complex_id=3, access_token="fixture")
+    items.assert_awaited_once_with(user=ADMIN, complex_id=3, access_token="fixture", work_order_ids=[81, 82])
+
+
+@pytest.mark.asyncio
+async def test_denied_batch_does_not_grant_or_retry(monkeypatch):
+    sources = [item_marker(list(range(1, 101))), item_marker([101, 102])]
+    admin = AsyncMock()
+    items = AsyncMock(side_effect=[HTTPException(403), None])
+    monkeypatch.setattr(auth, "authorize_workorder_admin_read", admin)
+    monkeypatch.setattr(resource, "authorize_workorder_items", items)
+    decision = await access.resolve_workorder_access(TECH, 3, "fixture", sources)
+    assert decision == access.WorkOrderAccess(False, frozenset({101, 102}))
+    assert not access.workorder_sources_accessible([item_marker([1, 101])], decision)
+    assert access.workorder_sources_accessible([item_marker([102])], decision)
+    assert items.await_count == 2
+    admin.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 422, 503])
+async def test_live_workorder_failure_aborts_resolution(monkeypatch, status):
+    items = AsyncMock(side_effect=[None, HTTPException(status)])
+    monkeypatch.setattr(resource, "authorize_workorder_items", items)
+    sources = [item_marker(list(range(1, 101))), item_marker([101])]
+    with pytest.raises(HTTPException) as exc:
+        await access.resolve_workorder_access(TECH, 3, "fixture", sources)
+    assert exc.value.status_code == status
+    assert items.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_workorder_no_network_for_invalid_or_absent_dependencies(monkeypatch):
+    admin = AsyncMock()
+    items = AsyncMock()
+    monkeypatch.setattr(auth, "authorize_workorder_admin_read", admin)
+    monkeypatch.setattr(resource, "authorize_workorder_items", items)
+    for sources in ([], [item_marker([True])], [{"kind": "workorder_read"}]):
+        decision = await access.resolve_workorder_access(TECH, 3, "fixture", sources)
+        assert decision == access.WorkOrderAccess()
+    admin.assert_not_awaited()
+    items.assert_not_awaited()
+    assert access.workorder_sources_accessible([], None)
+    assert not access.workorder_sources_accessible([item_marker([True])], None)
+    assert not access.workorder_sources_accessible([item_marker([1])], None)
+
+
+@pytest.mark.asyncio
+async def test_workorder_recheck_observes_revocation(monkeypatch):
+    items = AsyncMock(side_effect=[None, HTTPException(403)])
+    monkeypatch.setattr(resource, "authorize_workorder_items", items)
+    sources = [item_marker([81])]
+    await access.require_workorder_sources(TECH, 3, "fixture", sources)
+    with pytest.raises(HTTPException) as exc:
+        await access.require_workorder_sources(TECH, 3, "fixture", sources)
+    assert exc.value.status_code == 403
+    assert items.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_admin_list_grant_does_not_grant_items(monkeypatch):
+    admin = AsyncMock()
+    items = AsyncMock(side_effect=HTTPException(403))
+    monkeypatch.setattr(auth, "authorize_workorder_admin_read", admin)
+    monkeypatch.setattr(resource, "authorize_workorder_items", items)
+    sources = [{"kind": "workorder_read"}, item_marker([81])]
+    decision = await access.resolve_workorder_access(ADMIN, None, "fixture", sources)
+    assert decision == access.WorkOrderAccess(True, frozenset())
+    assert access.workorder_sources_accessible([sources[0]], decision)
+    assert not access.workorder_sources_accessible(sources, decision)
