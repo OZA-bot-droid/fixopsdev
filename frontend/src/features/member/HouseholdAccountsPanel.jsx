@@ -3,6 +3,8 @@ import api, { unwrap } from "../../api/client";
 import { Alert, Button, Card, Field, Modal } from "../../components/ui";
 import { explainError } from "../../api/errors";
 import HouseholdRosterCandidateModal from "./HouseholdRosterCandidateModal";
+import HouseholdProfileLinkModal from "./HouseholdProfileLinkModal";
+import { canLinkProfile } from "./householdProfileLink.mjs";
 import { householdId, reissueRequest } from "./householdRosterSelection.mjs";
 
 export default function HouseholdAccountsPanel({ orgId, complexId }) {
@@ -23,6 +25,7 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
   const [credential,setCredential]=useState(null);
   const [resetTarget,setResetTarget]=useState(null);
   const [rosterTarget,setRosterTarget]=useState(null);
+  const [linkTarget,setLinkTarget]=useState(null);
   const lock=useRef(false);
   useEffect(()=>{
     const controller=new AbortController();
@@ -39,6 +42,7 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
     try{
       const v=unwrap(await api.post(base+path,body));
       if(issue){setCredential(v);setRosterTarget(null);}
+      else if(path.endsWith("/profile/roster")) {setNotice("입주자 명부 연결 완료");setLinkTarget(null);}
       else if(path.endsWith("/reset")) {setNotice("세대 계정 초기화 완료");setResetTarget(null);}
       else setNotice(`신규 ${v.created}개 · 기존 ${v.skipped}개`);
       setRevision(x=>x+1);return true;
@@ -68,8 +72,8 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
     {loading&&<p role="status">조회 중…</p>}
     {!loading&&!error&&!rows.length&&<p>검색 조건에 해당하는 세대 계정이 없습니다.</p>}
     {rows.map(row=><div key={row.member_id} className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-3">
-      <div><p className="font-semibold">{row.building_no} / {row.unit_no}</p><p className="text-xs text-fixops-muted">{row.login_id} · {labels[row.occupancy_status] || row.occupancy_status}</p></div>
-      <div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy||loading||row.occupancy_status==="ACTIVE"} onClick={()=>{
+      <div><p className="font-semibold">{row.building_no} / {row.unit_no}</p><p className="text-xs text-fixops-muted">{row.login_id} · {labels[row.occupancy_status] || row.occupancy_status} · 개인정보: {({NONE:"미등록",MANUAL:"직접 등록",ROSTER:"명부 등록"})[row.profile_source] || "확인 필요"}</p></div>
+      <div className="flex flex-wrap gap-2">{canLinkProfile(row)&&<Button variant="secondary" disabled={busy||loading} onClick={()=>{setCredential(null);setError("");setLinkTarget(row);}}>명부 연결</Button>}<Button variant="secondary" disabled={busy||loading||row.occupancy_status==="ACTIVE"} onClick={()=>{
         try {
           const id=householdId(row.member_id);
           if(row.occupancy_status==="VACANT"){setCredential(null);setError("");setRosterTarget(row);}
@@ -79,6 +83,7 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
     </div>)}
     <div className="flex justify-between"><Button variant="secondary" disabled={busy||loading||page===0} onClick={()=>{setCredential(null);setPage(p=>p-1)}}>이전</Button><span>{page+1} / {Math.max(1,Math.ceil(total/20))} 페이지 · 검색 {total}건</span><Button variant="secondary" disabled={busy||loading||(page+1)*20>=total} onClick={()=>{setCredential(null);setPage(p=>p+1)}}>다음</Button></div>
     {rosterTarget&&<HouseholdRosterCandidateModal key={`${base}:${rosterTarget.member_id}`} base={base} target={rosterTarget} onClose={()=>{if(!lock.current){setRosterTarget(null);setRevision(x=>x+1);}}} busy={busy} issueError={error} onIssue={body=>run(`/${householdId(rosterTarget.member_id)}/activation-code`,true,body)}/> }
+    {linkTarget&&<HouseholdProfileLinkModal key={`${base}:${linkTarget.member_id}`} base={base} target={linkTarget} busy={busy} issueError={error} onClose={()=>{if(!lock.current){setLinkTarget(null);setRevision(x=>x+1);}}} onLink={body=>run(`/${householdId(linkTarget.member_id)}/profile/roster`,false,body)}/>}
     <Modal open={!!resetTarget} title="세대 계정 초기화" description={`${resetTarget?.building_no ?? ""} / ${resetTarget?.unit_no ?? ""}`} onClose={()=>{if(!busy)setResetTarget(null)}} footer={<><Button variant="secondary" disabled={busy} onClick={()=>setResetTarget(null)}>취소</Button><Button variant="danger" disabled={busy||!resetTarget} onClick={()=>run(`/${resetTarget.member_id}/reset`)}>초기화 확인</Button></>}><p>기존 비밀번호와 활성화 코드를 폐기하고 모든 로그인 세션을 종료합니다. 입주 이력은 보존됩니다. 입주자 명부는 자동 수정되지 않습니다.</p>{error&&<Alert tone="error">{error}</Alert>}</Modal>
   </Card>;
 }

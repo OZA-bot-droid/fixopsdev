@@ -51,6 +51,7 @@ public class HouseholdAccountService {
         scope(actor,org,complex);
         return db.queryForList("""
             select h.member_id,h.location_id,h.building_no,h.unit_no,m.login_id,h.occupancy_status,h.occupancy_version,
+                   coalesce((select p.profile_source from household_occupancy_profiles p where p.member_id=h.member_id and p.occupancy_version=h.occupancy_version and h.occupancy_status in ('PENDING_ACTIVATION','ACTIVE')),'NONE') as profile_source,
                    ac.expires_at as activation_expires_at
             from household_accounts h join members m on m.id=h.member_id
             left join household_activation_codes ac on ac.member_id=h.member_id and ac.consumed_at is null
@@ -73,6 +74,7 @@ public class HouseholdAccountService {
         Long total=db.queryForObject("select count(*) "+filter,Long.class,org,complex,state,state,q,q);
         var items=db.queryForList("""
             select h.member_id,h.location_id,h.building_no,h.unit_no,m.login_id,h.occupancy_status,h.occupancy_version,
+                   coalesce((select p.profile_source from household_occupancy_profiles p where p.member_id=h.member_id and p.occupancy_version=h.occupancy_version and h.occupancy_status in ('PENDING_ACTIVATION','ACTIVE')),'NONE') as profile_source,
               (select ac.expires_at from household_activation_codes ac where ac.member_id=h.member_id
                 and ac.occupancy_version=h.occupancy_version and ac.consumed_at is null) as activation_expires_at
             """+filter+"""

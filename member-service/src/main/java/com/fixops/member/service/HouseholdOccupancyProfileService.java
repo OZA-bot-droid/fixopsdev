@@ -25,6 +25,17 @@ public class HouseholdOccupancyProfileService {
     @Transactional(propagation=Propagation.MANDATORY)
     public void linkRoster(long actor,long org,long complex,long member,long version,long location,
                            String building,String unit,String expectedRosterVersion,String rosterEntryId){
+        storeRoster(actor,org,complex,member,version,location,building,unit,expectedRosterVersion,rosterEntryId,false);
+    }
+
+    @Transactional(propagation=Propagation.MANDATORY)
+    public void replaceManualWithRoster(long actor,long org,long complex,long member,long version,long location,
+                           String building,String unit,String expectedRosterVersion,String rosterEntryId){
+        storeRoster(actor,org,complex,member,version,location,building,unit,expectedRosterVersion,rosterEntryId,true);
+    }
+
+    private void storeRoster(long actor,long org,long complex,long member,long version,long location,
+                             String building,String unit,String expectedRosterVersion,String rosterEntryId,boolean replaceManual){
         long expected=decimal(expectedRosterVersion,true),entry=decimal(rosterEntryId,false);
         var rows=db.queryForList("""
             select e.id,e.name,e.contact_ciphertext,e.contact_lookup_hmac,r.id as roster_id
@@ -42,6 +53,18 @@ public class HouseholdOccupancyProfileService {
         String contact=crypto.verifiedContact(roster,(String)row.get("contact_ciphertext"),(String)row.get("contact_lookup_hmac"));
         String nameCipher=crypto.encryptProfile(member,version,"name",name);
         String contactCipher=crypto.encryptProfile(member,version,"contact",contact);
+        if(replaceManual){
+            if(db.update("""
+                update household_occupancy_profiles set profile_source='ROSTER',roster_entry_id=?,
+                    name_ciphertext=?,contact_ciphertext=?,updated_by=?,updated_at=now()
+                where member_id=? and occupancy_version=? and profile_source='MANUAL'
+                """,entry,nameCipher,contactCipher,actor,member,version)!=1)throw conflict();
+            db.update("""
+                insert into audit_logs(actor_id,operation,target_type,target_id,organization_id,before_state,after_state)
+                values (?,'HOUSEHOLD_PROFILE_ROSTER_REPLACE','household',?,?,'MANUAL','ROSTER')
+                """,actor,Long.toString(member),org);
+            return;
+        }
         if(db.update("""
             insert into household_occupancy_profiles(member_id,occupancy_version,profile_source,roster_entry_id,
                 name_ciphertext,contact_ciphertext,created_by,updated_by)
