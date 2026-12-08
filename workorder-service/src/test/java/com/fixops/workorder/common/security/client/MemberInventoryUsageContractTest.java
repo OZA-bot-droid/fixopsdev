@@ -61,6 +61,10 @@ class MemberInventoryUsageContractTest {
             assertEquals(ErrorCode.ORG_ACCESS_DENIED,assertThrows(BusinessException.class,()->client.checkInventoryUsage(TOKEN,20L,30L)).getErrorCode());
         }
     }
+    @Test void rejectsRedirectWithValidAuthorizationBody(){
+        status.set(307);
+        assertEquals(ErrorCode.DEPENDENCY_UNAVAILABLE,assertThrows(BusinessException.class,()->client.checkInventoryUsage(TOKEN,20L,30L)).getErrorCode());
+    }
     @Test void mapsHttpFailures(){
         for(int code:new int[]{401,403,500}){
             status.set(code);
