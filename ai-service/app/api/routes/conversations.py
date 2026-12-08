@@ -18,6 +18,9 @@ from app.conversations.access import (
     require_document_sources,
     require_inventory_sources,
     effective_inventory_access,
+    effective_asset_access,
+    require_asset_sources,
+    _ASSET_READ,
     _INVENTORY_READ,
     message_is_accessible,
     mask_inaccessible_messages,
@@ -232,6 +235,7 @@ async def get_conversation_detail(
 
     document_role = await effective_document_role(user, conversation['complex_id'], access_token)
     inventory_allowed = await effective_inventory_access(user, conversation['complex_id'], access_token)
+    asset_allowed = await effective_asset_access(user, conversation['complex_id'], access_token)
     # 3. 메시지 및 문서 ACL 조회
     def fetch_detail():
         with connect_database() as connection:
@@ -262,7 +266,7 @@ async def get_conversation_detail(
                 organization_id=user.organization_id,
                 complex_id=current["complex_id"],
                 role=document_role,
-                inventory_allowed=inventory_allowed,
+                inventory_allowed=inventory_allowed, asset_allowed=asset_allowed,
             )
 
             safe_messages = mask_inaccessible_messages(
@@ -276,6 +280,9 @@ async def get_conversation_detail(
             }
 
     result = await run_in_threadpool(fetch_detail)
+    if asset_allowed and not await effective_asset_access(user, conversation["complex_id"], access_token):
+        asset_allowed = False
+        result = await run_in_threadpool(fetch_detail)
     if inventory_allowed and not await effective_inventory_access(user, conversation["complex_id"], access_token):
         inventory_allowed = False
         result = await run_in_threadpool(fetch_detail)
@@ -465,6 +472,7 @@ async def require_stream_document_access(user, complex_id, access_token, sources
     if not sources:
         return
     await require_inventory_sources(user, complex_id, access_token, sources)
+    await require_asset_sources(user, complex_id, access_token, sources)
     await require_document_sources(user, complex_id, access_token, sources)
     def check_acl():
         message = {"role": "assistant", "sources": sources}
@@ -475,6 +483,7 @@ async def require_stream_document_access(user, complex_id, access_token, sources
                 complex_id=complex_id, role=user.role,
             )
         allowed.add(_INVENTORY_READ)
+        allowed.add(_ASSET_READ)
         return message_is_accessible(message, allowed)
     if not await run_in_threadpool(check_acl):
         raise HTTPException(status_code=403, detail="Document access changed")

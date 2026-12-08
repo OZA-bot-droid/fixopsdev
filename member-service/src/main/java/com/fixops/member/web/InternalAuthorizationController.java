@@ -139,7 +139,8 @@ public class InternalAuthorizationController {
         @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
         @Valid @RequestBody AssetOperationScope scope,JwtAuthenticationToken token){
         requireServiceKey(service,credential);
-        if(!"asset".equals(service)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
+        boolean aiAssetRead = "ai".equals(service) && scope!=null && "ASSET_READ".equals(scope.operation());
+        if((!"asset".equals(service)&&!aiAssetRead)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
             ||(scope.complexId()!=null&&scope.complexId()<=0)||scope.operation()==null||token==null
             ||!"PERSONAL".equals(token.getToken().getClaims().getOrDefault("account_type","PERSONAL"))
             ||token.getToken().hasClaim("occupancy_version"))throw denied();
@@ -173,7 +174,7 @@ public class InternalAuthorizationController {
             result.put("membershipId",rows.getFirst().get("id"));result.put("organizationKind",rows.getFirst().get("kind"));
             result.put("role","ADMIN");result.put("adminKind","OWNER");
         }else{
-            ServicePermissionPolicy.require(service,permissions);
+            if(!aiAssetRead) ServicePermissionPolicy.require(service,permissions);
             // Only explicitly read-only operations can be used by technicians.
             // The technician query is a positive, live role+scope decision, not a retry after an ADMIN denial.
             List<Map<String,Object>> technicians=List.of();

@@ -5,6 +5,8 @@ import psycopg
 # Internal capability marker; real document IDs are strictly positive.
 _DOCUMENT_LISTING_ADMIN = -1
 _INVENTORY_READ = -2
+_ASSET_READ = -3
+_BUSINESS_MARKERS = {"inventory_read": _INVENTORY_READ, "asset_read": _ASSET_READ}
 
 REVOKED_MESSAGE = (
     "이 답변에 사용된 문서의 접근권한이 "
@@ -30,8 +32,8 @@ def referenced_document_ids(messages: list[dict]) -> set[int]:
             if not isinstance(source, dict):
                 continue
 
-            if source.get("kind") == "inventory_read":
-                ids.add(_INVENTORY_READ)
+            if source.get("kind") in _BUSINESS_MARKERS:
+                ids.add(_BUSINESS_MARKERS[source["kind"]])
                 continue
             if source.get("kind") == "document_listing":
                 ids.add(_DOCUMENT_LISTING_ADMIN)
@@ -56,6 +58,7 @@ def get_allowed_document_ids(
     complex_id: int | None,
     role: str,
     inventory_allowed: bool = False,
+    asset_allowed: bool = False,
 ) -> set[int]:
     """현재 조직·단지와 공개 범위 및 Grant를 검증한다."""
 
@@ -63,6 +66,8 @@ def get_allowed_document_ids(
         raise ValueError("Invalid document access role")
 
     inventory = {_INVENTORY_READ} if inventory_allowed and _INVENTORY_READ in document_ids else set()
+    if asset_allowed and _ASSET_READ in document_ids:
+        inventory.add(_ASSET_READ)
     if role == "USER" or not document_ids:
         return inventory
 
@@ -131,8 +136,8 @@ def message_is_accessible(
         if not isinstance(source, dict):
             return False
 
-        if source.get("kind") == "inventory_read":
-            if source != {"kind": "inventory_read"} or _INVENTORY_READ not in allowed_ids:
+        if source.get("kind") in _BUSINESS_MARKERS:
+            if source != {"kind": source["kind"]} or _BUSINESS_MARKERS[source["kind"]] not in allowed_ids:
                 return False
             continue
         if source.get("kind") == "document_listing":
@@ -214,7 +219,7 @@ def mask_inaccessible_messages(
         else:
             # Internal access metadata must not reach the public RagSource schema.
             item["sources"] = [source for source in item.get("sources", [])
-                               if source.get("kind") not in ("document_listing", "inventory_read")]
+                               if source.get("kind") not in ("document_listing", "inventory_read", "asset_read")]
 
         result.append(item)
 
@@ -230,6 +235,7 @@ def mask_cached_response(
     complex_id: int | None,
     role: str,
     inventory_allowed: bool = False,
+    asset_allowed: bool = False,
 ) -> dict:
     """이미 저장된 멱등성 응답에도 현재 문서 권한을 적용한다."""
 
@@ -252,6 +258,8 @@ def mask_cached_response(
 
     if inventory_allowed:
         allowed_ids.add(_INVENTORY_READ)
+    if asset_allowed:
+        allowed_ids.add(_ASSET_READ)
     masked = mask_inaccessible_messages(
         [assistant],
         allowed_ids,
@@ -279,7 +287,7 @@ async def effective_document_role(user, complex_id, access_token):
 
 async def require_document_sources(user, complex_id, access_token, sources):
     """Recheck before persistence/delivery of a document-derived result."""
-    if user.role == "ADMIN" and any(not isinstance(source, dict) or source.get("kind") != "inventory_read" for source in sources):
+    if user.role == "ADMIN" and any(not isinstance(source, dict) or source.get("kind") not in _BUSINESS_MARKERS for source in sources):
         from app.api.dependencies.authorization import authorize_document_management
         await authorize_document_management(user=user, complex_id=complex_id,
             access_token=access_token, permission_code="AI_DOCUMENT_READ")
@@ -317,3 +325,33 @@ async def effective_cached_inventory_access(user, complex_id, access_token, resp
     if not isinstance(assistant, dict) or not has_inventory_dependency(assistant.get("sources")):
         return False
     return await effective_inventory_access(user, complex_id, access_token)
+
+
+async def require_asset_sources(user, complex_id, access_token, sources):
+    if any(isinstance(source, dict) and source.get("kind") == "asset_read" for source in sources):
+        from app.api.dependencies.authorization import authorize_asset_read
+        await authorize_asset_read(user=user, complex_id=complex_id, access_token=access_token)
+
+
+async def effective_asset_access(user, complex_id, access_token):
+    if user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
+        return False
+    from fastapi import HTTPException
+    from app.api.dependencies.authorization import authorize_asset_read
+    try:
+        await authorize_asset_read(user=user, complex_id=complex_id, access_token=access_token)
+    except HTTPException as exc:
+        if exc.status_code == 403:
+            return False
+        raise
+    return True
+
+
+async def effective_cached_asset_access(user, complex_id, access_token, response):
+    assistant = response.get("assistant_message")
+    if not isinstance(assistant, dict):
+        return False
+    sources = assistant.get("sources")
+    if not isinstance(sources, list) or not any(isinstance(s, dict) and s.get("kind") == "asset_read" for s in sources):
+        return False
+    return await effective_asset_access(user, complex_id, access_token)
