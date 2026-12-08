@@ -70,6 +70,7 @@ public class AuthService {
         TokenResult tokens = txTemplate.execute(status -> {
             Member member = members.lockByEmail(email.trim().toLowerCase(Locale.ROOT))
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS"));
+            requirePersonalAuthentication(member);
             if (!encoder.matches(password, member.passwordHash))
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
             AuthSession session = new AuthSession(sessionId, member.id,
@@ -291,7 +292,28 @@ public class AuthService {
         sessions.revokeByAuthSessionId(session.id);
     }
 
+    // Until activation and occupancy-scoped authorization are implemented, household sessions fail closed.
+    static void requirePersonalAuthentication(Member member) {
+        if (!member.isPersonal())
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS");
+    }
+
+    private Map<String,Object> memberView(Member member, Object scopes) {
+        Map<String,Object> view = new LinkedHashMap<>();
+        view.put("id",member.id);
+        view.put("email",member.email);
+        view.put("name",member.displayName);
+        view.put("platformAdmin",member.platformAdmin);
+        view.put("emailVerified",member.emailVerified);
+        view.put("memberships",scopes);
+        view.put("accountType",member.accountType);
+        view.put("loginId",member.loginId);
+        view.put("mustChangePassword",member.mustChangePassword);
+        return view;
+    }
+
     private TokenResult issue(Member member, AuthSession session) {
+        requirePersonalAuthentication(member);
         Instant now = Instant.now();
         Instant accessExpiry = now.plus(Duration.ofMinutes(accessMinutes));
         if (accessExpiry.isAfter(session.expiresAt)) accessExpiry = session.expiresAt;
@@ -304,6 +326,7 @@ public class AuthService {
                 .expiresAt(accessExpiry)
                 .subject(member.id.toString()).claim("sid", session.id.toString())
                 .claim("email", member.email).claim("platform_admin", member.platformAdmin)
+                .claim("account_type", member.accountType)
                 .claim("memberships", orgs).build();
         String access = jwtEncoder.encode(JwtEncoderParameters.from(
                 JwsHeader.with(SignatureAlgorithm.RS256).keyId("fixops-key-1").build(), claims)).getTokenValue();
@@ -314,16 +337,15 @@ public class AuthService {
         if (refreshExpiry.isAfter(session.expiresAt)) refreshExpiry = session.expiresAt;
         sessions.save(new RefreshSession(UUID.randomUUID(), session.id, member.id, sha(refresh), refreshExpiry));
         return new TokenResult(access, refresh, expiresIn, refreshExpiry, session.id,
-                Map.of("id", member.id, "email", member.email, "name", member.displayName,
-                        "platformAdmin", member.platformAdmin, "emailVerified", member.emailVerified, "memberships", orgs));
+                memberView(member, orgs));
     }
 
     @Transactional
     public Map<String,Object> currentMember(long id) {
         Member member=members.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION"));
         var active=memberships.findActiveScopes(id);
-        return Map.of("id",member.id,"email",member.email,"name",member.displayName,
-            "platformAdmin",member.platformAdmin,"emailVerified",member.emailVerified,"memberships",active);
+        requirePersonalAuthentication(member);
+        return memberView(member, active);
     }
 
     @Transactional

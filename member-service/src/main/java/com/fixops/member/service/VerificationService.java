@@ -64,11 +64,13 @@ public class VerificationService {
     @Transactional
     public Issued email(long member){
         String email=db.queryForObject("select email from members where id=?",String.class,member);
+        if(email==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
         return issue(member,"EMAIL",email);
     }
     @Transactional
     public boolean verifyEmail(long member,UUID id,String code){
         String email=db.queryForObject("select email from members where id=? for update",String.class,member);
+        if(email==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
         if(!consume(member,"EMAIL",id,code,email))return false;
         db.update("update members set email_verified=true where id=?",member);
         db.update("insert into audit_logs(actor_id,operation,target_type,target_id) values (?,'EMAIL_VERIFIED','member',?)",member,Long.toString(member));
