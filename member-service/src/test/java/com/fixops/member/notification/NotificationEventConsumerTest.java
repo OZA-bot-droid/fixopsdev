@@ -12,7 +12,8 @@ class NotificationEventConsumerTest {
     final NotificationIngressService ingress=mock(NotificationIngressService.class);
     final Channel channel=mock(Channel.class);
     final ObjectMapper json=new ObjectMapper();
-    final NotificationEventConsumer consumer=new NotificationEventConsumer(ingress,json);
+    final NotificationRetryPublisher retries=mock(NotificationRetryPublisher.class);
+    final NotificationEventConsumer consumer=new NotificationEventConsumer(ingress,json,retries);
     Message message(int version){
         String id=UUID.randomUUID().toString();
         var p=new MessageProperties();
@@ -31,14 +32,38 @@ class NotificationEventConsumerTest {
         order.verify(channel).basicAck(7,false);
     }
     @Test void invalidVersionNeverReachesIngress() throws Exception{
+        when(retries.dead(any(),eq(0),eq("INVALID_EVENT"))).thenReturn(true);
         consumer.receive(message(2),channel);
         verifyNoInteractions(ingress);
-        verify(channel).basicReject(7,false);
+        var order=inOrder(retries,channel);
+        order.verify(retries).dead(any(),eq(0),eq("INVALID_EVENT"));
+        order.verify(channel).basicAck(7,false);
     }
     @Test void failedTransactionNeverAcknowledged() throws Exception{
         when(ingress.receiveBroker(any())).thenThrow(new IllegalStateException());
         consumer.receive(message(1),channel);
         verify(channel,never()).basicAck(anyLong(),anyBoolean());
-        verify(channel).basicReject(7,false);
+        verify(channel).basicNack(7,false,true);
+    }
+    @Test void transientFailureRetriesBeforeAck() throws Exception{
+        when(ingress.receiveBroker(any())).thenThrow(new org.springframework.dao.TransientDataAccessResourceException("db"));
+        when(retries.retry(any(),eq(1))).thenReturn(true);
+        consumer.receive(message(1),channel);
+        var order=inOrder(ingress,retries,channel);
+        order.verify(ingress).receiveBroker(any());
+        order.verify(retries).retry(any(),eq(1));
+        order.verify(channel).basicAck(7,false);
+    }
+    @Test void exhaustedRetryGoesToDeadQueue() throws Exception{
+        var msg=message(1);
+        msg.getMessageProperties().setReceivedExchange(NotificationMessagingTopology.RETURN);
+        msg.getMessageProperties().setReceivedRoutingKey(NotificationMessagingTopology.RETURN_KEY);
+        msg.getMessageProperties().setHeader(NotificationRetryPublisher.ATTEMPT,3);
+        when(ingress.receiveBroker(any())).thenThrow(new org.springframework.dao.TransientDataAccessResourceException("db"));
+        when(retries.dead(any(),eq(3),eq("RETRY_EXHAUSTED"))).thenReturn(true);
+        consumer.receive(msg,channel);
+        verify(retries,never()).retry(any(),anyInt());
+        verify(retries).dead(any(),eq(3),eq("RETRY_EXHAUSTED"));
+        verify(channel).basicAck(7,false);
     }
 }
