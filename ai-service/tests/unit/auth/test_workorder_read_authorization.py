@@ -92,3 +92,64 @@ async def test_admin_scope_is_independent(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         await auth.authorize_workorder_admin_read(user=ADMIN,complex_id=3,access_token="fixture")
     assert exc.value.status_code==403
+
+
+# Phase 2c-2: private markers and bounded collection.
+from app.conversations import access
+
+
+def item_marker(ids):
+    return {"kind": "workorder_item_read", "work_order_ids": ids}
+
+
+@pytest.mark.parametrize("marker", [
+    {}, {"kind": "workorder_read", "work_order_ids": [1]},
+    {"kind": "workorder_item_read"}, item_marker([]),
+    item_marker([True]), item_marker([1.0]), item_marker(["1"]),
+    item_marker([0]), item_marker([-1]), item_marker([2**63]),
+    item_marker([1, 1]), item_marker(list(range(1, 102))),
+    {"kind": "workorder_item_read", "work_order_ids": [1], "document_id": 1},
+    {"kind": "workorder_item_read", "work_order_ids": [1], "organization_id": 2},
+])
+def test_private_marker_rejects_malformed(marker):
+    with pytest.raises(ValueError):
+        access.parse_workorder_marker(marker)
+
+
+def test_private_marker_collection_deduplicates_and_batches():
+    deps = access.collect_workorder_dependencies([
+        {"kind": "inventory_read"}, item_marker(list(range(1, 101))),
+        {"kind": "workorder_read"}, {"kind": "asset_read"},
+        item_marker(list(range(51, 151))), item_marker([2**63 - 1]),
+    ])
+    assert deps.admin_read is True
+    assert deps.batches == (tuple(range(1, 101)), (*range(101, 151), 2**63 - 1))
+    assert access.collect_workorder_dependencies([]) == access.WorkOrderDependencies(False, ())
+
+
+def test_private_marker_collection_limits_and_atomic_failure():
+    sources = [item_marker(list(range(i, i + 100))) for i in range(1, 1001, 100)]
+    assert len(access.collect_workorder_dependencies(sources).batches) == 10
+    with pytest.raises(ValueError):
+        access.collect_workorder_dependencies(sources + [item_marker([1001])])
+    with pytest.raises(ValueError):
+        access.collect_workorder_dependencies([{"kind": "workorder_read"}] * 1001)
+    with pytest.raises(ValueError):
+        access.collect_workorder_dependencies([item_marker([1]), item_marker([False])])
+    for invalid in (None, {}, [None], [{"kind": []}]):
+        with pytest.raises(ValueError):
+            access.collect_workorder_dependencies(invalid)
+
+
+@pytest.mark.parametrize("marker", [
+    {"kind": "workorder_read"}, item_marker([81]),
+    {"kind": "workorder_item_read", "work_order_ids": [81],
+     "document_id": 81, "filename": "forged.pdf", "page_number": 1},
+    {"kind": []},
+])
+def test_workorder_history_remains_fail_closed(marker):
+    message = {"role": "assistant", "content": "private", "sources": [marker]}
+    assert access.referenced_document_ids([message]) == set()
+    assert not access.message_is_accessible(message, {81, -1, -2, -3})
+    masked = access.mask_inaccessible_messages([message], {81})[0]
+    assert masked["content"] == access.REVOKED_MESSAGE and masked["sources"] == []

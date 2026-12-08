@@ -1,12 +1,81 @@
 """대화 이력에 포함된 RAG 문서의 현재 접근권한 검증."""
 
+from dataclasses import dataclass
+
 import psycopg
+
+from app.integrations.workorder_authorization import MAX_BATCH, MAX_ID
 
 # Internal capability marker; real document IDs are strictly positive.
 _DOCUMENT_LISTING_ADMIN = -1
 _INVENTORY_READ = -2
 _ASSET_READ = -3
 _BUSINESS_MARKERS = {"inventory_read": _INVENTORY_READ, "asset_read": _ASSET_READ}
+
+# WorkOrder markers are private dependencies, never document IDs.
+_WORKORDER_KINDS = ("workorder_read", "workorder_item_read")
+MAX_WORKORDER_DEPENDENCY_IDS = 1000
+MAX_WORKORDER_MARKERS = 1000
+
+
+@dataclass(frozen=True)
+class WorkOrderDependencies:
+    admin_read: bool
+    batches: tuple[tuple[int, ...], ...]
+
+
+def parse_workorder_marker(source: object) -> WorkOrderDependencies:
+    """Parse exactly one private marker; malformed dependencies must never grant access."""
+    if not isinstance(source, dict):
+        raise ValueError("Invalid WorkOrder marker")
+    kind = source.get("kind")
+    if kind == "workorder_read" and set(source) == {"kind"}:
+        return WorkOrderDependencies(True, ())
+    if kind != "workorder_item_read" or set(source) != {"kind", "work_order_ids"}:
+        raise ValueError("Invalid WorkOrder marker")
+    ids = source["work_order_ids"]
+    if (not isinstance(ids, list) or not 1 <= len(ids) <= MAX_BATCH
+            or any(type(i) is not int or not 0 < i <= MAX_ID for i in ids)
+            or len(set(ids)) != len(ids)):
+        raise ValueError("Invalid WorkOrder marker")
+    return WorkOrderDependencies(False, (tuple(ids),))
+
+
+def collect_workorder_dependencies(sources: object) -> WorkOrderDependencies:
+    """Deduplicate across markers in first-seen order, with bounded batches.
+
+    Scope and current grants are NOT inferred from markers. Callers must use
+    the verified conversation scope and authorize every dependency separately.
+    An invalid marker or exceeded limit aborts collection; never truncate.
+    """
+    if not isinstance(sources, list):
+        raise ValueError("Invalid sources")
+    admin_read = False
+    ids: dict[int, None] = {}
+    marker_count = 0
+    for source in sources:
+        if not isinstance(source, dict):
+            raise ValueError("Invalid source")
+        kind = source.get("kind")
+        if kind is not None and not isinstance(kind, str):
+            raise ValueError("Invalid source kind")
+        if kind not in _WORKORDER_KINDS:
+            continue
+        marker_count += 1
+        if marker_count > MAX_WORKORDER_MARKERS:
+            raise ValueError("Too many WorkOrder markers")
+        dependency = parse_workorder_marker(source)
+        admin_read |= dependency.admin_read
+        for batch in dependency.batches:
+            for item in batch:
+                ids[item] = None
+                if len(ids) > MAX_WORKORDER_DEPENDENCY_IDS:
+                    raise ValueError("Too many WorkOrder dependencies")
+    ordered = tuple(ids)
+    return WorkOrderDependencies(admin_read, tuple(
+        ordered[i:i + MAX_BATCH] for i in range(0, len(ordered), MAX_BATCH)
+    ))
+
 
 REVOKED_MESSAGE = (
     "이 답변에 사용된 문서의 접근권한이 "
@@ -32,7 +101,11 @@ def referenced_document_ids(messages: list[dict]) -> set[int]:
             if not isinstance(source, dict):
                 continue
 
-            if source.get("kind") in _BUSINESS_MARKERS:
+            kind = source.get("kind")
+            if kind in _WORKORDER_KINDS or (kind is not None and not isinstance(kind, str)):
+                # Never reinterpret private WorkOrder IDs as RAG document IDs.
+                continue
+            if kind in _BUSINESS_MARKERS:
                 ids.add(_BUSINESS_MARKERS[source["kind"]])
                 continue
             if source.get("kind") == "document_listing":
@@ -136,7 +209,11 @@ def message_is_accessible(
         if not isinstance(source, dict):
             return False
 
-        if source.get("kind") in _BUSINESS_MARKERS:
+        kind = source.get("kind")
+        if kind in _WORKORDER_KINDS or (kind is not None and not isinstance(kind, str)):
+            # Phase 2c-3 must supply live decisions before history can be exposed.
+            return False
+        if kind in _BUSINESS_MARKERS:
             if source != {"kind": source["kind"]} or _BUSINESS_MARKERS[source["kind"]] not in allowed_ids:
                 return False
             continue
