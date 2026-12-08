@@ -137,8 +137,11 @@ public class StockService {
                 int linked = jdbc.update(
                         "UPDATE part_request SET received_movement_id = ?, received_at = now(), part_id = COALESCE(part_id, ?) "
                                 + "WHERE id = ? AND organization_id = ? AND status = 'APPROVED' AND request_type = 'STOCK' "
-                                + "AND received_movement_id IS NULL AND (part_id IS NULL OR part_id = ?)",
-                        created.movementId(), partId, r.partRequestId(), organizationId, partId);
+                                + "AND quantity > 0 AND received_movement_id IS NULL "
+                                + "AND (part_id = ? OR (part_id IS NULL AND sku IS NOT NULL "
+                                + "AND EXISTS (SELECT 1 FROM part p WHERE p.id = ? AND p.organization_id = part_request.organization_id "
+                                + "AND lower(p.sku) = lower(part_request.sku))))",
+                        created.movementId(), partId, r.partRequestId(), organizationId, partId, partId);
                 if (linked == 0) {
                     throw new PartRequestReceiptConflictException(r.partRequestId());
                 }

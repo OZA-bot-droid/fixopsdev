@@ -204,4 +204,26 @@ class InventoryTransactionIntegrationTest {
         assertEquals(8,balance());
         assertEquals(2,movements());
     }
+
+    @Test void linkedReceiptCannotAttachWrongSkuOrInformationOnlyRequest() {
+        long info=request(0,"STOCK","APPROVED");
+        long newRequest=db.queryForObject("INSERT INTO part_request(organization_id,part_name,sku,quantity,request_type,status,requested_by) VALUES (20,'New part','OTHER',3,'STOCK','APPROVED',9) RETURNING id",Long.class);
+        for(long id:List.of(info,newRequest)){
+            assertThrows(PartRequestReceiptConflictException.class,()->stock.receive(ORG,ACTOR,new ReceiptRequest(part,2,"link-invalid-"+id,"delivery",id)));
+            assertNull(db.queryForObject("SELECT received_movement_id FROM part_request WHERE id=?",Long.class,id));
+        }
+        assertEquals(10,balance());
+        assertEquals(0,movements());
+    }
+
+    @Test void linkedNewPartRequiresMatchingSkuButAllowsActualDeliveredQuantity() {
+        long id=db.queryForObject("INSERT INTO part_request(organization_id,part_name,sku,quantity,request_type,status,requested_by) VALUES (20,'Pump','sku',3,'STOCK','APPROVED',9) RETURNING id",Long.class);
+        var payload=new ReceiptRequest(part,2,"link-matching-sku","delivery",id);
+        var first=stock.receive(ORG,ACTOR,payload);
+        assertEquals(12,balance());
+        assertEquals(part,db.queryForObject("SELECT part_id FROM part_request WHERE id=?",Long.class,id));
+        assertEquals(first.movementId(),db.queryForObject("SELECT received_movement_id FROM part_request WHERE id=?",Long.class,id));
+        assertTrue(stock.receive(ORG,ACTOR,payload).replayed());
+        assertEquals(1,movements());
+    }
 }

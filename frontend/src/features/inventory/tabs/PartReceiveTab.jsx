@@ -83,6 +83,7 @@ function NewPartForm({ caps, onDone, prefill, requestDone, onRequestDone }) {
     e.preventDefault();
     setError("");
     if (!canSavePartForm(caps,{mode:"new",quantity:Number(form.initialQuantity),requestLinked:!!prefill?.requestId&&!requestDone})) return setError("이 작업을 저장할 권한이 없거나 입고 수량이 올바르지 않습니다.");
+    if (prefill?.requestId && !requestDone && !prefill.partId && form.sku.trim().toLowerCase() !== String(prefill.sku ?? "").trim().toLowerCase()) return setError("승인된 요청의 SKU와 일치해야 합니다.");
     if (!form.sku.trim() || !form.name.trim()) return setError("SKU와 부품명은 필수입니다.");
     const captured=captureInventoryScope();
     setSaving(true);
@@ -114,7 +115,7 @@ function NewPartForm({ caps, onDone, prefill, requestDone, onRequestDone }) {
       <fieldset disabled={saving || !!createdPart} className="grid gap-5">
       <div className="grid gap-5 md:grid-cols-2">
         <Field label="부품명" placeholder="예: 급수 펌프 베어링" value={form.name} onChange={set("name")} />
-        <Field label="부품 코드 (SKU)" placeholder="예: PRT-0010" value={form.sku} onChange={set("sku")} />
+        <Field label="부품 코드 (SKU)" placeholder="예: PRT-0010" value={form.sku} onChange={set("sku")} readOnly={!!prefill?.requestId && !requestDone} />
         <Field label="분류" placeholder="예: 펌프" value={form.category} onChange={set("category")} />
         <Field label="단위" placeholder="EA" value={form.unit} onChange={set("unit")} />
         <Field label="안전 재고" type="number" min="0" value={form.safetyStock} onChange={set("safetyStock")} hint="이 수량보다 적으면 부족으로 표시" />
