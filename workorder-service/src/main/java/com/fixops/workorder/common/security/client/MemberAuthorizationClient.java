@@ -115,7 +115,7 @@ public class MemberAuthorizationClient {
                 || decision.membershipId() == null
                 || decision.membershipId() <= 0
                 || !Objects.equals(scope.organizationId(), decision.organizationId())
-                || decision.role() == null) {
+                || decision.role() == null || !decision.validOccupancy()) {
 
             throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         }

@@ -142,7 +142,7 @@ public class ScheduleQueryService {
 
         if (decision.role() == MemberRole.USER) {
 
-            specification = specification.and(ScheduleSpecifications.reportOwner(userId));
+            specification = specification.and(ScheduleSpecifications.reportOwner(userId, decision.occupancyVersion()));
         }
 
         Page<MaintenanceSchedule> schedules = scheduleRepository.findAll(specification, pageable);
