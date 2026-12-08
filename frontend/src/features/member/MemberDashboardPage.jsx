@@ -41,16 +41,16 @@ export default function MemberDashboardPage() {
       : !memberships.length
         ? "소속 시설을 연결해 주세요"
         : !active
-          ? "업무 조직을 선택해 주세요"
+          ? "조직 소속 확인이 필요합니다"
           : `${roles[role] || "구성원"} 업무 현황`;
   const description = platform
     ? "신규 조직과 단지 관리권 신청을 확인하세요."
     : !verified
       ? "이메일 인증 후 조직 가입 또는 주민 등록을 진행할 수 있습니다."
       : !memberships.length
-        ? "조직 가입 신청 또는 주민 등록을 진행하고 각 화면에서 신청 결과를 확인하세요."
+        ? "관리자 초대를 수락하거나 조직 개설 또는 주민 등록을 진행하세요."
         : !active
-          ? "상단 조직 선택 메뉴에서 업무 범위를 지정하세요."
+          ? "관리자에게 소속 상태를 확인해 주세요."
           : "선택한 조직의 권한에 맞는 업무를 이용하세요.";
   return (
     <>
@@ -104,9 +104,9 @@ export default function MemberDashboardPage() {
         {canJoinOrganization(user) && (
           <ActionCard
             title="조직 가입·초대"
-            description="조직을 검색하고 가입 신청 또는 초대 수락, 신청 이력 확인을 진행합니다."
+            description="관리자에게 받은 초대 코드로 기존 조직에 연결합니다."
             to="/organizations/join"
-            label="조직 가입 및 내역"
+            label="초대 수락"
           />
         )}
         {canEnrollResident(user) && (
@@ -128,7 +128,7 @@ export default function MemberDashboardPage() {
         {!platform && verified && active && role === "ADMIN" && (
           <ActionCard
             title="구성원 관리"
-            description="조직 가입 심사, 구성원 검색, 역할 변경을 진행합니다."
+            description="구성원 초대, 검색 및 역할 변경을 진행합니다."
             to="/members/manage"
             label="회원·역할 관리"
           />

@@ -77,14 +77,8 @@ public class MembershipService {
     }
     @Transactional
     public Map<String,Object> request(long org,long actor) {
-        lockOrg(org);
-        if (!verified(actor)) throw denied();
-        requireUnaffiliated(actor);
-        var existing=db.queryForList("select id,status from join_requests where organization_id=? and member_id=? and status='PENDING_APPROVAL'",org,actor);
-        if (!existing.isEmpty()) return existing.getFirst();
-        Long id=db.queryForObject("insert into join_requests(organization_id,member_id,status) values (?,?,'PENDING_APPROVAL') returning id",Long.class,org,actor);
-        audit(org,actor,"JOIN_REQUEST",id.toString(),null,"PENDING_APPROVAL");
-        return Map.of("id",id,"status","PENDING_APPROVAL");
+        // New membership is invitation-only; retain the endpoint for API compatibility.
+        throw denied();
     }
     @Transactional
     public List<Map<String,Object>> pending(long org,long actor,int page,int size) {
@@ -108,7 +102,7 @@ public class MembershipService {
         var row=rows.getFirst();
         if (!"PENDING_APPROVAL".equals(row.get("status"))) throw conflict();
         long target=((Number)row.get("member_id")).longValue();
-        if (approve) { if (!verified(target)||active(org,target)) throw conflict(); grant(org,target,"USER"); }
+        if (approve) throw denied(); // Legacy requests may be rejected, not approved.
         String next=approve?"APPROVED":"REJECTED";
         db.update("update join_requests set status=?,reviewed_by=?,reviewed_at=now() where id=?",next,actor,request);
         audit(org,actor,"JOIN_DECISION",Long.toString(target),"PENDING_APPROVAL",next);
@@ -123,6 +117,7 @@ public class MembershipService {
     public Map<String,Object> invite(long org,long actor,String email,String role) {
         lockOrg(org); admin(org,actor);
         if (!Set.of("USER","TECHNICIAN").contains(role)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from members m where lower(m.email)=? and (m.platform_admin or exists(select 1 from organization_members om where om.member_id=m.id and om.status='ACTIVE') or exists(select 1 from organizations o where o.applicant_id=m.id and o.status='PENDING_APPROVAL')))",Boolean.class,email.trim().toLowerCase(Locale.ROOT))))throw conflict();
         byte[] bytes=new byte[32]; random.nextBytes(bytes);
         String token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         Long id=db.queryForObject("insert into invitations(organization_id,email,token_hash,role,created_by,expires_at) values (?,?,?,?,?,now()+interval '24 hours') returning id",Long.class,org,email.trim().toLowerCase(Locale.ROOT),hash(token),role,actor);

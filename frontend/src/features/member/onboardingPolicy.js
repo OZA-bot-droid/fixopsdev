@@ -84,7 +84,7 @@ const targets = Object.freeze({
   resident: "/residents/enroll",
   member: "/organizations/join",
   organization: "/organizations/apply",
-  invitation: "/organizations/join",
+  invitation: "/organizations/apply",
 });
 export function onboardingIntent(search) {
   const value = new URLSearchParams(search).get("onboarding");

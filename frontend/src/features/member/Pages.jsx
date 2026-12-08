@@ -8,7 +8,7 @@ import {
   onboardingQuery,
   onboardingDestination,
 } from "./onboardingPolicy";
-import { PlatformOnboardingInvitations } from "./OnboardingInvitations";
+import { PlatformOnboardingInvitations, MyOnboardingInvitations } from "./OnboardingInvitations";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
@@ -174,11 +174,12 @@ export function SignupPage() {
     [error, setError] = useState(""),
     [pending, setPending] = useState(false);
   return (
-    <AuthShell title="회원가입">
+    <AuthShell title="FixOps 시작하기" description="조직 운영자 또는 기존 조직 구성원으로 시작하세요.">
       <form
         className="grid gap-5"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (!intent || pending) return;
           setError("");
           setMsg("");
           setPending(true);
@@ -196,21 +197,15 @@ export function SignupPage() {
           }
         }}
       >
-        <Field
-          label="서비스 이용 목적"
-          as="select"
-          value={intent}
-          onChange={(e) => setIntent(e.target.value)}
-        >
-          <option value="">나중에 선택</option>
-          <option value="resident">입주민으로 이용</option>
-          <option value="member">기술자·조직 구성원으로 이용</option>
-          <option value="organization">조직에 FixOps 도입</option>
-          <option value="invitation">플랫폼 조직 개설 초대를 받음</option>
-        </Field>
-        <p className="text-xs text-fixops-muted">
-          이용 목적 선택은 화면 이동에만 사용되며 권한을 부여하지 않습니다.
-        </p>
+        <div className="grid gap-3">
+          <Button type="button" variant={intent === "organization" || intent === "invitation" ? "primary" : "secondary"} onClick={() => setIntent("organization")}>새로운 조직 개설</Button>
+          <Button type="button" variant={intent === "member" || intent === "resident" ? "primary" : "secondary"} onClick={() => setIntent("member")}>기존 조직 이용하기</Button>
+          {(intent === "member" || intent === "resident") && <Field label="이용 방법" as="select" value={intent} onChange={e => setIntent(e.target.value)}>
+            <option value="member">직원·기술자 초대 수락</option>
+            <option value="resident">입주민 등록 (기존 방식)</option>
+          </Field>}
+          <p className="text-xs text-fixops-muted">{intent === "organization" || intent === "invitation" ? "이메일 인증 후 조직 개설을 신청하거나 플랫폼 개설 초대를 수락하세요." : "조직 관리자에게 초대 또는 등록 정보를 받은 후 이용하세요."} 이용 목적은 권한을 부여하지 않습니다.</p>
+        </div>
         <Field
           label="이메일 주소"
           type="email"
@@ -244,7 +239,7 @@ export function SignupPage() {
         </p>
         {error && <Alert tone="error">{error}</Alert>}
         {msg && <Alert tone="success">{msg}</Alert>}
-        <Button type="submit" className="mt-4 w-full" disabled={pending}>
+        <Button type="submit" className="mt-4 w-full" disabled={pending || !intent}>
           {pending ? "처리 중…" : "계정 만들기"}
         </Button>
         <p className="text-center text-xs">
@@ -306,6 +301,7 @@ export function OrganizationApply() {
         title="서비스 도입 신청"
         description="조직 규정과 작업 흐름에 따라 정확히 등록해 주세요."
       />
+      {canApplyOrganization(user) && <div className="mb-6"><MyOnboardingInvitations /></div>}
       <div className="grid items-start gap-7 xl:grid-cols-[minmax(0,735px)_minmax(270px,335px)]">
         {canApplyOrganization(user) ? (
           <Card className="p-7">
