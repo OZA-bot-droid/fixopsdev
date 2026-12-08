@@ -1,7 +1,7 @@
 package com.fixops.member.web;
 
 import com.fixops.member.service.ManualRosterService;
-import com.fixops.member.service.ResidentExitService;
+import com.fixops.member.service.RosterEntryManagementService;
 import com.fixops.member.service.RequestRateLimiter;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -10,18 +10,17 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.Map;
-import java.util.LinkedHashMap;
 
 @RestController
 @RequestMapping("/complexes/{complexId}/roster-entries")
 public class ManualRosterController {
     private final ManualRosterService service;
-    private final ResidentExitService exitService;
+    private final RosterEntryManagementService entryManagement;
     private final RequestRateLimiter limiter;
 
-    public ManualRosterController(ManualRosterService service, ResidentExitService exitService, RequestRateLimiter limiter) {
+    public ManualRosterController(ManualRosterService service, RosterEntryManagementService entryManagement, RequestRateLimiter limiter) {
         this.service = service;
-        this.exitService = exitService;
+        this.entryManagement = entryManagement;
         this.limiter = limiter;
     }
 
@@ -52,14 +51,9 @@ public class ManualRosterController {
         if (organizationId <= 0 || page < 0 || page > 10000 || size < 1 || size > 50 || q.length() > 100)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "INVALID_INPUT");
         long actor = actor(token);
-        // Share rate-limit buckets with the old route until it is removed.
+        // Preserve existing per-user rate limits.
         limiter.check("resident-exit-list", Long.toString(actor), 30, 60);
-        var rows = exitService.list(actor, organizationId, complexId, page, size, q.strip());
-        var items = rows.stream().map(row -> {
-            var item = new LinkedHashMap<String,Object>();
-            for (String key : new String[]{"id", "name", "building_no", "unit_no", "connection_id"}) item.put(key, row.get(key));
-            return item;
-        }).toList();
+        var items = entryManagement.list(actor, organizationId, complexId, page, size, q.strip());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(items));
     }
 
@@ -72,9 +66,7 @@ public class ManualRosterController {
         requirePositive(id);
         long actor = actor(token);
         limiter.check("resident-exit-decision", Long.toString(actor), 10, 60);
-        // Transitional adapter: retain atomic legacy credential/session cleanup until 6.6c-2/6.6e.
-        // No DISCONNECT action is accepted on the roster-specific API.
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(
-            exitService.exit(actor, req.organizationId(), complexId, id, req.expectedConnectionId(), "MOVE_OUT", req.confirmed())));
+            entryManagement.moveOut(actor, req.organizationId(), complexId, id, req.expectedConnectionId(), req.confirmed())));
     }
 }
