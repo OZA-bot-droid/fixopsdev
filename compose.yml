@@ -212,6 +212,7 @@ services:
       MEMBER_SERVICE_URL: http://member:8081
       AI_AUTHZ_KEY: ${AI_AUTHZ_KEY:?required}
       AI_WORKORDER_READ_KEY: ${AI_WORKORDER_READ_KEY:-}
+      WORKORDER_SERVICE_URL: http://workorder:8083
       JWT_PUBLIC_KEY_PATH: /app/keys/public_key.pem
       JWT_ISSUER: fixops-auth
       JWT_AUDIENCE: fixops-api

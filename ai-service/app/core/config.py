@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     member_service_url: str = Field(default="http://localhost:8081") # member service 호출할 내부 주소
     ai_authz_key: str       # member service가 AI Service를 식별하기 위한 내부 인증 키
 
+    # WorkOrder resource recheck (optional until Tool activation)
+    workorder_service_url: str = Field(default="http://localhost:8083")
+    ai_workorder_read_key: str = Field(default="", repr=False)
+    workorder_auth_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+
     # JWT
     # Member Service가 발급한 JWT의 RSA 서명 검증
     jwt_public_key_path: str = Field(default="local-secrets/jwt/public_key.pem")
