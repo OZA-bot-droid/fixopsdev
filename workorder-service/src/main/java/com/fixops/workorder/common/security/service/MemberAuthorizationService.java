@@ -73,4 +73,8 @@ public class MemberAuthorizationService {
 
         return require(bearer, organizationId, complexId, locationId, Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN, MemberRole.USER));
     }
+
+    public void requireAssignmentTarget(String bearer,Long organizationId,Long complexId,Long technicianId){
+        authorizationClient.requireAssignmentTarget(bearer,organizationId,complexId,technicianId);
+    }
 }

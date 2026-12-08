@@ -92,4 +92,36 @@ public class InternalAuthorizationController {
         // This proves membership scope only; callers must check operation, assignment and resource ownership.
         return Api.ok(Map.of("memberId",member,"membershipId",membership,"organizationId",scope.organizationId(),"organizationKind",row.get("kind"),"role",role,"allowed",true,"accountType","PERSONAL"));
     }
+
+    public record AssignmentScope(@NotNull @Positive Long organizationId,@Positive Long complexId,
+                                  @NotNull @Positive Long technicianId){}
+    @PostMapping("/assignment-target")
+    public Map<String,Object> assignmentTarget(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody AssignmentScope scope,JwtAuthenticationToken token){
+        if(!"workorder".equals(service))throw denied();
+        var actor=check(service,credential,new Scope(scope.organizationId(),scope.complexId(),null),token);
+        if(!(actor.get("data") instanceof Map<?,?> data)||!"ADMIN".equals(data.get("role")))throw denied();
+        boolean eligible=Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select 1 from organization_members om
+            join organizations o on o.id=om.organization_id and o.status='ACTIVE'
+            join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified=true
+            where om.member_id=? and om.organization_id=? and om.status='ACTIVE' and om.role='TECHNICIAN'
+            and ((o.kind='FACTORY' and cast(? as bigint) is null) or
+              (o.kind='BUILDING' and exists(
+                select 1 from member_complex_access a
+                join complex_managements cm on cm.complex_id=a.complex_id and cm.organization_id=om.organization_id and cm.status='ACTIVE'
+                join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                where a.organization_member_id=om.id and a.complex_id=? and a.status='ACTIVE' and a.access_scope='TECHNICIAN'
+              ))))
+            """,Boolean.class,scope.technicianId(),scope.organizationId(),scope.complexId(),scope.complexId()));
+        if(!eligible)throw denied();
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("allowed",true);
+        result.put("technicianId",scope.technicianId());
+        result.put("organizationId",scope.organizationId());
+        result.put("complexId",scope.complexId());
+        return Api.ok(result);
+    }
 }

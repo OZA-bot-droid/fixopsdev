@@ -280,7 +280,8 @@ public class WorkOrderService {
         // 기존 배정 가능 상태 검증
         validateAssignableStatus(workOrder);
 
-        // TODO: 배정 대상 기술자의 조직 및 단지 권한 검증
+        // Validate live target membership before any assignment or booking mutation.
+        workOrderAuthorization.requireAssignmentTarget(bearer,workOrder,dto.getTechnicianId());
 
         // 4. 기존 담당 기술자 ID
         Long previousTechnicianId = workOrder.getAssignedTo();

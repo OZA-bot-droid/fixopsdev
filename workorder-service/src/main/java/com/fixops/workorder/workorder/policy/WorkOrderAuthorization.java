@@ -85,4 +85,8 @@ public class WorkOrderAuthorization {
 
         throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
     }
+
+    public void requireAssignmentTarget(String bearer,WorkOrder workOrder,Long technicianId){
+        authorizationService.requireAssignmentTarget(bearer,workOrder.getOrganizationId(),workOrder.getComplexId(),technicianId);
+    }
 }
