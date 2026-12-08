@@ -16,10 +16,13 @@ final class NotificationEventDecoder {
             throw new IllegalArgumentException("Invalid message envelope");
         try{
             var n=json.readTree(message.getBody());
-            if(!n.isObject()||n.size()!=FIELDS.size()||!FIELDS.stream().allMatch(n::has))
+            if(!n.isObject()||!FIELDS.stream().allMatch(n::has))
                 throw new IllegalArgumentException("Invalid event fields");
             if(!n.get("schemaVersion").isIntegralNumber()||!n.get("schemaVersion").canConvertToInt()
-                ||n.get("schemaVersion").intValue()!=1)throw new IllegalArgumentException("Unsupported schema");
+                 )throw new IllegalArgumentException("Unsupported schema");
+            int version=n.get("schemaVersion").intValue();
+            if(version!=1&&version!=2)throw new IllegalArgumentException("Unsupported schema");
+            if(version==1&&n.size()!=FIELDS.size()||version==2&&(n.size()!=FIELDS.size()+2||!n.has("assignmentHistoryId")||!n.has("assignedTechnicianId")))throw new IllegalArgumentException("Invalid event fields");
             UUID id=UUID.fromString(string(n,"eventId"));
             if(!id.toString().equals(message.getMessageProperties().getMessageId()))throw new IllegalArgumentException("Message identity mismatch");
             String type=string(n,"eventType");
@@ -36,9 +39,11 @@ final class NotificationEventDecoder {
                 throw new IllegalArgumentException("Unexpected route");
             Long complex=number(n,"complexId",true), occupancy=number(n,"reporterOccupancyVersion",true);
             if(occupancy!=null&&complex==null)throw new IllegalArgumentException("Missing complex");
-            return new NotificationIngressService.Event(id,number(n,"reportId",false),number(n,"workOrderId",true),
+            Long report=number(n,"reportId",version==2),work=number(n,"workOrderId",version==1);
+            if(version==2&&(report!=null||!"WORK_ORDER_ASSIGNED".equals(type)))throw new IllegalArgumentException("Invalid assignment event");
+            return new NotificationIngressService.Event(id,report,work,
                 number(n,"organizationId",false),complex,number(n,"locationId",false),
-                number(n,"reporterMemberId",false),occupancy,type,Instant.parse(string(n,"occurredAt")));
+                number(n,"reporterMemberId",false),occupancy,type,Instant.parse(string(n,"occurredAt")),version==2?number(n,"assignmentHistoryId",false):null,version==2?number(n,"assignedTechnicianId",false):null);
         }catch(Exception ex){throw new IllegalArgumentException("Invalid notification event",ex);}
     }
     private static String string(JsonNode node,String key){

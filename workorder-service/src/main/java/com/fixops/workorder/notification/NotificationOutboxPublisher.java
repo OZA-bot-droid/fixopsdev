@@ -34,11 +34,11 @@ public class NotificationOutboxPublisher {
             WHERE delivered_at IS NULL AND published_at IS NULL
               AND reporter_occupancy_version IS NULL AND next_attempt_at<=now()
             ORDER BY occurred_at,event_id LIMIT 10
-            """,(rs,i)->new NotificationEvent(rs.getObject("event_id",UUID.class),rs.getLong("report_id"),
+            """,(rs,i)->new NotificationEvent(rs.getObject("event_id",UUID.class),rs.getObject("report_id",Long.class),
                 rs.getObject("work_order_id",Long.class),rs.getLong("organization_id"),
                 rs.getObject("complex_id",Long.class),rs.getLong("location_id"),rs.getLong("reporter_member_id"),
                 rs.getObject("reporter_occupancy_version",Long.class),rs.getString("event_type"),
-                rs.getTimestamp("occurred_at").toInstant()));
+                rs.getTimestamp("occurred_at").toInstant(),rs.getObject("assignment_history_id",Long.class),rs.getObject("assigned_technician_id",Long.class)));
         for(var event:events){
             UUID claim=UUID.randomUUID();
             int claimed=db.update("""

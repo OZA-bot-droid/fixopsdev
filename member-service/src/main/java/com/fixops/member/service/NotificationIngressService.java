@@ -17,9 +17,14 @@ public class NotificationIngressService {
         @NotNull @Positive Long organizationId,@Positive Long complexId,@NotNull @Positive Long locationId,
         @NotNull @Positive Long reporterMemberId,@Positive Long reporterOccupancyVersion,
         @NotNull @Pattern(regexp="WORK_ORDER_REPORTED|WORK_ORDER_ASSIGNED|WORK_ORDER_COMPLETED") String eventType,
-        @NotNull Instant occurredAt){}
+        @NotNull Instant occurredAt, Long assignmentHistoryId, Long assignedTechnicianId){
+        public Event(UUID eventId,Long reportId,Long workOrderId,Long organizationId,Long complexId,Long locationId,Long reporterMemberId,Long reporterOccupancyVersion,String eventType,Instant occurredAt){
+            this(eventId,reportId,workOrderId,organizationId,complexId,locationId,reporterMemberId,reporterOccupancyVersion,eventType,occurredAt,null,null);
+        }
+    }
     @Transactional
     public String receiveBroker(Event e){
+        if(e.assignmentHistoryId()!=null)return receiveAssignment(e);
         return e.reporterOccupancyVersion()==null ? receivePersonal(e) : receiveHousehold(e);
     }
     private String receivePersonal(Event e){
@@ -79,6 +84,32 @@ public class NotificationIngressService {
             // No member-only Pub/Sub signal for household until the versioned wait path exists.
         }
         notifyAdministrators(e);
+        return "ACCEPTED";
+    }
+    private String receiveAssignment(Event e){
+        if(e.assignedTechnicianId()==null||e.workOrderId()==null||e.reportId()!=null||!"WORK_ORDER_ASSIGNED".equals(e.eventType()))
+            throw new IllegalArgumentException("Invalid assignment event");
+        if(db.update("insert into notification_event_receipts(event_id) values (?) on conflict do nothing",e.eventId())==0)return "ACCEPTED";
+        var recipients=db.queryForList("""
+            select om.id,om.member_id from organization_members om
+            join organizations o on o.id=om.organization_id and o.status='ACTIVE'
+            join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified=true
+            where om.member_id=? and om.organization_id=? and om.status='ACTIVE' and om.role='TECHNICIAN'
+            and ((o.kind='FACTORY' and cast(? as bigint) is null) or
+              (o.kind='BUILDING' and exists(
+                select 1 from member_complex_access a
+                join complex_managements cm on cm.complex_id=a.complex_id and cm.organization_id=om.organization_id and cm.status='ACTIVE'
+                join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                where a.organization_member_id=om.id and a.complex_id=? and a.status='ACTIVE' and a.access_scope='TECHNICIAN'
+              )))
+            """,e.assignedTechnicianId(),e.organizationId(),e.complexId(),e.complexId());
+        for(var r:recipients){
+            int changed=db.update("""
+                insert into member_notifications(event_id,recipient_membership_id,recipient_role,complex_id,location_id,event_type,resource_id)
+                values (?,?,'TECHNICIAN',?,?,?,?) on conflict(event_id,recipient_membership_id) do nothing
+                """,e.eventId(),r.get("id"),e.complexId(),e.locationId(),e.eventType(),e.workOrderId());
+            if(changed>0)signals.publishEvent(new NotificationSignals.Changed(((Number)r.get("member_id")).longValue()));
+        }
         return "ACCEPTED";
     }
     private void notifyAdministrators(Event e){
