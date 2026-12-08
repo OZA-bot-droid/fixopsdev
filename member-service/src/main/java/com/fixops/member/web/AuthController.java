@@ -42,10 +42,11 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<Map<String, Object>> login(@Valid @RequestBody Login req) {
+    public ResponseEntity<Map<String, Object>> login(@Valid @RequestBody Login req,
+            @RequestHeader(value = "User-Agent", required = false) String userAgent) {
         limiter.check("login-global", "all", 300, 60);
         limiter.check("login-email", req.email().trim().toLowerCase(Locale.ROOT), 10, 60);
-        return tokenResponse(auth.login(req.email(), req.password()));
+        return tokenResponse(auth.login(req.email(), req.password(), userAgent));
     }
 
     @PostMapping("/refresh")
@@ -79,6 +80,29 @@ public class AuthController {
     @GetMapping("/me")
     public Map<String, Object> me(JwtAuthenticationToken user) {
         return Api.ok(auth.currentMember(Long.parseLong(user.getName())));
+    }
+
+    public record ProfileUpdate(@NotBlank @Size(max = 100) String name) {}
+    public record PasswordChange(@NotBlank @Size(max = 100) String currentPassword,
+                                 @NotBlank @Size(min = 12, max = 100) String newPassword) {}
+
+    @PatchMapping("/me")
+    public Map<String, Object> updateProfile(@Valid @RequestBody ProfileUpdate req, JwtAuthenticationToken user) {
+        Long id = Long.valueOf(user.getName());
+        limiter.check("profile-update", id.toString(), 10, 60);
+        return Api.ok(auth.updateProfile(id, req.name()));
+    }
+
+    @PostMapping("/password/change")
+    public ResponseEntity<Map<String, Object>> changePassword(
+            @Valid @RequestBody PasswordChange req,
+            @CookieValue(name = RefreshCookieSupport.COOKIE_NAME, required = false) String refreshToken,
+            JwtAuthenticationToken user) {
+        requireCookie(refreshToken);
+        Long id = Long.valueOf(user.getName());
+        limiter.check("password-change", id.toString(), 5, 300);
+        auth.changePassword(id, sid(user), refreshToken, req.currentPassword(), req.newPassword());
+        return cleared(Map.of("passwordChanged", true));
     }
 
     @PostMapping("/clear-cookie")

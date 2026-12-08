@@ -1,0 +1,171 @@
+import { useState } from "react";
+import { Alert, Button, Card, Field, EmptyState } from "../../../components/ui";
+import { bookings } from "../api/bookingApi";
+import { rangeDate, todayKST, formatTime, formatDate } from "../utils/dateTime";
+import { useQuery } from "../hooks/useQuery";
+import { QueryState } from "../components/QueryState";
+import { ActionModal } from "../components/ActionModal";
+import { Info } from "../components/Info";
+import { memberName } from "../utils/displayNames";
+
+export function RequestForm({ ctx, target, onOpen }) {
+  const [date, setDate] = useState(() => rangeDate(todayKST(), 1)),
+    [selected, setSelected] = useState(null),
+    [reason, setReason] = useState(""),
+    [confirm, setConfirm] = useState(false);
+
+  // 작업지시에 등록된 예상 소요시간
+  const duration = target.estimatedDurationMinutes;
+
+  const validDuration =
+    Number.isInteger(duration) &&
+    duration >= 30 &&
+    duration <= 480 &&
+    duration % 30 === 0;
+
+  const key = `${target.id}:${date}:${duration}`;
+
+  const q = useQuery(key, (s) => {
+    if (!validDuration) {
+      throw new Error("작업지시의 예상 소요시간이 올바르지 않습니다.");
+    }
+
+    return bookings.available(
+      {
+        workOrderId: target.id,
+        date,
+        durationMinutes: duration,
+      },
+      s,
+    );
+  });
+
+  const chosen = (q.data?.slots ?? []).find((s) => s.slotId === selected);
+  function reload() {
+    setSelected(null);
+    q.reload();
+  }
+  return (
+    <Card className="grid gap-5 p-6">
+      <div>
+        <p className="text-xs text-fixops-muted">WO-{target.id}</p>
+        <h2 className="text-xl font-bold">{target.title}</h2>
+        <p className="mt-2 text-sm text-fixops-muted">
+          담당 기술자{" "}
+          {target.assignedToName || memberName(ctx, target.assignedTo)}
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field
+          label="방문 희망일 (KST)"
+          type="date"
+          min={rangeDate(todayKST(), 1)}
+          max={rangeDate(todayKST(), 30)}
+          required
+          value={date}
+          onChange={(e) => {
+            if (e.target.value) {
+              setDate(e.target.value);
+              setSelected(null);
+            }
+          }}
+        />
+        <Field
+          label="예상 방문 소요시간"
+          value={
+            duration < 60
+              ? `${duration}분`
+              : duration % 60 === 0
+                ? `${duration / 60}시간`
+                : `${Math.floor(duration / 60)}시간 ${duration % 60}분`
+          }
+          disabled
+        />
+      </div>
+      <div className="flex items-center justify-between">
+        <h3 className="font-bold">예약 가능 시간 (KST)</h3>
+        <Button variant="secondary" onClick={reload}>
+          다시 조회
+        </Button>
+      </div>
+      <QueryState query={q}>
+        {(data) => (
+          <>
+            {data.slots.length ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                {data.slots.map((slot) => (
+                  <Button
+                    key={slot.slotId}
+                    variant={selected === slot.slotId ? "primary" : "secondary"}
+                    aria-pressed={selected === slot.slotId}
+                    onClick={() => setSelected(slot.slotId)}
+                  >
+                    {formatTime(slot.startAt)} ~ {formatTime(slot.endAt)}
+                  </Button>
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                title={data.unavailableReason || "예약 가능한 시간이 없습니다."}
+              />
+            )}
+            <p className="text-xs text-fixops-muted">
+              {data.slots.length}개 후보 · 조회 시각{" "}
+              {formatDate(data.checkedAt)}
+            </p>
+          </>
+        )}
+      </QueryState>
+      <Field
+        label="요청 사항 (선택)"
+        as="textarea"
+        maxLength={1000}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      <Alert>
+        선택한 방문 시간으로 예약이 즉시 확정됩니다. 다른 예약이 먼저 등록된
+        경우 해당 시간을 다시 선택해야 합니다.
+      </Alert>
+      <div className="flex justify-end">
+        <Button
+          disabled={!validDuration || !chosen || q.loading || !!q.error}
+          onClick={() => setConfirm(true)}
+        >
+          방문 예약
+        </Button>
+      </div>
+      {confirm && chosen && (
+        <ActionModal
+          title="방문 예약 요청"
+          description="선택한 방문 시간으로 예약이 즉시 확정됩니다. 당일 예약은 불가능하며 방문 시간은 09:00~18:00입니다."
+          idempotent
+          onClose={() => {
+            setConfirm(false);
+            reload();
+          }}
+          onSuccess={(r) => {
+            setConfirm(false);
+            onOpen(r.id);
+          }}
+          build={() => ({
+            workOrderId: target.id,
+            startAt: chosen.startAt,
+            endAt: chosen.endAt,
+            reason: reason.trim() || null,
+          })}
+          execute={bookings.create}
+        >
+          <Info
+            items={[
+              ["작업지시", target.title],
+              ["방문 시작", formatDate(chosen.startAt)],
+              ["방문 종료", formatDate(chosen.endAt)],
+              ["요청 사항", reason || "없음"],
+            ]}
+          />
+        </ActionModal>
+      )}
+    </Card>
+  );
+}

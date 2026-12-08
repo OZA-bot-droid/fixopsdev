@@ -1,6 +1,6 @@
 package com.fixops.asset.location.controller;
 
-import com.fixops.asset.common.security.LocationAuthorization;
+import com.fixops.asset.common.security.AssetAuthorization;
 import com.fixops.asset.location.service.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -12,9 +12,9 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/locations/building-register")
 public class BuildingRegisterController {
-    private final LocationAuthorization auth;
+    private final AssetAuthorization auth;
     private final BuildingUnitImportService service;
-    public BuildingRegisterController(LocationAuthorization auth,BuildingUnitImportService service){this.auth=auth;this.service=service;}
+    public BuildingRegisterController(AssetAuthorization auth,BuildingUnitImportService service){this.auth=auth;this.service=service;}
     public record PreviewRequest(@NotNull @Positive Long organizationId,@NotNull @Positive Long complexId,
                                  @NotNull BuildingRegisterClient.Parcel parcel){}
     public record CommitRequest(@NotNull @Positive Long organizationId,@NotNull @Positive Long complexId,
@@ -22,9 +22,9 @@ public class BuildingRegisterController {
                                 @NotEmpty @Size(max=10000) List<@NotBlank @Size(max=100) String> selectedIds,
                                 @NotNull Boolean confirmedParcel){}
     @PostMapping("/preview")
-    public BuildingRegisterClient.Preview preview(@RequestHeader(value="Authorization",required=false) String bearer,@Valid @RequestBody PreviewRequest req){
+    public BuildingUnitImportService.Preview preview(@RequestHeader(value="Authorization",required=false) String bearer,@Valid @RequestBody PreviewRequest req){
         auth.requireWrite(bearer,req.organizationId(),req.complexId());
-        return service.preview(req.parcel());
+        return service.preview(req.organizationId(),req.complexId(),req.parcel());
     }
     @PostMapping("/commit")
     public BuildingUnitImportService.Result commit(@RequestHeader(value="Authorization",required=false) String bearer,@Valid @RequestBody CommitRequest req){

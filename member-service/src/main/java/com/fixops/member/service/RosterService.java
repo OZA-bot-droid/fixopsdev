@@ -78,6 +78,16 @@ public class RosterService {
         long org=scope(actor,complex);
         return previewInternal(org,complex,job,page,size);
     }
+    @Transactional
+    public Map<String,Object> errors(long actor,long complex,long job,int page,int size){
+        long org=scope(actor,complex);
+        var result=previewInternal(org,complex,job,0,1);
+        if(!"INVALID".equals(result.get("status")))
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");
+        Long total=db.queryForObject("select count(*) from roster_staging_rows where import_job_id=? and validation_status='INVALID'",Long.class,job);
+        var rows=db.queryForList("select row_no,error_code from roster_staging_rows where import_job_id=? and validation_status='INVALID' order by row_no limit ? offset ?",job,size,(long)page*size);
+        return Map.of("total",total,"rows",rows);
+    }
     private Map<String,Object> previewInternal(long org,long complex,long job,int page,int size){
         var rows=db.queryForList("select j.id,j.mode,j.status,j.row_count,j.base_version,j.created_at,j.committed_at from roster_import_jobs j join resident_rosters r on r.id=j.roster_id where j.id=? and j.organization_id=? and r.organization_id=? and r.complex_id=?",job,org,org,complex);
         if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");
@@ -132,6 +142,13 @@ public class RosterService {
                   and not exists(select 1 from roster_staging_rows s where s.import_job_id=? and s.validation_status='VALID'
                   and s.building_no=e.building_no and s.unit_no=e.unit_no and s.contact_lookup_hmac=e.contact_lookup_hmac))
                 """,Boolean.class,rid,job)))throw conflict();
+        // Do not silently replace the identity of an actively linked resident.
+        if(Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select 1 from roster_staging_rows s join roster_entries e
+                on e.roster_id=? and e.building_no=s.building_no and e.unit_no=s.unit_no and e.contact_lookup_hmac=s.contact_lookup_hmac
+                join resident_units u on u.roster_entry_id=e.id and u.status='ACTIVE'
+                where s.import_job_id=? and s.validation_status='VALID' and e.name is distinct from s.resident_name)
+            """,Boolean.class,rid,job)))throw conflict();
         // Missing rows never imply move-out, including FULL imports.
         // Explicit MOVED_OUT rows alone revoke existing resident relationships.
         var affected=db.queryForList("select distinct om.member_id from roster_staging_rows s join roster_entries e on e.roster_id=? and e.building_no=s.building_no and e.unit_no=s.unit_no and e.contact_lookup_hmac=s.contact_lookup_hmac join resident_units u on u.roster_entry_id=e.id and u.status='ACTIVE' join organization_members om on om.id=u.organization_member_id where s.import_job_id=? and s.occupancy_status='MOVED_OUT' order by om.member_id",rid,job);

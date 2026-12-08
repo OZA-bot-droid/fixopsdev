@@ -1,6 +1,14 @@
 import api, { unwrap } from "../../api/client";
 
-import { authHttp, signIn, signOut, refreshAuth } from "../../api/authSession";
+import {
+  authHttp,
+  signIn,
+  signOut,
+  refreshAuth,
+  getGeneration,
+  getSnapshot,
+  acceptProfileName,
+} from "../../api/authSession";
 
 // ======================================================
 // Authentication
@@ -27,6 +35,13 @@ export const logoutAll = () => signOut(true);
 // ======================================================
 
 export const me = async () => unwrap(await api.get("/members/me"));
+export const updateProfile = async (name) => {
+  const generation = getGeneration();
+  const memberId = getSnapshot().user?.id;
+  const member = unwrap(await api.patch("/members/me", { name }));
+  acceptProfileName(member, generation, memberId);
+  return member;
+};
 
 // ======================================================
 // Organization
@@ -35,7 +50,8 @@ export const me = async () => unwrap(await api.get("/members/me"));
 export const applyOrg = async (data) =>
   unwrap(await api.post("/organizations", data));
 
-export const myOrgs = async (signal) => unwrap(await api.get("/organizations/mine", { signal }));
+export const myOrgs = async (signal) =>
+  unwrap(await api.get("/organizations/mine", { signal }));
 
 // ======================================================
 // Platform Admin
@@ -55,10 +71,27 @@ export const decideOrg = async (id, approve, reason) =>
 export const requestEmailVerification = async () =>
   unwrap(await api.post("/members/email-verification/request"));
 export const verifyEmail = async (challengeId, code) =>
-  unwrap(await api.post("/members/email-verification/verify", { challengeId, code }));
+  unwrap(
+    await api.post("/members/email-verification/verify", { challengeId, code }),
+  );
 
-export const myOnboardingInvitations = async () => unwrap(await api.get("/organizations/onboarding-invitations/mine"));
-export const acceptOnboardingInvitation = async id => unwrap(await api.post(`/organizations/onboarding-invitations/${id}/accept`));
-export const listOnboardingInvitations = async (page=0) => unwrap(await api.get("/platform/organizations/onboarding-invitations", {params:{page,size:20}}));
-export const issueOnboardingInvitation = async data => unwrap(await api.post("/platform/organizations/onboarding-invitations",data));
-export const revokeOnboardingInvitation = async id => unwrap(await api.patch(`/platform/organizations/onboarding-invitations/${id}/revoke`));
+export const myOnboardingInvitations = async () =>
+  unwrap(await api.get("/organizations/onboarding-invitations/mine"));
+export const acceptOnboardingInvitation = async (id) =>
+  unwrap(await api.post(`/organizations/onboarding-invitations/${id}/accept`));
+export const listOnboardingInvitations = async (page = 0) =>
+  unwrap(
+    await api.get("/platform/organizations/onboarding-invitations", {
+      params: { page, size: 20 },
+    }),
+  );
+export const issueOnboardingInvitation = async (data) =>
+  unwrap(
+    await api.post("/platform/organizations/onboarding-invitations", data),
+  );
+export const revokeOnboardingInvitation = async (id) =>
+  unwrap(
+    await api.patch(
+      `/platform/organizations/onboarding-invitations/${id}/revoke`,
+    ),
+  );

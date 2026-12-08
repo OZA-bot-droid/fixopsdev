@@ -1,0 +1,326 @@
+import { useState } from "react";
+import { Alert, Button, Card } from "../../../components/ui";
+import { orders } from "../api/workOrderApi";
+import { labels } from "../utils/constants";
+import { sameId, inScope, positive } from "../utils/ids";
+import { formatDate } from "../utils/dateTime";
+import { useQuery } from "../hooks/useQuery";
+import { QueryState } from "../components/QueryState";
+import { State } from "../components/State";
+import { Tabs } from "../components/Tabs";
+import { Info } from "../components/Info";
+import { ActionModal } from "../components/ActionModal";
+import { TechnicianField } from "../components/TechnicianField";
+import { OrderHistory } from "./OrderHistory";
+import { locationName, memberName } from "../utils/displayNames";
+import { RecordForm } from "../components/RecordForm";
+import { WorkOrderTitle } from "../components/WorkOrderTitle";
+import { assetName } from "../utils/assets";
+import { canBookOrder } from "../utils/bookingPermissions";
+import { OrderBookingState } from "../components/OrderBookingState";
+
+export function OrderDetail({ id, ctx, onBack, onOrder, goBooking }) {
+  const q = useQuery(id, (s) => orders.detail(id, s));
+  const [tab, setTab] = useState("basic"),
+    [action, setAction] = useState(null),
+    [tech, setTech] = useState(""),
+    [notice, setNotice] = useState("");
+  function done() {
+    setAction(null);
+    setNotice("작업지시를 갱신했습니다.");
+    q.reload();
+  }
+  const isAdmin = ctx.role === "ADMIN";
+  return (
+    <div className="grid gap-4">
+      <div>
+        <Button variant="secondary" onClick={onBack}>
+          ← 목록으로
+        </Button>
+      </div>
+      {notice && <Alert tone="success">{notice}</Alert>}
+      <QueryState query={q}>
+        {(w) =>
+          !inScope(w, ctx.scope) ||
+          (!isAdmin && !sameId(w.assignedTo, ctx.actor)) ? (
+            <Alert tone="error">
+              현재 업무 범위에 속하지 않는 작업지시입니다.
+            </Alert>
+          ) : (
+            <Card className="grid gap-5 p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs text-fixops-muted">WO-{w.id}</p>
+                  <h2 className="text-xl font-bold">{w.title}</h2>
+                </div>
+                <State value={w.status} />
+              </div>
+              <Tabs
+                items={[
+                  ["basic", "기본 정보"],
+                  ["history", "상태 이력"],
+
+                  // 관리자에게만 배정 이력 표시
+                  ...(isAdmin ? [["assignments", "배정 이력"]] : []),
+
+                  ["schedules", "예약 이력"],
+                ]}
+                value={tab}
+                onChange={setTab}
+              />
+              {tab === "basic" ? (
+                <>
+                  <Info
+                    items={[
+                      [
+                        "작업 위치",
+                        w.locationName || locationName(ctx, w.locationId),
+                      ],
+
+                      [
+                        "담당 기술자",
+                        w.assignedTo
+                          ? w.assignedToName || memberName(ctx, w.assignedTo)
+                          : "미배정",
+                      ],
+
+                      ["우선순위", <State value={w.priority} />],
+
+                      // 예상 소요시간
+                      [
+                        "예상 소요시간",
+                        w.estimatedDurationMinutes != null
+                          ? `${w.estimatedDurationMinutes}분`
+                          : "미설정",
+                      ],
+
+                      // 예약 주체
+                      ["예약 주체", w.bookingOwnerName || "이름 확인 불가"],
+
+                      [
+                        "방문 예약 상태",
+                        <OrderBookingState summary={w.bookingSummary} />,
+                      ],
+
+                      [
+                        [
+                          "CANCELLED",
+                          "REJECTED",
+                          "EXPIRED",
+                          "COMPLETED",
+                        ].includes(w.bookingSummary?.state)
+                          ? "최근 방문 일정"
+                          : "방문 일정",
+
+                        w.bookingSummary?.startAt && w.bookingSummary?.endAt
+                          ? `${formatDate(w.bookingSummary.startAt)} ~ ${formatDate(
+                              w.bookingSummary.endAt,
+                            )}`
+                          : "미등록",
+                      ],
+
+                      isAdmin
+                        ? ["설비 이름", assetName(ctx, w.assetId)]
+                        : ["설비 ID", w.assetId],
+
+                      [
+                        "연관 작업지시",
+
+                        w.relatedWorkOrderId
+                          ? w.relatedWorkOrderTitle ||
+                            `#${w.relatedWorkOrderId}`
+                          : "미지정",
+                      ],
+
+                      [
+                        "등록자",
+                        w.reportedByName || memberName(ctx, w.reportedBy),
+                      ],
+
+                      ["등록일", formatDate(w.createdAt)],
+
+                      ["수정일", formatDate(w.updatedAt)],
+                    ]}
+                  />
+
+                  {/* 신규 예약 종료 안내 */}
+                  {isAdmin &&
+                    w.status === "ASSIGNED" &&
+                    w.bookingSummary?.required === true &&
+                    ["CANCELLED", "REJECTED", "EXPIRED"].includes(
+                      w.bookingSummary?.state,
+                    ) && (
+                      <Alert>
+                        기존 방문 예약이 종료되었습니다. 새 방문 예약을 확정해야
+                        작업을 시작할 수 있습니다.
+                      </Alert>
+                    )}
+
+                  <p className="whitespace-pre-wrap break-words text-sm">
+                    {w.description || "내용 없음"}
+                  </p>
+                </>
+              ) : (
+                <OrderHistory
+                  key={`${id}:${tab}`}
+                  id={id}
+                  tab={tab}
+                  ctx={ctx}
+                  goBooking={goBooking}
+                />
+              )}
+
+              {/* 작업 시작 불가 사유 안내 */}
+              {ctx.role === "TECHNICIAN" &&
+                w.status === "ASSIGNED" &&
+                w.canStartWork !== true && (
+                  <Alert>
+                    {w.workStartUnavailableReason ||
+                      "현재 작업을 시작할 수 없습니다. 최신 정보를 확인해 주세요."}
+                  </Alert>
+                )}
+
+              <div className="flex flex-wrap justify-end gap-2">
+                {isAdmin && ["REPORTED", "ASSIGNED"].includes(w.status) && (
+                  <Button
+                    onClick={() => {
+                      setTech("");
+                      setAction("assign");
+                    }}
+                  >
+                    {w.assignedTo ? "기술자 재배정" : "기술자 배정"}
+                  </Button>
+                )}
+                {canBookOrder(ctx, w) && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => goBooking({ workOrderId: w.id })}
+                  >
+                    방문 예약
+                  </Button>
+                )}
+                {isAdmin &&
+                  ["REPORTED", "ASSIGNED", "IN_PROGRESS"].includes(
+                    w.status,
+                  ) && (
+                    <Button
+                      variant="danger"
+                      onClick={() => setAction("CANCELLED")}
+                    >
+                      작업 취소
+                    </Button>
+                  )}
+                {isAdmin && w.status === "REPORTED" && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => setAction("REJECTED")}
+                  >
+                    작업 반려
+                  </Button>
+                )}
+                {!isAdmin && w.status === "ASSIGNED" && (
+                  <Button
+                    disabled={w.canStartWork !== true}
+                    onClick={() => setAction("IN_PROGRESS")}
+                  >
+                    작업 시작
+                  </Button>
+                )}
+                {!isAdmin && w.status === "IN_PROGRESS" && (
+                  <Button onClick={() => setAction("COMPLETED")}>
+                    작업 완료
+                  </Button>
+                )}
+
+                {/* 완료 또는 취소된 작업지시에서 후속 작업 등록 */}
+                {isAdmin && ["COMPLETED", "CANCELLED"].includes(w.status) && (
+                  <Button onClick={() => setAction("followUp")}>
+                    + 후속 작업지시 등록
+                  </Button>
+                )}
+
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    q.reload();
+                    if (isAdmin) ctx.reloadAssets?.();
+                  }}
+                >
+                  최신 정보 조회
+                </Button>
+              </div>
+              {action && action !== "followUp" && (
+                <ActionModal
+                  key={action}
+                  title={
+                    action === "assign"
+                      ? "기술자 배정 / 재배정"
+                      : `작업 상태 변경 · ${labels[action]}`
+                  }
+                  description={
+                    action === "assign"
+                      ? w.assignedTo
+                        ? "담당 기술자를 변경합니다. 기존 활성 예약이 취소될 수 있습니다."
+                        : "작업을 수행할 담당 기술자를 지정합니다."
+                      : action === "IN_PROGRESS"
+                        ? "작업 시작 조건을 확인한 후 진행 중 상태로 변경합니다."
+                        : action === "COMPLETED"
+                          ? "작업을 완료 처리합니다. 활성 방문 예약이 없어야 합니다."
+                          : action === "CANCELLED"
+                            ? "작업지시를 취소합니다. 기존 활성 예약도 취소됩니다."
+                            : "작업지시 상태를 변경합니다."
+                  }
+                  onClose={() => {
+                    setAction(null);
+                    q.reload();
+                  }}
+                  onSuccess={done}
+                  build={() =>
+                    action === "assign"
+                      ? {
+                          technicianId: positive(tech),
+                          expectedVersion: w.version,
+                        }
+                      : { status: action, expectedVersion: w.version }
+                  }
+                  execute={(body) =>
+                    action === "assign"
+                      ? orders.assign(id, body)
+                      : orders.status(id, body)
+                  }
+                >
+                  {action === "assign" ? (
+                    <TechnicianField
+                      scope={ctx.scope}
+                      value={tech}
+                      onChange={setTech}
+                    />
+                  ) : (
+                    <p className="text-sm">
+                      {w.title}의 상태를 {labels[action]}(으)로
+                      변경하시겠습니까?
+                    </p>
+                  )}
+                </ActionModal>
+              )}
+              {action === "followUp" && (
+                <RecordForm
+                  key={`followUp:${w.id}`}
+                  mode="followUp"
+                  ctx={ctx}
+                  item={w}
+                  onClose={() => setAction(null)}
+                  onSuccess={(result) => {
+                    setAction(null);
+
+                    onOrder(result.id);
+                  }}
+                />
+              )}
+            </Card>
+          )
+        }
+      </QueryState>
+    </div>
+  );
+}

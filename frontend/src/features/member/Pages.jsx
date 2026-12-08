@@ -1,10 +1,22 @@
-import { canApplyOrganization, onboardingIntent, onboardingQuery, onboardingDestination } from "./onboardingPolicy";
+import SessionManagementPanel from "./SessionManagementPanel";
+import EmailFindForm from "./EmailFindForm";
+import MemberPhonePanel from "./MemberPhonePanel";
+import LinkButton from "../../components/ui/LinkButton";
+import {
+  canApplyOrganization,
+  onboardingIntent,
+  onboardingQuery,
+  onboardingDestination,
+} from "./onboardingPolicy";
 import { PlatformOnboardingInvitations } from "./OnboardingInvitations";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
+import MemberDashboardPage from "./MemberDashboardPage";
 import * as api from "./memberApi";
 import MyOrganizationsCard from "./MyOrganizationsCard";
+import PasswordResetForm from "./PasswordResetForm";
+import AccountEditFields from "./AccountEditFields";
 import { explainError as explain } from "../../api/errors";
 import {
   Alert,
@@ -133,7 +145,10 @@ export function LoginPage() {
           </Button>
           <p className="text-center text-[13px]">
             계정이 없으신가요?{" "}
-            <Link to={"/signup" + onboardingQuery(intent)} className="font-semibold text-fixops-primary">
+            <Link
+              to={"/signup" + onboardingQuery(intent)}
+              className="font-semibold text-fixops-primary"
+            >
               회원가입
             </Link>
           </p>
@@ -143,6 +158,7 @@ export function LoginPage() {
           >
             비밀번호를 잊으셨나요?
           </Link>
+          <Link to="/forgot-email" className="text-center text-xs text-fixops-muted">이메일을 잊으셨나요?</Link>
         </div>
       </form>
     </AuthShell>
@@ -180,14 +196,21 @@ export function SignupPage() {
           }
         }}
       >
-        <Field label="서비스 이용 목적" as="select" value={intent} onChange={e=>setIntent(e.target.value)}>
+        <Field
+          label="서비스 이용 목적"
+          as="select"
+          value={intent}
+          onChange={(e) => setIntent(e.target.value)}
+        >
           <option value="">나중에 선택</option>
           <option value="resident">입주민으로 이용</option>
           <option value="member">기술자·조직 구성원으로 이용</option>
           <option value="organization">조직에 FixOps 도입</option>
           <option value="invitation">플랫폼 조직 개설 초대를 받음</option>
         </Field>
-        <p className="text-xs text-fixops-muted">이용 목적 선택은 화면 이동에만 사용되며 권한을 부여하지 않습니다.</p>
+        <p className="text-xs text-fixops-muted">
+          이용 목적 선택은 화면 이동에만 사용되며 권한을 부여하지 않습니다.
+        </p>
         <Field
           label="이메일 주소"
           type="email"
@@ -226,7 +249,10 @@ export function SignupPage() {
         </Button>
         <p className="text-center text-xs">
           이미 계정이 있으신가요?{" "}
-          <Link to={"/login" + onboardingQuery(intent)} className="font-semibold text-fixops-primary">
+          <Link
+            to={"/login" + onboardingQuery(intent)}
+            className="font-semibold text-fixops-primary"
+          >
             로그인
           </Link>
         </p>
@@ -234,16 +260,16 @@ export function SignupPage() {
     </AuthShell>
   );
 }
+export function EmailFindPage() {
+  return <AuthShell title="이메일 찾기" description="인증된 휴대전화 번호로 가입 이메일을 확인하세요."><EmailFindForm /></AuthShell>;
+}
 export function PasswordResetPage() {
   return (
     <AuthShell
       title="비밀번호 재설정"
       description="계정 보안을 위해 인증 후 비밀번호를 변경할 수 있습니다."
     >
-      <Alert>
-        비밀번호 재설정 메일 발송 API가 아직 구현되지 않았습니다. 기능이 준비될
-        때까지 기존 비밀번호로 로그인해 주세요.
-      </Alert>
+      <PasswordResetForm />
       <Link
         to="/login"
         className="mt-8 inline-block text-sm font-semibold text-fixops-primary"
@@ -254,60 +280,9 @@ export function PasswordResetPage() {
   );
 }
 export function MemberHome() {
-  const { user } = useAuth();
-  return (
-    <>
-      <PageHeader
-        title="대시보드"
-        description="조직 운영과 내 계정 상태를 한눈에 확인하세요."
-      />
-      {user?.emailVerified !== true && !user?.platformAdmin && (
-        <div className="mb-5"><Alert>이메일 인증이 필요합니다. <Link to="/email-verification" className="font-semibold underline">이메일 인증하기</Link></Alert></div>
-      )}
-      <div className="grid gap-5 lg:grid-cols-3">
-        {[
-          { name: "내 조직 수", value: user?.memberships?.length || 0 },
-          {
-            name: "플랫폼 권한",
-            value: user?.platformAdmin ? "PLATFORM_ADMIN" : "일반 계정",
-          },
-          { name: "계정 이메일", value: user?.email || "—" },
-        ].map((x) => (
-          <Card key={x.name} className="p-7">
-            <p className="text-sm text-fixops-muted">{x.name}</p>
-            <p className="mt-5 break-all text-xl font-bold">{x.value}</p>
-          </Card>
-        ))}
-      </div>
-      <div className="mt-6 grid gap-5 lg:grid-cols-2">
-        {canApplyOrganization(user) && <Card className="p-7">
-          <h2 className="text-lg font-semibold">서비스 도입</h2>
-          <p className="mt-3 text-sm text-fixops-muted">
-            조직 개설 신청과 내 신청 상태를 관리할 수 있습니다.
-          </p>
-          <Link
-            to="/organizations/apply"
-            className="mt-5 inline-block text-sm font-semibold text-fixops-primary"
-          >
-            서비스 도입 신청 →
-          </Link>
-        </Card>}
-        <Card className="p-7">
-          <h2 className="text-lg font-semibold">계정 설정</h2>
-          <p className="mt-3 text-sm text-fixops-muted">
-            내 프로필과 연결된 조직 정보를 확인합니다.
-          </p>
-          <Link
-            to="/profile"
-            className="mt-5 inline-block text-sm font-semibold text-fixops-primary"
-          >
-            프로필 보기 →
-          </Link>
-        </Card>
-      </div>
-    </>
-  );
+  return <MemberDashboardPage />;
 }
+
 export function OrganizationApply() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -332,63 +307,77 @@ export function OrganizationApply() {
         description="조직 규정과 작업 흐름에 따라 정확히 등록해 주세요."
       />
       <div className="grid items-start gap-7 xl:grid-cols-[minmax(0,735px)_minmax(270px,335px)]">
-        {canApplyOrganization(user) ? <Card className="p-7">
-          <h2 className="text-[19px] font-bold">기본 정보</h2>
-          <form
-            className="mt-8 grid gap-7"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setError("");
-              setMsg("");
-              setPending(true);
-              try {
-                const created = await api.applyOrg({ name: name.trim(), kind });
-                if (kind === "BUILDING" && created?.id != null) {
-                  navigate(`/complexes/register?organizationId=${encodeURIComponent(created.id)}`);
-                  return;
+        {canApplyOrganization(user) ? (
+          <Card className="p-7">
+            <h2 className="text-[19px] font-bold">기본 정보</h2>
+            <form
+              className="mt-8 grid gap-7"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setError("");
+                setMsg("");
+                setPending(true);
+                try {
+                  const created = await api.applyOrg({
+                    name: name.trim(),
+                    kind,
+                  });
+                  if (kind === "BUILDING" && created?.id != null) {
+                    navigate(
+                      `/complexes/register?organizationId=${encodeURIComponent(created.id)}`,
+                    );
+                    return;
+                  }
+                  setMsg(
+                    "조직 개설 신청이 접수되었습니다. 플랫폼 관리자 승인 후 이용할 수 있습니다.",
+                  );
+                  setName("");
+                  reload();
+                } catch (err) {
+                  setError(explain(err));
+                } finally {
+                  setPending(false);
                 }
-                setMsg(
-                  "조직 개설 신청이 접수되었습니다. 플랫폼 관리자 승인 후 이용할 수 있습니다.",
-                );
-                setName("");
-                reload();
-              } catch (err) {
-                setError(explain(err));
-              } finally {
-                setPending(false);
-              }
-            }}
-          >
-            <Field
-              label="조직명"
-              required
-              maxLength={200}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="조직명을 입력하세요"
-            />
-            <Field
-              label="산업 유형"
-              as="select"
-              value={kind}
-              onChange={(e) => setKind(e.target.value)}
+              }}
             >
-              <option value="BUILDING">BUILDING · 공동주택</option>
-              <option value="FACTORY">FACTORY · 공장</option>
-            </Field>
+              <Field
+                label="조직명"
+                required
+                maxLength={200}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="조직명을 입력하세요"
+              />
+              <Field
+                label="산업 유형"
+                as="select"
+                value={kind}
+                onChange={(e) => setKind(e.target.value)}
+              >
+                <option value="BUILDING">BUILDING · 공동주택</option>
+                <option value="FACTORY">FACTORY · 공장</option>
+              </Field>
+              <Alert>
+                조직 개설 신청과 조직 관리 권한 승인은 별도 절차입니다. 공동주택
+                관리권 확인은 담당자 검토가 필요합니다.
+              </Alert>
+              {error && <Alert tone="error">{error}</Alert>}
+              {msg && <Alert tone="success">{msg}</Alert>}
+              <div className="flex justify-end pt-4">
+                <Button type="submit" disabled={pending}>
+                  {pending ? "신청 중…" : "저장 및 계속"}
+                </Button>
+              </div>
+            </form>
+          </Card>
+        ) : (
+          <Card className="p-6">
             <Alert>
-              조직 개설 신청과 조직 관리 권한 승인은 별도 절차입니다. 공동주택
-              관리권 확인은 담당자 검토가 필요합니다.
+              현재 계정은 일반 조직 개설을 신청할 수 없습니다. 플랫폼 관리자의
+              초대를 이용해 주세요.
             </Alert>
-            {error && <Alert tone="error">{error}</Alert>}
-            {msg && <Alert tone="success">{msg}</Alert>}
-            <div className="flex justify-end pt-4">
-              <Button type="submit" disabled={pending}>
-                {pending ? "신청 중…" : "저장 및 계속"}
-              </Button>
-            </div>
-          </form>
-        </Card> : <Card className="p-6"><Alert>현재 계정은 일반 조직 개설을 신청할 수 없습니다. 플랫폼 관리자의 초대를 이용해 주세요.</Alert></Card>}
+          </Card>
+        )}
         <Card className="p-6">
           <h2 className="text-lg font-bold">입력 가이드</h2>
           <p className="mt-4 text-sm leading-6 text-fixops-muted">
@@ -418,7 +407,15 @@ export function OrganizationApply() {
                   <td className={bodyCell}>{x.kind}</td>
                   <td className={bodyCell}>
                     <StatusBadge status={x.status} />
-                    {x.kind === "BUILDING" && x.status === "PENDING_APPROVAL" && <Link className="ml-3 text-fixops-primary underline" to={`/complexes/register?organizationId=${encodeURIComponent(x.id)}`}>단지 등록</Link>}
+                    {x.kind === "BUILDING" &&
+                      x.status === "PENDING_APPROVAL" && (
+                        <LinkButton
+                          to={`/complexes/register?organizationId=${encodeURIComponent(x.id)}`}
+                          className="ml-3"
+                        >
+                          단지 등록
+                        </LinkButton>
+                      )}
                   </td>
                 </tr>
               ))}
@@ -470,7 +467,11 @@ export function PlatformOrganizations() {
       <PageHeader
         title="조직 개설 관리"
         description="플랫폼 관리자가 접수된 조직의 개설 신청을 검토하고 결정합니다."
-        action={<Link to="/platform/complex-managements" className="font-semibold text-fixops-primary underline">단지 관리권 심사</Link>}
+        action={
+          <LinkButton to="/platform/complex-managements" variant="secondary">
+            단지 관리권 심사
+          </LinkButton>
+        }
       />
       {error && (
         <div className="mb-5">
@@ -509,7 +510,12 @@ export function PlatformOrganizations() {
                     <div className="flex gap-2">
                       <Button
                         onClick={() =>
-                          setSelected({ id: x.id, name: x.name, kind: x.kind, approve: true })
+                          setSelected({
+                            id: x.id,
+                            name: x.name,
+                            kind: x.kind,
+                            approve: true,
+                          })
                         }
                       >
                         승인
@@ -541,10 +547,16 @@ export function PlatformOrganizations() {
         open={!!selected}
         title={selected?.approve ? "조직 개설 승인" : "조직 개설 반려"}
         description={`${selected?.name || ""} 조직에 대한 결정을 확인하세요.`}
-        onClose={() => { if (!busy) setSelected(null); }}
+        onClose={() => {
+          if (!busy) setSelected(null);
+        }}
         footer={
           <>
-            <Button variant="secondary" disabled={busy} onClick={() => setSelected(null)}>
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => setSelected(null)}
+            >
               취소
             </Button>
             <Button
@@ -564,7 +576,15 @@ export function PlatformOrganizations() {
         {selected?.approve ? (
           <Alert>
             조직 승인 시 신청자에게 첫 ADMIN 역할이 부여됩니다.
-            {selected.kind === "BUILDING" && <> 공동주택 조직은 단지 관리권 심사를 먼저 완료해야 합니다. <Link to="/platform/complex-managements" className="underline">단지 심사로 이동</Link></>}
+            {selected.kind === "BUILDING" && (
+              <>
+                {" "}
+                공동주택 조직은 단지 관리권 심사를 먼저 완료해야 합니다.{" "}
+                <Link to="/platform/complex-managements" className="underline">
+                  단지 심사로 이동
+                </Link>
+              </>
+            )}
           </Alert>
         ) : (
           <Field
@@ -616,7 +636,7 @@ export function ProfilePage() {
               mt-8 grid gap-6
             "
             >
-              <Field label="이름" value={user?.name || ""} disabled readOnly />
+              <AccountEditFields key={user?.id} kind="profile" user={user} />
 
               <Field
                 label="이메일"
@@ -625,8 +645,17 @@ export function ProfilePage() {
                 readOnly
               />
 
-              <Field label="이메일 인증" value={user?.emailVerified === true ? "인증 완료" : "미인증"} disabled readOnly />
-              {user?.emailVerified !== true && <Link to="/email-verification" className="text-sm font-semibold text-fixops-primary">이메일 인증하기 →</Link>}
+              <Field
+                label="이메일 인증"
+                value={user?.emailVerified === true ? "인증 완료" : "미인증"}
+                disabled
+                readOnly
+              />
+              {user?.emailVerified !== true && (
+                <LinkButton to="/email-verification" variant="primary">
+                  이메일 인증하기
+                </LinkButton>
+              )}
               <Field
                 label="플랫폼 관리자"
                 value={user?.platformAdmin ? "예" : "아니오"}
@@ -643,6 +672,7 @@ export function ProfilePage() {
             </div>
           </Card>
 
+          <Card className="p-7"><MemberPhonePanel key={user?.id} user={user} /></Card>
           <MyOrganizationsCard />
           <Card className="p-7">
             <h2
@@ -653,6 +683,8 @@ export function ProfilePage() {
               계정 보안
             </h2>
 
+            <AccountEditFields key={user?.id} kind="password" user={user} />
+            <SessionManagementPanel />
             <div
               className="
               mt-6 grid gap-6
