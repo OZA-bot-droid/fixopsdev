@@ -105,4 +105,33 @@ public class RosterCrypto {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");
         }
     }
+    // Only masked profile values leave this component through the read API.
+    public String maskedProfile(long member,long version,String field,String ciphertext) {
+        if(ciphertext==null)return null;
+        requireConfigured();
+        byte[] plain=null;
+        try {
+            if(member<=0||version<=0||!Set.of("name","contact").contains(field)||ciphertext.length()>4096)
+                throw new IllegalArgumentException();
+            String[] parts=ciphertext.split(":",-1);
+            if(parts.length!=3||!"v1".equals(parts[0]))throw new IllegalArgumentException();
+            byte[] iv=Base64.getDecoder().decode(parts[1]);
+            byte[] encrypted=Base64.getDecoder().decode(parts[2]);
+            if(iv.length!=12||encrypted.length<17||encrypted.length>416)throw new IllegalArgumentException();
+            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE,new SecretKeySpec(key(encryptionKey),"AES"),new GCMParameterSpec(128,iv));
+            cipher.updateAAD(("household-profile:"+member+":"+version+":"+field).getBytes(StandardCharsets.UTF_8));
+            plain=cipher.doFinal(encrypted);
+            String value=new String(plain,StandardCharsets.UTF_8);
+            if("contact".equals(field)){
+                if(!value.matches("01[016789][0-9]{7,8}"))throw new IllegalArgumentException();
+                return "***-****-"+value.substring(value.length()-4);
+            }
+            if(value.isBlank()||value.length()>100||value.codePoints().anyMatch(Character::isISOControl))throw new IllegalArgumentException();
+            // Mask the entire name; do not expose a one-character name in full.
+            return "***";
+        }catch(java.security.GeneralSecurityException|IllegalArgumentException ex){
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");
+        }finally{if(plain!=null)Arrays.fill(plain,(byte)0);}
+    }
 }
