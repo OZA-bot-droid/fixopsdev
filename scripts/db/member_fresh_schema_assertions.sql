@@ -1,4 +1,4 @@
--- Run ONLY against a disposable database after applying V1..V26.
+-- Run ONLY against a disposable database after applying V1..V27 or later.
 DO $$
 #variable_conflict use_variable
 DECLARE
@@ -92,4 +92,88 @@ BEGIN
     RAISE EXCEPTION 'Delayed previous occupancy event accepted';
   EXCEPTION WHEN check_violation THEN NULL; END;
   RAISE NOTICE 'PASS: fresh schema and household/notification assertions';
+END $$;
+
+-- V27: the previous fixture has a current occupancy at version 2.
+DO $$
+DECLARE
+  v_member bigint; v_org bigint; v_complex bigint; v_roster bigint;
+  v_admin bigint; v_match bigint; v_wrong bigint; v_other_complex bigint; v_other_roster bigint; v_other_entry bigint;
+BEGIN
+  SELECT member_id,organization_id,complex_id INTO STRICT v_member,v_org,v_complex
+    FROM household_accounts WHERE location_id=101001;
+  SELECT id INTO STRICT v_admin FROM members WHERE email='admin@example.invalid';
+  SELECT id INTO STRICT v_roster FROM resident_rosters WHERE organization_id=v_org AND complex_id=v_complex;
+  INSERT INTO roster_entries(roster_id,building_no,unit_no,name,contact_ciphertext,contact_lookup_hmac,status)
+    VALUES (v_roster,'101','1001','Fixture','dummy-cipher','v27-match','ACTIVE') RETURNING id INTO v_match;
+  INSERT INTO roster_entries(roster_id,building_no,unit_no,name,contact_ciphertext,contact_lookup_hmac,status,location_id)
+    VALUES (v_roster,'101','1001','Fixture','dummy-cipher','v27-wrong-location','ACTIVE',101002) RETURNING id INTO v_wrong;
+  INSERT INTO apartment_complexes(display_name,road_address,verification_status)
+    VALUES ('V27 other complex','V27 other address','VERIFIED') RETURNING id INTO v_other_complex;
+  INSERT INTO resident_rosters(complex_id,organization_id) VALUES(v_other_complex,v_org) RETURNING id INTO v_other_roster;
+  INSERT INTO roster_entries(roster_id,building_no,unit_no,name,contact_ciphertext,contact_lookup_hmac,status)
+    VALUES(v_other_roster,'101','1001','Fixture','dummy-cipher','v27-other-complex','ACTIVE') RETURNING id INTO v_other_entry;
+  -- Test placeholders only: SQL constraints do not verify encryption authenticity.
+  BEGIN
+    INSERT INTO household_occupancy_profiles(member_id,occupancy_version,profile_source,name_ciphertext,created_by,updated_by)
+      VALUES(v_member,1,'MANUAL','fixture-encrypted-name',v_admin,v_admin);
+    RAISE EXCEPTION 'Closed occupancy accepted';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN
+    INSERT INTO household_occupancy_profiles(member_id,occupancy_version,profile_source,name_ciphertext,created_by,updated_by)
+      VALUES(v_member,99,'MANUAL','fixture-encrypted-name',v_admin,v_admin);
+    RAISE EXCEPTION 'Nonexistent occupancy accepted';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN
+    INSERT INTO household_occupancy_profiles(member_id,occupancy_version,profile_source,roster_entry_id,name_ciphertext,contact_ciphertext,created_by,updated_by)
+      VALUES(v_member,2,'ROSTER',v_wrong,'fixture-name','fixture-contact',v_admin,v_admin);
+    RAISE EXCEPTION 'Wrong location accepted';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN
+    INSERT INTO household_occupancy_profiles(member_id,occupancy_version,profile_source,roster_entry_id,name_ciphertext,contact_ciphertext,created_by,updated_by)
+      VALUES(v_member,2,'ROSTER',v_other_entry,'fixture-name','fixture-contact',v_admin,v_admin);
+    RAISE EXCEPTION 'Wrong complex accepted';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  UPDATE roster_entries SET status='MOVED_OUT' WHERE id=v_match;
+  BEGIN
+    INSERT INTO household_occupancy_profiles(member_id,occupancy_version,profile_source,roster_entry_id,name_ciphertext,contact_ciphertext,created_by,updated_by)
+      VALUES(v_member,2,'ROSTER',v_match,'fixture-name','fixture-contact',v_admin,v_admin);
+    RAISE EXCEPTION 'Moved-out roster entry accepted';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  UPDATE roster_entries SET status='ACTIVE' WHERE id=v_match;
+  INSERT INTO household_occupancy_profiles(member_id,occupancy_version,profile_source,roster_entry_id,name_ciphertext,contact_ciphertext,created_by,updated_by)
+    VALUES(v_member,2,'ROSTER',v_match,'fixture-name','fixture-contact',v_admin,v_admin);
+  BEGIN
+    INSERT INTO household_occupancy_profiles(member_id,occupancy_version,profile_source,name_ciphertext,created_by,updated_by)
+      VALUES(v_member,2,'MANUAL','fixture-name',v_admin,v_admin);
+    RAISE EXCEPTION 'Duplicate profile accepted';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+  BEGIN
+    UPDATE household_occupancy_profiles SET occupancy_version=1 WHERE member_id=v_member;
+    RAISE EXCEPTION 'Profile identity mutation accepted';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  UPDATE roster_entries SET name='Corrected fixture' WHERE id=v_match;
+  IF NOT EXISTS(SELECT 1 FROM household_occupancy_profiles WHERE member_id=v_member AND name_ciphertext='fixture-name') THEN
+    RAISE EXCEPTION 'Roster correction silently changed profile snapshot';
+  END IF;
+  UPDATE household_occupancies SET ended_at=now() WHERE member_id=v_member AND occupancy_version=2;
+  IF EXISTS(SELECT 1 FROM household_occupancy_profiles WHERE member_id=v_member) THEN
+    RAISE EXCEPTION 'Closed occupancy retained profile';
+  END IF;
+  INSERT INTO household_occupancies(member_id,occupancy_version) VALUES(v_member,3);
+  UPDATE household_accounts SET occupancy_version=3,occupancy_status='PENDING_ACTIVATION' WHERE member_id=v_member;
+  IF EXISTS(SELECT 1 FROM household_occupancy_profiles WHERE member_id=v_member) THEN
+    RAISE EXCEPTION 'New occupancy inherited personal information';
+  END IF;
+  BEGIN
+    INSERT INTO household_occupancy_profiles(member_id,occupancy_version,profile_source,created_by,updated_by)
+      VALUES(v_member,3,'MANUAL',v_admin,v_admin);
+    RAISE EXCEPTION 'Empty profile accepted';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  INSERT INTO household_occupancy_profiles(member_id,occupancy_version,profile_source,name_ciphertext,created_by,updated_by)
+    VALUES(v_member,3,'MANUAL','fixture-manual-name',v_admin,v_admin);
+  IF NOT EXISTS(SELECT 1 FROM household_occupancy_profiles WHERE member_id=v_member AND occupancy_version=3 AND profile_source='MANUAL' AND roster_entry_id IS NULL) THEN
+    RAISE EXCEPTION 'Optional manual profile was not stored';
+  END IF;
+  RAISE NOTICE 'PASS: occupancy profile scope, source, immutability and purge assertions';
 END $$;
