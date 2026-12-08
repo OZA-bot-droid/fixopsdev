@@ -88,3 +88,27 @@ test("linked receipt requires matching form permissions",()=>{
  assert.equal(canReceiveRequest(c,{...r,receivedAt:"date"}),false);
  assert.equal(canReceiveRequest({...c,read:false},r),false);
 });
+
+test("all 128 admin permission combinations preserve independent tab requirements",()=>{
+ const codes=["PART_READ","PART_WRITE","STOCK_READ","STOCK_WRITE","PART_REQUEST_READ","PART_REQUEST_WRITE","PART_REQUEST_APPROVE"];
+ for(let mask=0;mask<128;mask++){
+  const grants=codes.filter((_,index)=>mask&(1<<index));
+  const has=code=>grants.includes(code);
+  const s=scope(grants), expected=[];
+  if(has("PART_READ"))expected.push("list");
+  if(has("PART_WRITE")||(has("PART_READ")&&has("STOCK_WRITE")))expected.push("receive");
+  if(has("STOCK_READ")||(has("PART_READ")&&has("STOCK_WRITE")))expected.push("usage");
+  if(has("STOCK_READ"))expected.push("history");
+  if(has("PART_REQUEST_READ"))expected.push("requests");
+  if(has("PART_REQUEST_WRITE"))expected.push("request");
+  assert.deepEqual(inventoryTabKeys(s),expected,grants.join(","));
+  assert.equal(canAccessInventory(s),expected.length>0);
+  assert.deepEqual(inventoryTabKeys({...s,adminPermissionsLoading:true}),[]);
+  assert.deepEqual(inventoryTabKeys({...s,adminPermissionsError:"offline"}),[]);
+ }
+});
+test("factory workorder permission uses org scope only",()=>{
+ assert.equal(usageCapabilities(scope(["WORKORDER_READ"],{activeOrganizationKind:"FACTORY",activeComplexId:null})).workOrders,true);
+ assert.equal(usageCapabilities(scope(["WORKORDER_READ:30"],{activeOrganizationKind:"FACTORY",activeComplexId:30})).workOrders,false);
+ assert.equal(usageCapabilities(scope(["WORKORDER_READ"],{activeOrganizationId:null,activeOrganizationKind:"FACTORY"})).workOrders,false);
+});

@@ -26,3 +26,14 @@ export function hasAdminPermission(snapshot, permission, complexId = null) {
   const scope = complexId === null ? null : String(complexId);
   return snapshot.permissions.some(grant => grant.code === permission && grant.complexId === scope);
 }
+
+export function adminPermissionScopeKey(active) {
+  if(active?.role!=="ADMIN" || active.organizationId==null || active.membershipId==null
+    || !["BUILDING","FACTORY"].includes(active.organizationKind))return null;
+  return JSON.stringify([String(active.organizationId),String(active.membershipId),active.organizationKind]);
+}
+export function currentAdminPermissionState(state,key,revision) {
+  if(key===null)return {snapshot:null,loading:false,error:""};
+  if(state?.key!==key||state?.revision!==revision)return {snapshot:null,loading:true,error:""};
+  return {snapshot:state.loading||state.error?null:state.snapshot,loading:state.loading,error:state.error};
+}

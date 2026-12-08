@@ -2,7 +2,7 @@ import { useOrganization } from "../../member/OrganizationProvider";
 import { partCapabilities, canSavePartForm } from "../inventoryPermissionPolicy.mjs";
 import { useState } from "react";
 import { Alert, Button, Card, Field } from "../../../components/ui";
-import { createPart, inventoryErrorMessage, listParts, newOperationKey, receiveStock, updatePart, uploadPartImage } from "../inventoryApi";
+import { captureInventoryScope, isCurrentInventoryScope, createPart, inventoryErrorMessage, listParts, newOperationKey, receiveStock, updatePart, uploadPartImage } from "../inventoryApi";
 import { ImagePicker, PartImage, usePrefillRequestImage } from "../inventoryImages";
 import useLoad from "./useLoad";
 import { receiveDiffHint } from "../inventoryUi";
@@ -70,6 +70,7 @@ function NewPartForm({ caps, onDone, prefill, requestDone, onRequestDone }) {
   const [form, setForm] = useState(() => prefill && !prefill.partId
     ? { ...empty, name: prefill.partName, sku: prefill.sku || "", category: prefill.category || "", unit: prefill.unit || "EA", safetyStock: prefill.safetyStock ?? 0, initialQuantity: caps.stock ? prefill.quantity : 0 }
     : empty);
+  const [createdPart, setCreatedPart] = useState(null);
   const [keys, setKeys] = useState(() => ({ part: newOperationKey("part"), receipt: newOperationKey("receipt") }));
   const [images, setImages] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -83,15 +84,19 @@ function NewPartForm({ caps, onDone, prefill, requestDone, onRequestDone }) {
     setError("");
     if (!canSavePartForm(caps,{mode:"new",quantity:Number(form.initialQuantity),requestLinked:!!prefill?.requestId&&!requestDone})) return setError("이 작업을 저장할 권한이 없거나 입고 수량이 올바르지 않습니다.");
     if (!form.sku.trim() || !form.name.trim()) return setError("SKU와 부품명은 필수입니다.");
+    const captured=captureInventoryScope();
     setSaving(true);
     try {
-      const part = await createPart({ sku: form.sku.trim(), name: form.name.trim(), category: form.category || undefined, unit: form.unit || undefined, safetyStock: Number(form.safetyStock) || 0 }, keys.part, images[0]);
+      const part = createdPart ?? await createPart({ sku: form.sku.trim(), name: form.name.trim(), category: form.category || undefined, unit: form.unit || undefined, safetyStock: Number(form.safetyStock) || 0 }, keys.part, images[0]);
+      setCreatedPart(part);
+      if (!isCurrentInventoryScope(captured)) throw new Error("업무 범위가 변경되었습니다. 새 화면에서 다시 확인해 주세요.");
       const qty = Number(form.initialQuantity) || 0;
       // 미등록 부품 요청에서 왔으면 그 요청에 "입고 완료"를 남긴다 (입고 수량이 있을 때만)
       const partRequestId = prefill && !prefill.partId && !requestDone ? prefill.requestId : undefined;
       if (qty > 0) await receiveStock({ partId: part.id, quantity: qty, note: "최초 입고", partRequestId }, keys.receipt);
       if (qty > 0 && partRequestId) onRequestDone();
       onDone(`${part.sku} · ${part.name} 을(를) 등록했습니다${qty > 0 ? ` (입고 ${qty})` : ""}.`);
+      setCreatedPart(null);
       setForm(empty);
       setImages([]);
       setKeys({ part: newOperationKey("part"), receipt: newOperationKey("receipt") });
@@ -105,6 +110,8 @@ function NewPartForm({ caps, onDone, prefill, requestDone, onRequestDone }) {
   return (
     <form onSubmit={submit} className="grid gap-5">
       {error && <Alert tone="error">{error}</Alert>}
+      {createdPart && <Alert>부품 등록은 완료되었습니다. 최초 입고만 같은 요청으로 재시도합니다.</Alert>}
+      <fieldset disabled={saving || !!createdPart} className="grid gap-5">
       <div className="grid gap-5 md:grid-cols-2">
         <Field label="부품명" placeholder="예: 급수 펌프 베어링" value={form.name} onChange={set("name")} />
         <Field label="부품 코드 (SKU)" placeholder="예: PRT-0010" value={form.sku} onChange={set("sku")} />
@@ -117,7 +124,8 @@ function NewPartForm({ caps, onDone, prefill, requestDone, onRequestDone }) {
       <ImagePicker files={images} onChange={setImages} onError={setError} disabled={saving}
         label="부품 사진 (선택, 1장)"
         hint={fromRequest && images.length ? "부품 요청에 첨부된 사진을 불러왔습니다. 필요 없으면 × 로 빼세요." : "부품 모양이나 라벨 사진을 붙이면 기술자가 찾기 쉽습니다."} />
-      <div className="flex justify-end"><Button type="submit" disabled={saving}>{saving ? "저장 중…" : "저장 및 계속"}</Button></div>
+      </fieldset>
+      <div className="flex justify-end"><Button type="submit" disabled={saving}>{saving ? "저장 중…" : createdPart ? "입고 재시도" : "저장 및 계속"}</Button></div>
     </form>
   );
 }
@@ -157,17 +165,20 @@ function ExistingReceiptForm({ caps, onDone, prefill, requestDone, onRequestDone
       return setError("안전 재고는 0 이상의 정수로 입력해 주세요.");
     if (categoryChanged && form.category.trim().length > 64) return setError("분류는 64자까지 입력할 수 있습니다.");
     if (qty === 0 && !safetyChanged && !categoryChanged && !images[0]) return setError("입고 수량을 1 이상 입력하거나, 안전 재고·분류·사진을 바꿔 주세요.");
+    const captured=captureInventoryScope();
     setSaving(true);
     try {
       const partId = Number(form.partId);
       // 사진·안전 재고·분류를 먼저 저장한다. 모두 "값으로 바꾸기"라 입고가 실패해 다시 저장해도 결과가 같다 (입고는 멱등 키로 한 번만)
       if (images[0]) await uploadPartImage(partId, images[0]);
+      if (!isCurrentInventoryScope(captured)) throw new Error("업무 범위가 변경되었습니다.");
       if (safetyChanged || categoryChanged) {
         await updatePart(partId, {
           ...(safetyChanged ? { safetyStock: Number(form.safetyStock) } : {}),
           ...(categoryChanged ? { category: form.category.trim() } : {}),   // 바꾼 것만 보낸다 (PATCH)
         });
       }
+      if (!isCurrentInventoryScope(captured)) throw new Error("업무 범위가 변경되었습니다.");
       const done = [];
       if (qty > 0) {
         const r = await receiveStock({ partId, quantity: qty, note: form.note, partRequestId }, key);

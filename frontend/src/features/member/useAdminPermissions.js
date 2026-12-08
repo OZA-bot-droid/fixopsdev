@@ -1,27 +1,28 @@
 import { useEffect, useState } from "react";
 import api, { unwrap } from "../../api/client";
-import { validateAdminPermissions, hasAdminPermission } from "./adminPermissionPolicy.mjs";
+import { validateAdminPermissions, hasAdminPermission, adminPermissionScopeKey, currentAdminPermissionState } from "./adminPermissionPolicy.mjs";
 
 export function useAdminPermissions(active) {
-  const enabled = active?.role === "ADMIN" && active.organizationId != null && active.membershipId != null;
+  const key=adminPermissionScopeKey(active);
+  const enabled=key!==null;
   const org = active?.organizationId, membership = active?.membershipId, kind = active?.organizationKind;
-  const [state,setState] = useState({snapshot:null,loading:enabled,error:""});
+  const [state,setState] = useState({key:null,revision:-1,snapshot:null,loading:false,error:""});
   const [revision,setRevision] = useState(0);
   useEffect(()=>{
     if (!enabled) return;
     const controller = new AbortController();
-    setState({snapshot:null,loading:true,error:""});
+    setState({key,revision,snapshot:null,loading:true,error:""});
     api.get(`/organizations/${org}/admin-permissions/mine`,{signal:controller.signal})
       .then(unwrap).then(value => {
-        if (!controller.signal.aborted) setState({snapshot:validateAdminPermissions(value,{organizationId:org,membershipId:membership,organizationKind:kind}),loading:false,error:""});
+        if (!controller.signal.aborted) setState({key,revision,snapshot:validateAdminPermissions(value,{organizationId:org,membershipId:membership,organizationKind:kind}),loading:false,error:""});
       }).catch(()=>{
-        if (!controller.signal.aborted) setState({snapshot:null,loading:false,error:"관리자 업무 권한을 확인할 수 없습니다."});
+        if (!controller.signal.aborted) setState({key,revision,snapshot:null,loading:false,error:"관리자 업무 권한을 확인할 수 없습니다."});
       });
     return ()=>controller.abort();
   },[enabled,org,membership,kind,revision]);
   function reloadAdminPermissions(){
     if (!enabled) return;
-    setState({snapshot:null,loading:true,error:""});
+    setState({key,revision,snapshot:null,loading:true,error:""});
     setRevision(v=>v+1);
   }
   useEffect(()=>{
@@ -30,12 +31,13 @@ export function useAdminPermissions(active) {
     window.addEventListener("focus",refresh);
     return ()=>window.removeEventListener("focus",refresh);
   },[enabled,org,membership,kind]);
-  const snapshot = enabled && !state.loading && !state.error ? state.snapshot : null;
+  const current=currentAdminPermissionState(state,key,revision);
+  const snapshot=current.snapshot;
   return {
     adminKind:snapshot?.adminKind ?? null,
     adminPermissions:snapshot?.permissions ?? [],
-    adminPermissionsLoading:enabled && state.loading,
-    adminPermissionsError:enabled ? state.error : "",
+    adminPermissionsLoading:current.loading,
+    adminPermissionsError:current.error,
     hasAdminPermission:(permission,complexId=null)=>hasAdminPermission(snapshot,permission,complexId),
     reloadAdminPermissions
   };

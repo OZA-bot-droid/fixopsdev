@@ -64,7 +64,7 @@ function LayoutContent() {
     complexes, hasAdminPermission, adminPermissionsLoading, adminPermissionsError,
   } = useOrganization();
   const visibleNav = nav.filter((item) =>
-    (item.url !== "/inventory" || canAccessInventory({activeRole,activeOrganizationId,activeComplexId,hasAdminPermission,adminPermissionsLoading,adminPermissionsError})) && canSeeNavigation(
+    (item.url !== "/inventory" || canAccessInventory({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,hasAdminPermission,adminPermissionsLoading,adminPermissionsError})) && canSeeNavigation(
       user,
       item,
       { activeRole, activeOrganizationId, activeOrganizationKind, activeComplexId },

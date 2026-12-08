@@ -1,4 +1,4 @@
-// Tab admission is deliberately conservative until mixed-action screens are split.
+// Shared inventory tab admission and action policy.
 export function inventoryTabKeys(scope) {
   if (scope?.activeOrganizationId == null) return [];
   if (scope.activeRole === "TECHNICIAN") return ["use","request","usages"];
@@ -42,16 +42,16 @@ export function canSavePartForm(c, {mode,quantity,changes=false,requestLinked=fa
 export function usageCapabilities(scope) {
   const part=partCapabilities(scope);
   const technician=scope?.activeRole==="TECHNICIAN" && scope.activeOrganizationId!=null;
-  const admin=scope?.activeRole==="ADMIN";
+  const admin=scope?.activeRole==="ADMIN" && scope.activeOrganizationId!=null;
   const workOrders=technician || Boolean(admin && !scope.adminPermissionsLoading && !scope.adminPermissionsError
     && typeof scope.hasAdminPermission==="function"
     && (scope.activeOrganizationKind==="FACTORY" || scope.activeComplexId!=null)
-    && scope.hasAdminPermission("WORKORDER_READ",scope.activeComplexId??null));
+    && scope.hasAdminPermission("WORKORDER_READ",scope.activeOrganizationKind==="FACTORY"?null:scope.activeComplexId??null));
   return {read:technician||part.history,write:technician||(part.read&&part.stock),workOrders,returnOwn:technician};
 }
 export function canReturnOwnUsage(usage,memberId,capabilities) {
   return Boolean(capabilities?.returnOwn && memberId!=null && usage?.usedById!=null
-    && String(memberId)===String(usage.usedById) && Number(usage.returnable)>0);
+    && String(memberId)===String(usage.usedById) && Number.isSafeInteger(Number(usage.returnable)) && Number(usage.returnable)>0);
 }
 
 export function requestCapabilities(scope) {
