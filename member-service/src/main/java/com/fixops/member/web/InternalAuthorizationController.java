@@ -193,6 +193,7 @@ public class InternalAuthorizationController {
         List<String> permissions=switch(operation){
             case "PART_READ","PART_WRITE","STOCK_READ","STOCK_WRITE" -> List.of(operation);
             case "STOCK_USAGE" -> List.of("STOCK_WRITE");
+            case "PART_DEACTIVATE" -> List.of("PART_WRITE");
             default -> throw denied();
         };
         var result=new LinkedHashMap<String,Object>();
@@ -202,7 +203,7 @@ public class InternalAuthorizationController {
             // Only explicitly permitted operations can be used by technicians.
             // The technician query is a positive, live role+scope decision, not a retry after an ADMIN denial.
             List<Map<String,Object>> technicians=List.of();
-            if(Set.of("PART_READ","STOCK_READ","STOCK_USAGE").contains(operation)){
+            if(Set.of("PART_READ","STOCK_READ","STOCK_USAGE","PART_DEACTIVATE").contains(operation)){
                 technicians=db.queryForList("""
                     select om.id,o.kind from organization_members om
                     join organizations o on o.id=om.organization_id and o.status='ACTIVE'
@@ -220,8 +221,16 @@ public class InternalAuthorizationController {
                 result.put("membershipId",technicians.getFirst().get("id"));
                 result.put("organizationKind",technicians.getFirst().get("kind"));result.put("role","TECHNICIAN");
             }else{
-                if(complex!=null)throw denied();
+                // Inventory grants are organization-scoped. A supplied UI complex is
+                // context only, but must still be a verified active complex of this organization.
                 var d=AdminPermissionPolicy.requireBatch(db,org,member,null,permissions);
+                if(complex!=null){
+                    if(!"BUILDING".equals(d.organizationKind()) || !Boolean.TRUE.equals(db.queryForObject("""
+                        select exists(select 1 from complex_managements cm
+                          join apartment_complexes c on c.id=cm.complex_id and c.verification_status='VERIFIED'
+                          where cm.organization_id=? and cm.complex_id=? and cm.status='ACTIVE')
+                        """,Boolean.class,org,complex)))throw denied();
+                }
                 result.put("membershipId",d.membershipId());result.put("organizationKind",d.organizationKind());
                 result.put("role","ADMIN");result.put("adminKind",d.adminKind());
             }

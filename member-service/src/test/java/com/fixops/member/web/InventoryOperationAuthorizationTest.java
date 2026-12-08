@@ -23,7 +23,9 @@ class InventoryOperationAuthorizationTest {
         when(db.queryForList(contains("with requested as"),eq("PART_WRITE"),isNull(),eq(20L),eq(5L)))
             .thenReturn(List.of(Map.of("membership_id",6L,"kind","BUILDING","is_owner",false)));
         assertDoesNotThrow(()->check("PART_WRITE",null));
-        assertThrows(ResponseStatusException.class,()->check("PART_WRITE",30L));
+        when(db.queryForObject(contains("from complex_managements cm"),eq(Boolean.class),eq(20L),eq(30L))).thenReturn(true);
+        assertDoesNotThrow(()->check("PART_WRITE",30L));
+        assertThrows(ResponseStatusException.class,()->check("PART_WRITE",31L));
         assertThrows(ResponseStatusException.class,()->check("STOCK_WRITE",null));
     }
     @Test void technicianUsageRetainsComplexScope(){
@@ -31,8 +33,17 @@ class InventoryOperationAuthorizationTest {
             .thenReturn(List.of(Map.of("id",6L,"kind","BUILDING")));
         assertDoesNotThrow(()->check("STOCK_USAGE",30L));
         assertDoesNotThrow(()->check("PART_READ",30L));
+        assertDoesNotThrow(()->check("PART_DEACTIVATE",30L));
+        assertThrows(ResponseStatusException.class,()->check("PART_WRITE",30L));
+        assertThrows(ResponseStatusException.class,()->check("PART_DEACTIVATE",31L));
         assertThrows(ResponseStatusException.class,()->check("STOCK_WRITE",30L));
         assertThrows(ResponseStatusException.class,()->check("STOCK_USAGE",31L));
+    }
+    @Test void factoryAdminCannotSupplyComplex(){
+        when(db.queryForList(contains("with requested as"),eq("PART_WRITE"),isNull(),eq(20L),eq(5L)))
+            .thenReturn(List.of(Map.of("membership_id",6L,"kind","FACTORY","is_owner",true)));
+        assertDoesNotThrow(()->check("PART_DEACTIVATE",null));
+        assertThrows(ResponseStatusException.class,()->check("PART_WRITE",30L));
     }
     @Test void unknownOperationAndForeignServiceDenied(){
         assertThrows(ResponseStatusException.class,()->check("WORKORDER_READ",null));

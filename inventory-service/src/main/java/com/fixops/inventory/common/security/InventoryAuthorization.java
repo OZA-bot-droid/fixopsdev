@@ -64,7 +64,7 @@ public class InventoryAuthorization {
 
     /** Operation-specific authorization. Legacy callers are migrated separately. */
     public enum Operation {
-        PART_READ(true), PART_WRITE(false), STOCK_READ(true), STOCK_WRITE(false), STOCK_USAGE(true);
+        PART_READ(true), PART_WRITE(false), PART_DEACTIVATE(true), STOCK_READ(true), STOCK_WRITE(false), STOCK_USAGE(true);
         private final boolean technician;
         Operation(boolean technician) { this.technician = technician; }
     }
@@ -111,7 +111,8 @@ public class InventoryAuthorization {
                 || !operation.name().equals(d.operation()) || !"PERSONAL".equals(d.accountType()))
             throw new OrgAccessDeniedException();
         boolean knownKind = "BUILDING".equals(d.organizationKind()) || "FACTORY".equals(d.organizationKind());
-        boolean admin = knownKind && complex == null && "ADMIN".equals(d.role())
+        boolean admin = knownKind && ("BUILDING".equals(d.organizationKind()) || complex == null)
+                && "ADMIN".equals(d.role())
                 && ("OWNER".equals(d.adminKind()) || "DELEGATED".equals(d.adminKind()));
         boolean technician = operation.technician && "TECHNICIAN".equals(d.role()) && d.adminKind() == null
                 && ("BUILDING".equals(d.organizationKind()) && complex != null
