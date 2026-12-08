@@ -66,7 +66,33 @@ public class AuthService {
     // Household identifier is accepted by the API, but session issuance stays fail closed
     // until every service validates the current occupancy and stale sessions are tested.
     public TokenResult loginHousehold(String loginId,String password,String userAgent) {
-        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_CREDENTIALS");
+        // Public release remains disabled. Credential preparation is used only by the
+        // future occupancy-bound issuance transaction, never as a public success response.
+        throw invalidHouseholdCredentials();
+    }
+
+    private static ResponseStatusException invalidHouseholdCredentials(){
+        return new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_CREDENTIALS");
+    }
+
+    private record HouseholdCredentials(Member member, HouseholdAuthorizationService.Scope scope) {}
+
+    // Caller must own a transaction spanning credential verification and session creation.
+    // Lock member before session rows, consistent with household reset.
+    private HouseholdCredentials verifyHouseholdCredentials(String loginId,String password){
+        var identifier=LoginIdentifier.parse(null,loginId);
+        if(password==null||password.isEmpty()||password.getBytes(StandardCharsets.UTF_8).length>72)
+            throw invalidHouseholdCredentials();
+        Member member=members.lockHouseholdByLoginId(identifier.value()).orElseThrow(AuthService::invalidHouseholdCredentials);
+        if(member.isPersonal()||member.platformAdmin||member.mustChangePassword||!encoder.matches(password,member.passwordHash))
+            throw invalidHouseholdCredentials();
+        try{
+            var scope=householdAuthorization.current(member.id);
+            return new HouseholdCredentials(member,scope);
+        }catch(ResponseStatusException ex){
+            if(ex.getStatusCode().value()==403)throw invalidHouseholdCredentials();
+            throw ex;
+        }
     }
 
     public TokenResult login(String email, String password) {
