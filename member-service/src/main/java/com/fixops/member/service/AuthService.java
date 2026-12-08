@@ -61,6 +61,12 @@ public class AuthService {
         return members.save(new Member(normalized, encoder.encode(password), name.trim(), false));
     }
 
+    // Household identifier is accepted by the API, but session issuance stays fail closed
+    // until every service validates the current occupancy and stale sessions are tested.
+    public TokenResult loginHousehold(String loginId,String password,String userAgent) {
+        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_CREDENTIALS");
+    }
+
     public TokenResult login(String email, String password) {
         return login(email, password, null);
     }
@@ -314,6 +320,7 @@ public class AuthService {
 
     private TokenResult issue(Member member, AuthSession session) {
         requirePersonalAuthentication(member);
+        if(session.occupancyVersion!=null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION");
         Instant now = Instant.now();
         Instant accessExpiry = now.plus(Duration.ofMinutes(accessMinutes));
         if (accessExpiry.isAfter(session.expiresAt)) accessExpiry = session.expiresAt;
