@@ -71,3 +71,6 @@ print('OK: one Compose, one env template, 4 Java Flyway services')
 import subprocess
 import sys
 subprocess.run([sys.executable, str(R / 'scripts/check_member_fresh_schema.py'), '--static-only'], check=True)
+
+# Inventory deployment credential regression checks (synthetic keys only).
+subprocess.run([sys.executable, str(R / 'scripts/test_inventory_credentials.py')], check=True)

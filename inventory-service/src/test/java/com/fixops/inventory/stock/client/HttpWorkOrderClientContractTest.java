@@ -84,7 +84,7 @@ class HttpWorkOrderClientContractTest {
     }
     @Test void neverFollowsRedirect(){
         status.set(307);
-        response.set("{}");
+        response.set(valid(81,20,30,"ASSIGNED"));
         assertThrows(DependencyUnavailableException.class,()->client().findWorkOrder(20,81,caller()));
         assertEquals(1,calls.get());
         assertEquals(0,redirected.get());

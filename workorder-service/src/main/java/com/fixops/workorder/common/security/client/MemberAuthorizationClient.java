@@ -37,7 +37,10 @@ public class MemberAuthorizationClient {
 
         factory.setReadTimeout(Duration.ofSeconds(3));
 
-        this.client = RestClient.builder().baseUrl(url).requestFactory(factory).build();
+        this.client = RestClient.builder().baseUrl(url).requestFactory(factory)
+                .defaultStatusHandler(status -> !status.is2xxSuccessful() && !status.isError(), (request, response) -> {
+                    throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+                }).build();
     }
 
 

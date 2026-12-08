@@ -4,6 +4,7 @@ Usage: python scripts/dev.py init|doctor|db-up|db-down|db-check|env <service>|ru
 """
 from __future__ import annotations
 import argparse, os, pathlib, re, secrets, shutil, subprocess, sys
+from inventory_credentials import RECIPIENTS, MANAGED, validate, scoped_environment, compose_mapping_errors
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 DBS={'member':'member_db','asset':'asset_db','workorder':'workorder_db','inventory':'inventory_db','ai':'ai_db'}
 ROLES={n:f'{n}_app' for n in DBS}
@@ -34,6 +35,7 @@ def init():
             'RABBITMQ_PASSWORD':secrets.token_hex(24),
             }
         for n in DBS:data[n.upper()+'_DB_PASSWORD']=secrets.token_hex(24)
+        for key in RECIPIENTS:data[key]=secrets.token_urlsafe(32)
         template=(ROOT/'.env.example').read_text(encoding='utf-8')
         for k,v in data.items(): template=re.sub(rf'(?m)^{k}=.*$',f'{k}={v}',template)
         CRED.write_text(template,encoding='utf-8')
@@ -54,7 +56,11 @@ def env_for(service,integrate=False):
     if integrate and not src.exists():die('팀장 공유 DB에 맞는 별도 .env를 준비하세요')
     vals=load_env(src)
     host=os.environ.get('INTEGRATION_DB_HOST', '192.168.0.84') if integrate else '127.0.0.1'
-    env=dict(os.environ)
+    required={key for key, recipients in RECIPIENTS.items() if service in recipients}
+    if required:
+        errors=validate(vals,required)
+        if errors:die('; '.join(errors))
+    env=scoped_environment(os.environ,service,vals)
     env['SPRING_PROFILES_ACTIVE']='local'
     env['APP_ENV']='integration' if integrate else 'local'
     env['JWT_PRIVATE_KEY_PATH']=str(KEYS/'private_key.pem')
@@ -233,15 +239,24 @@ def doctor():
     if failed:print('필수 준비 누락:',', '.join(failed));return 1
     return 0
 
+def check_credentials():
+    vals=load_env(CRED)
+    errors=validate(vals)+compose_mapping_errors((ROOT/'compose.yml').read_text(encoding='utf-8'))
+    if errors:die('; '.join(errors))
+    print('OK: Inventory REST credentials and Compose recipient contract')
+
+
 def db_action(action,integrate=False):
     if integrate:die('안전 조치: 통합 DB 기동은 팀장 PC에서 명시적 Compose 명령으로만 수행합니다')
     source=load_env(CRED)
     if any(v.startswith('REPLACE_') for v in source.values()):die('비밀번호를 교체하세요')
     command=['docker','compose','--env-file',str(CRED),'-f',str(ROOT/'compose.yml')]
-    if action=='up':command+=['up','-d']
+    if action=='up':
+        check_credentials()
+        command+=['up','-d']
     elif action=='down':command+=['down']
     else:command+=['ps']
-    run(command,cwd=ROOT)
+    run(command,env={k:v for k,v in os.environ.items() if k.upper() not in MANAGED},cwd=ROOT)
 
 def check_db():
     env=load_env(CRED)
@@ -329,16 +344,17 @@ def launch_python(service, integ):
         )
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('action',choices=['init','doctor','db-up','db-down','db-check','env','run','frontend','python']);p.add_argument('service',nargs='?');p.add_argument('--integration',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('action',choices=['init','doctor','db-up','db-down','db-check','credentials-check','env','run','frontend','python']);p.add_argument('service',nargs='?');p.add_argument('--integration',action='store_true');a=p.parse_args()
     if a.action=='init':init()
     elif a.action=='doctor':sys.exit(doctor())
     elif a.action=='db-up':db_action('up',a.integration)
     elif a.action=='db-down':db_action('down',a.integration)
     elif a.action=='db-check':check_db()
+    elif a.action=='credentials-check':check_credentials()
     elif a.action=='env':print_env(a.service or 'member',a.integration)
     elif a.action=='run':launch_service(a.service or 'member',a.integration)
     elif a.action=='frontend':
         if not (ROOT/'frontend/package-lock.json').is_file():die('frontend/package-lock.json 필요. npm install --package-lock-only 실행 후 커밋')
-        run(['npm','run','dev'],cwd=ROOT/'frontend')
+        run(['npm','run','dev'],env=scoped_environment(os.environ,'frontend',{}),cwd=ROOT/'frontend')
     elif a.action=='python':launch_python(a.service or 'ai',a.integration)
 if __name__=='__main__':main()

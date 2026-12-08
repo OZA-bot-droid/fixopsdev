@@ -73,7 +73,9 @@ public class InventoryAuthorization {
                     .header("X-FixOps-Service", "inventory")
                     .header("X-FixOps-Service-Key", serviceKey)
                     .body(new OperationScope(organizationId, complexId, operation.name()))
-                    .retrieve().body(OperationEnvelope.class);
+                    .retrieve().onStatus(status -> !status.is2xxSuccessful() && !status.isError(), (request, reply) -> {
+                        throw new DependencyUnavailableException("Unexpected Member HTTP status.");
+                    }).body(OperationEnvelope.class);
         } catch (RestClientResponseException e) {
             if (e.getStatusCode().value() == 401) throw new UnauthenticatedException();
             if (e.getStatusCode().value() == 403) throw new OrgAccessDeniedException();

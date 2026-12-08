@@ -65,6 +65,9 @@ public class HttpWorkOrderClient implements WorkOrderClient {
                     .header("X-FixOps-Service-Key", serviceKey)
                     .body(new Scope(organizationId, caller.complexId()))
                     .retrieve()
+                    .onStatus(status -> !status.is2xxSuccessful() && !status.isError(), (request, response) -> {
+                        throw new DependencyUnavailableException("Unexpected WorkOrder HTTP status.");
+                    })
                     .body(Envelope.class);
         } catch (RestClientResponseException e) {          // WorkOrder 가 오류 상태 코드로 답한 경우
             int status = e.getStatusCode().value();
@@ -78,14 +81,13 @@ public class HttpWorkOrderClient implements WorkOrderClient {
                 throw new OrgAccessDeniedException();
             }
             if (status == 400) {
-                log.error("WorkOrder 가 400 을 돌려줌 (Inventory 의 요청 형식 문제). workOrderId={}, body={}",
-                        workOrderId, e.getResponseBodyAsString());
+                log.error("WorkOrder request rejected status=400 workOrderId={}", workOrderId);
             } else {
                 log.warn("WorkOrder 응답 오류 status={} workOrderId={}", status, workOrderId);
             }
             throw new DependencyUnavailableException("WorkOrder 서비스 응답 오류 (" + status + ")");
         } catch (RestClientException e) {                  // 연결 실패, 시간 초과, 응답 해석 실패
-            log.warn("WorkOrder 호출 실패 workOrderId={}: {}", workOrderId, e.getMessage());
+            log.warn("WorkOrder call failed workOrderId={} type={}", workOrderId, e.getClass().getSimpleName());
             throw new DependencyUnavailableException("WorkOrder 서비스에 연결할 수 없습니다.");
         }
 
