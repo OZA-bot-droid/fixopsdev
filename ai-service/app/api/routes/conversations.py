@@ -26,6 +26,7 @@ from app.conversations.access import (
     mask_inaccessible_messages,
     referenced_document_ids,
     resolve_workorder_access,
+    workorder_sources_accessible,
 )
 from app.conversations.service import (
     send_conversation_message,
@@ -475,13 +476,22 @@ async def require_stream_document_access(user, complex_id, access_token, sources
     await require_asset_sources(user, complex_id, access_token, sources)
     await require_document_sources(user, complex_id, access_token, sources)
     decision = await resolve_workorder_access(user, complex_id, access_token, sources)
+    if not workorder_sources_accessible(sources, decision):
+        raise HTTPException(status_code=403, detail="WorkOrder access denied")
     def check_acl():
         message = {"role": "assistant", "sources": sources}
-        with connect_database() as connection:
+        document_ids = referenced_document_ids([message])
+        if any(i > 0 for i in document_ids):
+            with connect_database() as connection:
+                allowed = get_allowed_document_ids(
+                    connection, document_ids=document_ids,
+                    member_id=user.member_id, organization_id=user.organization_id,
+                    complex_id=complex_id, role=user.role,
+                )
+        else:
             allowed = get_allowed_document_ids(
-                connection, document_ids=referenced_document_ids([message]),
-                member_id=user.member_id, organization_id=user.organization_id,
-                complex_id=complex_id, role=user.role,
+                None, document_ids=document_ids, member_id=user.member_id,
+                organization_id=user.organization_id, complex_id=complex_id, role=user.role,
             )
         allowed.add(_INVENTORY_READ)
         allowed.add(_ASSET_READ)

@@ -70,6 +70,9 @@ async def test_workorder_stream_denial_before_delta(monkeypatch, status, code):
     from app.integrations import workorder_authorization
     tech = VerifiedUserContext(member_id=1, organization_id=2, role="TECHNICIAN")
     marker = {"kind": "workorder_item_read", "work_order_ids": [81]}
+    from unittest.mock import Mock
+    db = Mock(side_effect=AssertionError("denied WorkOrder must not open DB"))
+    monkeypatch.setattr(routes, "connect_database", db)
     check = AsyncMock(side_effect=HTTPException(status))
     monkeypatch.setattr(workorder_authorization, "authorize_workorder_items", check)
     async def execute(on_event):
@@ -80,3 +83,29 @@ async def test_workorder_stream_denial_before_delta(monkeypatch, status, code):
     events = [e async for e in stream_agent_response(execute, before_delivery=before, buffer_events=True)]
     assert any(code in e for e in events)
     assert not any("private" in e or "event: delta" in e or "event: done" in e for e in events)
+
+    db.assert_not_called()
+    check.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_workorder_stream_success_then_revocation_without_db(monkeypatch):
+    from unittest.mock import Mock
+    from app.integrations import workorder_authorization
+    tech = VerifiedUserContext(member_id=1, organization_id=2, role="TECHNICIAN")
+    marker = {"kind": "workorder_item_read", "work_order_ids": [81]}
+    check = AsyncMock(side_effect=[None, HTTPException(403)])
+    monkeypatch.setattr(workorder_authorization, "authorize_workorder_items", check)
+    db = Mock(side_effect=AssertionError("WorkOrder-only result must not open DB"))
+    monkeypatch.setattr(routes, "connect_database", db)
+    async def execute(on_event):
+        await on_event("delta", {"text": "unverified raw"})
+        return {"assistant_message": {"content": "verified answer", "sources": []}}
+    async def before():
+        await routes.require_stream_document_access(tech, 3, "fixture", [marker])
+    events = [e async for e in stream_agent_response(execute, before_delivery=before, buffer_events=True)]
+    assert any("event: delta" in e and "verified answer" in e for e in events)
+    assert any("ACCESS_DENIED" in e for e in events)
+    assert not any("event: done" in e or "unverified raw" in e for e in events)
+    db.assert_not_called()
+    assert check.await_count == 2
