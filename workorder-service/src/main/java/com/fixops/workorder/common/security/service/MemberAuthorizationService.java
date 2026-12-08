@@ -74,6 +74,10 @@ public class MemberAuthorizationService {
         return require(bearer, organizationId, complexId, locationId, Set.of(MemberRole.ADMIN, MemberRole.TECHNICIAN, MemberRole.USER));
     }
 
+    public AuthorizationDecision requireReportOperation(String bearer,Long org,Long complex,String operation){
+        return authorizationClient.checkReportOperation(bearer,org,complex,operation);
+    }
+
     public void requireAssignmentTarget(String bearer,Long organizationId,Long complexId,Long technicianId){
         authorizationClient.requireAssignmentTarget(bearer,organizationId,complexId,technicianId);
     }

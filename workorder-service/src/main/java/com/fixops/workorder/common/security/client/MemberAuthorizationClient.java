@@ -148,6 +148,50 @@ public class MemberAuthorizationClient {
         }
     }
 
+    public record ReportOperationScope(Long organizationId,Long complexId,String operation){}
+    public record ReportOperationDecision(Long memberId,Long membershipId,Long organizationId,Long complexId,
+        String organizationKind,com.fixops.workorder.common.security.domain.MemberRole role,Boolean allowed,
+        String accountType,String adminKind,String operation){}
+    public record ReportOperationResponse(Boolean success,ReportOperationDecision data){}
+
+    public AuthorizationDecision checkReportOperation(String bearer,Long org,Long complex,String operation){
+        if(bearer==null||!bearer.startsWith("Bearer ")||bearer.substring(7).isBlank())
+            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+        validateScope(new AuthorizationScope(org,complex,null));
+        if(!"REPORT_READ".equals(operation)&&!"REPORT_MANAGE".equals(operation))
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        if(key==null||key.length()<43)throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        ReportOperationResponse response;
+        try{
+            response=client.post().uri("/internal/authorization/report-operation/check")
+                .header("Authorization",bearer).header("X-FixOps-Service","workorder")
+                .header("X-FixOps-Service-Key",key).body(new ReportOperationScope(org,complex,operation))
+                .retrieve().body(ReportOperationResponse.class);
+        }catch(RestClientResponseException ex){
+            if(ex.getStatusCode().value()==401)throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+            if(ex.getStatusCode().value()==403)throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        }catch(RestClientException ex){throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);}
+        if(response==null||!Boolean.TRUE.equals(response.success())||response.data()==null)
+            throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        return validateReportOperation(response.data(),org,complex,operation);
+    }
+
+    static AuthorizationDecision validateReportOperation(ReportOperationDecision d,Long org,Long complex,String operation){
+        if(d==null||!Boolean.TRUE.equals(d.allowed())||d.memberId()==null||d.memberId()<=0
+            ||d.membershipId()==null||d.membershipId()<=0||!Objects.equals(org,d.organizationId())
+            ||!Objects.equals(complex,d.complexId())||!Objects.equals(operation,d.operation())
+            ||!"PERSONAL".equals(d.accountType())
+            ||!("FACTORY".equals(d.organizationKind())&&complex==null||"BUILDING".equals(d.organizationKind())&&complex!=null))
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        boolean admin=d.role()==com.fixops.workorder.common.security.domain.MemberRole.ADMIN
+            && ("OWNER".equals(d.adminKind())||"DELEGATED".equals(d.adminKind()));
+        boolean tech=d.role()==com.fixops.workorder.common.security.domain.MemberRole.TECHNICIAN
+            && d.adminKind()==null&&"REPORT_READ".equals(operation);
+        if(!admin&&!tech)throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        return new AuthorizationDecision(d.memberId(),d.membershipId(),d.organizationId(),d.role(),true,"PERSONAL",null,complex,null);
+    }
+
     public record AssignmentScope(Long organizationId,Long complexId,Long technicianId){}
     public record AssignmentDecision(Boolean allowed,Long technicianId,Long organizationId,Long complexId){}
     public record AssignmentResponse(Boolean success,AssignmentDecision data){}
