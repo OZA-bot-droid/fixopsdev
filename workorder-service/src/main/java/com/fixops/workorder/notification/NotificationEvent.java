@@ -7,7 +7,10 @@ import java.util.Map;
 
 record NotificationEvent(UUID eventId, Long reportId, Long workOrderId, Long organizationId, Long complexId,
                          Long locationId, Long reporterMemberId, Long reporterOccupancyVersion,
-                         String eventType, Instant occurredAt) {
+                         String eventType, Instant occurredAt, Long assignmentHistoryId, Long assignedTechnicianId) {
+    NotificationEvent(UUID eventId,Long reportId,Long workOrderId,Long organizationId,Long complexId,Long locationId,Long reporterMemberId,Long reporterOccupancyVersion,String eventType,Instant occurredAt){
+        this(eventId,reportId,workOrderId,organizationId,complexId,locationId,reporterMemberId,reporterOccupancyVersion,eventType,occurredAt,null,null);
+    }
     String route(){
         return switch(eventType){
             case "WORK_ORDER_REPORTED" -> "workorder.reported";
@@ -17,13 +20,17 @@ record NotificationEvent(UUID eventId, Long reportId, Long workOrderId, Long org
         };
     }
     Map<String,Object> payload(){
-        if(eventId==null||occurredAt==null||!positive(reportId)||!positive(organizationId)
+        boolean assignment=assignmentHistoryId!=null;
+        if(assignment ? (!positive(assignmentHistoryId)||!positive(assignedTechnicianId)||reportId!=null||!positive(workOrderId)||!"WORK_ORDER_ASSIGNED".equals(eventType)) : (assignedTechnicianId!=null||!positive(reportId)))
+            throw new IllegalArgumentException("Invalid assignment scope");
+        if(eventId==null||occurredAt==null||!positive(organizationId)
             ||!positive(locationId)||!positive(reporterMemberId)||!optional(workOrderId)||!optional(complexId)
             ||!optional(reporterOccupancyVersion)||(reporterOccupancyVersion!=null&&complexId==null))
             throw new IllegalArgumentException("Invalid event scope");
         route();
         Map<String,Object> data=new LinkedHashMap<>();
-        data.put("schemaVersion",1);
+        data.put("schemaVersion",assignment?2:1);
+        if(assignment){data.put("assignmentHistoryId",assignmentHistoryId);data.put("assignedTechnicianId",assignedTechnicianId);}
         data.put("eventId",eventId.toString());
         data.put("reportId",reportId);
         data.put("workOrderId",workOrderId);
