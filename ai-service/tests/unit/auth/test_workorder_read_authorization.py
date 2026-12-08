@@ -342,3 +342,90 @@ def test_workorder_public_projection_and_replay():
     assert result["assistant_message"]["content"] == "private"
     assert result["assistant_message"]["sources"] == []
     assert message["sources"] == markers
+
+
+# Phase 2d-2: staged tools; no live MCP registration.
+from app.agent.tools import workorder_tools as wt
+
+
+def tool_payload(name="get_work_order", **changes):
+    row = dict(id=81, organizationId=2, complexId=3, locationId=5, assetId=6,
+               title="Pump", status="ASSIGNED", priority="HIGH",
+               createdAt="2026-12-09T00:00:00Z", updatedAt="2026-12-09T00:00:00Z",
+               assignedTo=1, description="private") | changes
+    meta = dict(sourceService="workorder", visibility="complex", checkedAt="2026-12-09T00:00:00Z")
+    if name == "get_work_order":
+        return dict(ok=True, data=row, meta=meta | {"resourceId": "81"})
+    return dict(ok=True, data=dict(items=[row], count=1, truncated=False), meta=meta | {"resourceIds": ["81"]})
+
+
+@pytest.mark.parametrize("changes", [{"id": True}, {"id": 82}, {"organizationId": 9},
+    {"complexId": True}, {"complexId": 9}, {"status": "UNKNOWN"}, {"priority": "UNKNOWN"},
+    {"createdAt": "invalid"}, {"assetId": False}, {"title": ""}])
+def test_staged_workorder_rejects_invalid_payload(changes):
+    with pytest.raises(HTTPException) as exc:
+        wt.validate_workorder_result("get_work_order", {"workOrderId": 81}, tool_payload(**changes), 2, 3)
+    assert exc.value.status_code == 503
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("user,name", [(ADMIN, "search_work_orders"), (TECH, "get_my_work_orders"),
+                                      (TECH, "get_work_order"), (ADMIN, "get_work_order")])
+@pytest.mark.parametrize("revoked", [False, True])
+async def test_staged_workorder_checks_and_markers(monkeypatch, user, name, revoked):
+    monkeypatch.setattr(wt, "get_settings", lambda: SimpleNamespace(mcp_tools_enabled=True, mcp_service_key="x"*43))
+    admin = AsyncMock()
+    member = AsyncMock()
+    item = AsyncMock(side_effect=([None, HTTPException(403)] if name == "get_work_order" else [HTTPException(403)]) if revoked else None)
+    transport = AsyncMock(return_value=tool_payload(name))
+    monkeypatch.setattr(wt, "authorize_workorder_admin_read", admin)
+    monkeypatch.setattr(wt, "authorize_document_access", member)
+    monkeypatch.setattr(wt, "authorize_workorder_items", item)
+    monkeypatch.setattr(wt, "invoke_tool", transport)
+    sources = []
+    tools = wt.create_workorder_tools(user=user, complex_id=3, access_token="fixture", sources=sources)
+    assert {t.name for t in tools} == {"get_work_order", "search_work_orders" if user.role == "ADMIN" else "get_my_work_orders"}
+    target = next(t for t in tools if t.name == name)
+    args = {"workOrderId": 81} if name == "get_work_order" else {"limit": 10}
+    if revoked:
+        with pytest.raises(HTTPException) as exc:
+            await target.ainvoke(args)
+        assert exc.value.status_code == 403 and sources == []
+    else:
+        result = json.loads(await target.ainvoke(args))
+        row = result["data"] if name == "get_work_order" else result["data"]["items"][0]
+        assert "assignedTo" not in row and "description" not in row
+        assert sources == ([{"kind": "workorder_read"}] if name == "search_work_orders" else []) + [item_marker([81])]
+    assert transport.await_count == 1
+    assert item.await_count == (2 if name == "get_work_order" else 1)
+    assert item.await_args.kwargs["work_order_ids"] == [81]
+    assert admin.await_count == (2 if name == "search_work_orders" else 0)
+    assert member.await_count == (2 if name == "get_my_work_orders" else 0)
+
+
+@pytest.mark.asyncio
+async def test_staged_workorder_precheck_denies_before_transport(monkeypatch):
+    monkeypatch.setattr(wt, "get_settings", lambda: SimpleNamespace(mcp_tools_enabled=True, mcp_service_key="x"*43))
+    monkeypatch.setattr(wt, "authorize_workorder_items", AsyncMock(side_effect=HTTPException(403)))
+    transport = AsyncMock()
+    monkeypatch.setattr(wt, "invoke_tool", transport)
+    sources = []
+    target = wt.create_workorder_tools(user=TECH, complex_id=3, access_token="fixture", sources=sources)[0]
+    with pytest.raises(HTTPException):
+        await target.ainvoke({"workOrderId": 81})
+    transport.assert_not_awaited()
+    assert not sources
+
+
+@pytest.mark.asyncio
+async def test_staged_empty_technician_list_does_not_publish_unprotected_fact(monkeypatch):
+    monkeypatch.setattr(wt, "get_settings", lambda: SimpleNamespace(mcp_tools_enabled=True, mcp_service_key="x"*43))
+    monkeypatch.setattr(wt, "authorize_document_access", AsyncMock())
+    payload = tool_payload("get_my_work_orders")
+    payload["data"] = {"items": [], "count": 0, "truncated": False}
+    payload["meta"]["resourceIds"] = []
+    monkeypatch.setattr(wt, "invoke_tool", AsyncMock(return_value=payload))
+    sources = []
+    with pytest.raises(HTTPException):
+        await wt.create_workorder_tools(user=TECH, complex_id=3, access_token="fixture", sources=sources)[1].ainvoke({})
+    assert not sources
