@@ -334,10 +334,36 @@ public class InternalAuthorizationController {
         if(!"workorder".equals(service))throw denied();
         var actor=check(service,credential,new Scope(scope.organizationId(),scope.complexId(),null),token);
         if(!(actor.get("data") instanceof Map<?,?> data)||!"ADMIN".equals(data.get("role")))throw denied();
+        requireEligibleAssignmentTarget(scope);
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("allowed",true);
+        result.put("technicianId",scope.technicianId());
+        result.put("organizationId",scope.organizationId());
+        result.put("complexId",scope.complexId());
+        return Api.ok(result);
+    }
+
+    // Authorize the actor and eligible target in one service request. Legacy owner-only endpoint stays separate.
+    @PostMapping("/assignment-operation/check")
+    public ResponseEntity<Map<String,Object>> checkAssignmentOperation(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody AssignmentScope scope,JwtAuthenticationToken token){
+        if(!"workorder".equals(service)||scope==null||scope.technicianId()==null||scope.technicianId()<=0)throw denied();
+        var actor=checkPermissions(service,credential,new PermissionScope(scope.organizationId(),scope.complexId(),List.of("WORKORDER_ASSIGN")),token);
+        if(actor.getBody()==null||!(actor.getBody().get("data") instanceof Map<?,?> data))throw denied();
+        requireEligibleAssignmentTarget(scope);
+        var result=new LinkedHashMap<String,Object>();
+        data.forEach((k,v)->result.put((String)k,v));
+        result.put("technicianId",scope.technicianId());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
+    }
+
+    private void requireEligibleAssignmentTarget(AssignmentScope scope){
         boolean eligible=Boolean.TRUE.equals(db.queryForObject("""
             select exists(select 1 from organization_members om
             join organizations o on o.id=om.organization_id and o.status='ACTIVE'
-            join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified=true
+            join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified=true and not m.platform_admin
             where om.member_id=? and om.organization_id=? and om.status='ACTIVE' and om.role='TECHNICIAN'
             and ((o.kind='FACTORY' and cast(? as bigint) is null) or
               (o.kind='BUILDING' and exists(
@@ -348,11 +374,5 @@ public class InternalAuthorizationController {
               ))))
             """,Boolean.class,scope.technicianId(),scope.organizationId(),scope.complexId(),scope.complexId()));
         if(!eligible)throw denied();
-        Map<String,Object> result=new LinkedHashMap<>();
-        result.put("allowed",true);
-        result.put("technicianId",scope.technicianId());
-        result.put("organizationId",scope.organizationId());
-        result.put("complexId",scope.complexId());
-        return Api.ok(result);
     }
 }

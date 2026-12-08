@@ -269,7 +269,7 @@ public class WorkOrderService {
         WorkOrder workOrder = findWorkOrderForUpdate(id);
 
         // 관리자 인증 및 인가
-        AuthorizationDecision decision = workOrderAuthorization.requireAdmin(bearer, workOrder);
+        AuthorizationDecision decision = workOrderAuthorization.requireAssignmentOperation(bearer, workOrder, dto.getTechnicianId());
 
         Long userId = decision.memberId();
 
@@ -280,8 +280,6 @@ public class WorkOrderService {
         // 기존 배정 가능 상태 검증
         validateAssignableStatus(workOrder);
 
-        // Validate live target membership before any assignment or booking mutation.
-        workOrderAuthorization.requireAssignmentTarget(bearer,workOrder,dto.getTechnicianId());
 
         // 4. 기존 담당 기술자 ID
         Long previousTechnicianId = workOrder.getAssignedTo();

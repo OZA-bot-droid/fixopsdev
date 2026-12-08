@@ -85,4 +85,7 @@ public class MemberAuthorizationService {
     public void requireAssignmentTarget(String bearer,Long organizationId,Long complexId,Long technicianId){
         authorizationClient.requireAssignmentTarget(bearer,organizationId,complexId,technicianId);
     }
+    public AuthorizationDecision requireAssignmentOperation(String bearer,Long org,Long complex,Long technicianId){
+        return authorizationClient.checkAssignmentOperation(bearer,org,complex,technicianId);
+    }
 }

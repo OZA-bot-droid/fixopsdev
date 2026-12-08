@@ -110,4 +110,9 @@ public class WorkOrderAuthorization {
     public void requireAssignmentTarget(String bearer,WorkOrder workOrder,Long technicianId){
         authorizationService.requireAssignmentTarget(bearer,workOrder.getOrganizationId(),workOrder.getComplexId(),technicianId);
     }
+    public AuthorizationDecision requireAssignmentOperation(String bearer,WorkOrder order,Long technicianId){
+        var decision=authorizationService.requireAssignmentOperation(bearer,order.getOrganizationId(),order.getComplexId(),technicianId);
+        if(decision==null||decision.role()!=MemberRole.ADMIN)throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        return decision;
+    }
 }
