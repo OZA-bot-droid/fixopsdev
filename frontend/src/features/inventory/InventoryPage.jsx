@@ -30,6 +30,7 @@ const TABS = {
     { key: "usage", label: "작업별 부품 사용", element: UsageByWorkOrderTab },
     { key: "history", label: "재고 변동 이력", element: StockHistoryTab },
     { key: "requests", label: "부품 요청 관리", element: PartRequestAdminTab },
+    { key: "request", label: "부품 요청 등록", element: PartRequestTab },
   ],
   TECHNICIAN: [
     { key: "use", label: "부품 사용", element: PartUseTab },

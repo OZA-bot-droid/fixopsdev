@@ -12,7 +12,9 @@ export function inventoryTabKeys(scope) {
   const usage=usageCapabilities(scope);
   if (usage.read || usage.write) keys.push("usage");
   if (has("STOCK_READ")) keys.push("history");
-  if (has("PART_REQUEST_READ")) keys.push("requests");
+  const requests=requestCapabilities(scope);
+  if (requests.read) keys.push("requests");
+  if (requests.write) keys.push("request");
   return keys;
 }
 export const canAccessInventory = scope => inventoryTabKeys(scope).length > 0;
@@ -50,4 +52,29 @@ export function usageCapabilities(scope) {
 export function canReturnOwnUsage(usage,memberId,capabilities) {
   return Boolean(capabilities?.returnOwn && memberId!=null && usage?.usedById!=null
     && String(memberId)===String(usage.usedById) && Number(usage.returnable)>0);
+}
+
+export function requestCapabilities(scope) {
+  const part=partCapabilities(scope);
+  const technician=scope?.activeRole==="TECHNICIAN" && scope.activeOrganizationId!=null;
+  const enabled=scope?.activeRole==="ADMIN" && scope.activeOrganizationId!=null
+    && !scope.adminPermissionsLoading && !scope.adminPermissionsError
+    && typeof scope.hasAdminPermission==="function";
+  const has=code=>Boolean(enabled&&scope.hasAdminPermission(code));
+  return {read:technician||part.requests,write:technician||has("PART_REQUEST_WRITE"),
+    partRead:technician||part.read,partWrite:part.write,stockWrite:part.stock,
+    approve:has("PART_REQUEST_APPROVE"),technician};
+}
+export function requiresPartChange(r) {
+  return r?.requestType==="REACTIVATE" ||
+    (r?.requestType==="STOCK" && r.partId!=null && r.quantity===0);
+}
+export function canDecideRequest(c,r,approve) {
+  if(!c.read||!c.approve||!r||!["STOCK","REACTIVATE"].includes(r.requestType))return false;
+  if(approve)return r.status==="REQUESTED" && (!requiresPartChange(r)||c.partWrite);
+  return r.status==="REQUESTED" || (r.status==="APPROVED" && r.requestType==="STOCK" && r.quantity>0 && !r.receivedAt);
+}
+export function canReceiveRequest(c,r) {
+  return Boolean(c.read&&c.stockWrite&&r?.status==="APPROVED"&&r.requestType==="STOCK"
+    && r.quantity>0&&!r.receivedAt&&(r.partId!=null?c.partRead:c.partWrite));
 }

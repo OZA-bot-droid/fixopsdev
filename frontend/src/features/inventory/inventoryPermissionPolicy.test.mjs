@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {inventoryTabKeys,canAccessInventory,partCapabilities,canSavePartForm,usageCapabilities,canReturnOwnUsage} from "./inventoryPermissionPolicy.mjs";
+import {inventoryTabKeys,canAccessInventory,partCapabilities,canSavePartForm,usageCapabilities,canReturnOwnUsage,requestCapabilities,canDecideRequest,canReceiveRequest} from "./inventoryPermissionPolicy.mjs";
 const scope=(permissions=[],extra={})=>({activeRole:"ADMIN",activeOrganizationId:20,activeComplexId:30,hasAdminPermission:(code,complex=null)=>permissions.includes(complex===null?code:code+":"+complex),...extra});
 test("no grants or unavailable grants deny access",()=>{
  assert.equal(canAccessInventory(scope()),false);
@@ -53,4 +53,38 @@ test("save rejects unauthorized side effects before any write",()=>{
  assert.equal(canSavePartForm(receiver,{mode:"existing",quantity:2,changes:true}),false);
  assert.equal(canSavePartForm(receiver,{mode:"existing",quantity:2,requestLinked:true}),false);
  assert.equal(canSavePartForm(partCapabilities(scope(["PART_READ","STOCK_WRITE","PART_REQUEST_READ"])),{mode:"existing",quantity:2,requestLinked:true}),true);
+});
+
+test("request creation and listing are independently admitted",()=>{
+ assert.deepEqual(inventoryTabKeys(scope(["PART_REQUEST_WRITE"])),["request"]);
+ assert.deepEqual(inventoryTabKeys(scope(["PART_REQUEST_READ"])),["requests"]);
+ assert.equal(requestCapabilities(scope(["PART_REQUEST_WRITE"])).partRead,false);
+ assert.equal(requestCapabilities(scope([],{activeRole:"TECHNICIAN"})).write,true);
+ assert.equal(requestCapabilities(scope(["PART_REQUEST_WRITE"],{adminPermissionsLoading:true})).write,false);
+});
+test("ordinary approval, composite approval and cancellation",()=>{
+ const c=requestCapabilities(scope(["PART_REQUEST_READ","PART_REQUEST_APPROVE"]));
+ const ordinary={requestType:"STOCK",partId:1,quantity:2,status:"REQUESTED"};
+ const change={...ordinary,quantity:0};
+ const reactivate={...ordinary,requestType:"REACTIVATE"};
+ assert.equal(canDecideRequest(c,ordinary,true),true);
+ for(const r of [change,reactivate]){
+  assert.equal(canDecideRequest(c,r,true),false);
+  assert.equal(canDecideRequest(c,r,false),true);
+  assert.equal(canDecideRequest({...c,partWrite:true},r,true),true);
+ }
+ assert.equal(canDecideRequest(c,{...ordinary,status:"APPROVED"},false),true);
+ assert.equal(canDecideRequest(c,{...ordinary,status:"APPROVED",receivedAt:"date"},false),false);
+ assert.equal(canDecideRequest(c,{...change,status:"APPROVED"},false),false);
+ assert.equal(canDecideRequest(c,{...ordinary,requestType:"UNKNOWN"},true),false);
+});
+test("linked receipt requires matching form permissions",()=>{
+ const c=requestCapabilities(scope(["PART_REQUEST_READ","PART_READ","STOCK_WRITE"]));
+ const r={requestType:"STOCK",status:"APPROVED",quantity:2,partId:1};
+ assert.equal(canReceiveRequest(c,r),true);
+ assert.equal(canReceiveRequest(c,{...r,partId:null}),false);
+ assert.equal(canReceiveRequest({...c,partWrite:true},{...r,partId:null}),true);
+ assert.equal(canReceiveRequest(c,{...r,quantity:0}),false);
+ assert.equal(canReceiveRequest(c,{...r,receivedAt:"date"}),false);
+ assert.equal(canReceiveRequest({...c,read:false},r),false);
 });
