@@ -19,9 +19,10 @@ class HouseholdLifecycleServiceTest {
  }
  @Test void resetRequiresScopedAdminBeforeMutation(){
   var db=mock(JdbcTemplate.class);var accounts=mock(HouseholdAccountService.class);var asset=mock(AssetUnitClient.class);var encoder=mock(PasswordEncoder.class);var auth=mock(AuthService.class);
-  doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED")).when(accounts).scope(1,2,3);
+  doThrow(new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED")).when(accounts).scope(1,2,3,"HOUSEHOLD_RESET");
   var service=new HouseholdLifecycleService(db,accounts,asset,encoder,auth);
   assertEquals(403,assertThrows(ResponseStatusException.class,()->service.reset(1,2,3,4)).getStatusCode().value());
+  verify(accounts).scope(1,2,3,"HOUSEHOLD_RESET");
   verifyNoInteractions(db,asset,encoder,auth);
  }
 }

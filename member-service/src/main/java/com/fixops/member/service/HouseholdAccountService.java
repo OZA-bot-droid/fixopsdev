@@ -25,24 +25,8 @@ public class HouseholdAccountService {
     private static ResponseStatusException conflict(){return new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");}
     private boolean exists(String sql,Object... args){return Boolean.TRUE.equals(db.queryForObject(sql,Boolean.class,args));}
     // Serialize with management-right changes and roster maintenance.
-    void scope(long actor,long org,long complex){
-        db.queryForList("select id from organizations where id=? for update",org);
-        db.queryForList("select id from apartment_complexes where id=? for update",complex);
-        if(!exists("""
-            select exists(select 1 from organization_members om
-            join members m on m.id=om.member_id
-            join organizations o on o.id=om.organization_id
-            join member_complex_access a on a.organization_member_id=om.id
-            join complex_managements cm on cm.organization_id=o.id and cm.complex_id=a.complex_id
-            join apartment_complexes c on c.id=a.complex_id
-            where om.member_id=? and om.organization_id=? and a.complex_id=?
-            and om.role='ADMIN' and om.status='ACTIVE' and m.account_type='PERSONAL' and m.email_verified
-            and o.kind='BUILDING' and o.status='ACTIVE' and a.access_scope='ADMIN' and a.status='ACTIVE'
-            and cm.status='ACTIVE' and c.verification_status='VERIFIED')
-            """,actor,org,complex))throw denied();
-    }
-    // Granular scope for migrated endpoints. Legacy issuance/reset callers are migrated in e-3.
     void scope(long actor,long org,long complex,String... permissions){
+        if(actor<=0||org<=0||complex<=0||permissions==null||permissions.length==0)throw denied();
         db.queryForList("select id from organizations where id=? for update",org);
         db.queryForList("select id from apartment_complexes where id=? for update",complex);
         AdminPermissionPolicy.require(db,org,actor,complex,permissions);
@@ -54,7 +38,7 @@ public class HouseholdAccountService {
     }
     @Transactional
     public List<Map<String,Object>> list(long actor,long org,long complex,int page,int size){
-        scope(actor,org,complex);
+        scope(actor,org,complex,"HOUSEHOLD_READ");
         return db.queryForList("""
             select h.member_id,h.location_id,h.building_no,h.unit_no,m.login_id,h.occupancy_status,h.occupancy_version,
                    coalesce((select p.profile_source from household_occupancy_profiles p where p.member_id=h.member_id and p.occupancy_version=h.occupancy_version and h.occupancy_status in ('PENDING_ACTIVATION','ACTIVE')),'NONE') as profile_source,
@@ -66,7 +50,7 @@ public class HouseholdAccountService {
     }
     @Transactional
     public Map<String,Object> search(long actor,long org,long complex,int page,int size,String query,String state){
-        scope(actor,org,complex);
+        scope(actor,org,complex,"HOUSEHOLD_READ");
         if(page<0||size<1||size>100||query==null||query.length()>100||state==null||
            !Set.of("ALL","VACANT","PENDING_ACTIVATION","ACTIVE").contains(state))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
@@ -101,7 +85,7 @@ public class HouseholdAccountService {
 
     @Transactional
     public Map<String,Object> generate(long actor,long org,long complex){
-        scope(actor,org,complex);
+        scope(actor,org,complex,"HOUSEHOLD_GENERATE");
         var units=asset.directUnits(org,complex);
         if(units.isEmpty())throw conflict();
         int created=0,skipped=0;
@@ -135,7 +119,7 @@ public class HouseholdAccountService {
     }
     @Transactional
     public Map<String,Object> issue(long actor,long org,long complex,long member,IssueRequest request){
-        scope(actor,org,complex);
+        scope(actor,org,complex,"HOUSEHOLD_ISSUE");
         if(request==null||actor<=0||org<=0||complex<=0||member<=0)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         long expected=HouseholdOccupancyProfileService.decimal(request.expectedOccupancyVersion(),true);
@@ -169,6 +153,12 @@ public class HouseholdAccountService {
             if((!"ROSTER".equals(profileSource)&&(request.rosterEntryId()!=null||request.rosterVersion()!=null))
                 ||(!"MANUAL".equals(profileSource)&&(request.manualName()!=null||request.manualContact()!=null)))
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+            // Base issuance authority does not authorize reading or writing resident PII.
+            // The organization and complex locks acquired above cover these additional checks.
+            if("ROSTER".equals(profileSource))
+                AdminPermissionPolicy.require(db,org,actor,complex,"HOUSEHOLD_PROFILE_WRITE","ROSTER_READ");
+            else if("MANUAL".equals(profileSource))
+                AdminPermissionPolicy.require(db,org,actor,complex,"HOUSEHOLD_PROFILE_WRITE");
             version++;
             db.update("insert into household_occupancies(member_id,occupancy_version) values (?,?)",member,version);
             db.update("update household_accounts set occupancy_status='PENDING_ACTIVATION',occupancy_version=? where member_id=?",version,member);

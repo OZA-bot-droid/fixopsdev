@@ -20,7 +20,9 @@ class HouseholdProfileIssueTest {
     final HouseholdAccountService accounts=spy(new HouseholdAccountService(db,asset,mock(PasswordEncoder.class)));
     @BeforeEach void setup(){
         ReflectionTestUtils.setField(accounts,"profiles",profiles);
-        doNothing().when(accounts).scope(1,2,3);
+        when(db.queryForObject(AdminPermissionPolicy.CHECK,Boolean.class,"HOUSEHOLD_ISSUE",3L,2L,1L)).thenReturn(true);
+        when(db.queryForObject(AdminPermissionPolicy.CHECK,Boolean.class,"HOUSEHOLD_PROFILE_WRITE",3L,2L,1L)).thenReturn(true);
+        when(db.queryForObject(AdminPermissionPolicy.CHECK,Boolean.class,"ROSTER_READ",3L,2L,1L)).thenReturn(true);
         when(db.queryForList(contains("for update of m"),eq(4L),eq(2L),eq(3L))).thenReturn(List.of(Map.of("id",4L)));
         when(asset.resolve(2,3,"101","1001")).thenReturn(Optional.of(5L));
         state("VACANT",0);
@@ -45,16 +47,46 @@ class HouseholdProfileIssueTest {
         order.verify(db).update(contains("insert into household_activation_codes"),eq(4L),eq(1L),anyString(),eq(1L));
     }
     @Test void skipDoesNotLink(){
+        when(db.queryForObject(AdminPermissionPolicy.CHECK,Boolean.class,"HOUSEHOLD_PROFILE_WRITE",3L,2L,1L)).thenReturn(false);
+        when(db.queryForObject(AdminPermissionPolicy.CHECK,Boolean.class,"ROSTER_READ",3L,2L,1L)).thenReturn(false);
         var result=accounts.issue(1,2,3,4,new HouseholdAccountService.IssueRequest("0","VACANT","NONE",null,null));
         assertEquals("NONE",result.get("profileSource"));verifyNoInteractions(profiles);
     }
     @Test void reissuePreservesProfile(){
+        when(db.queryForObject(AdminPermissionPolicy.CHECK,Boolean.class,"HOUSEHOLD_PROFILE_WRITE",3L,2L,1L)).thenReturn(false);
+        when(db.queryForObject(AdminPermissionPolicy.CHECK,Boolean.class,"ROSTER_READ",3L,2L,1L)).thenReturn(false);
         state("PENDING_ACTIVATION",1);
         when(db.queryForObject(contains("from household_occupancies"),eq(Boolean.class),eq(4L),eq(1L))).thenReturn(true);
         when(db.queryForObject(contains("select coalesce"),eq(String.class),eq(4L),eq(1L))).thenReturn("ROSTER");
         assertEquals("ROSTER",accounts.issue(1,2,3,4,new HouseholdAccountService.IssueRequest("1","PENDING_ACTIVATION",null,null,null)).get("profileSource"));
         verifyNoInteractions(profiles);
         verify(db,never()).update(contains("insert into household_occupancies"),any(),any());
+    }
+    @Test void rosterIssueRequiresProfileWrite(){
+        when(db.queryForObject(AdminPermissionPolicy.CHECK,Boolean.class,"HOUSEHOLD_PROFILE_WRITE",3L,2L,1L)).thenReturn(false);
+        assertEquals(403,assertThrows(ResponseStatusException.class,()->accounts.issue(1,2,3,4,roster())).getStatusCode().value());
+        verifyNoInteractions(profiles);
+        verify(db,never()).update(anyString(),any(Object[].class));
+    }
+    @Test void rosterIssueRequiresRosterRead(){
+        when(db.queryForObject(AdminPermissionPolicy.CHECK,Boolean.class,"ROSTER_READ",3L,2L,1L)).thenReturn(false);
+        assertEquals(403,assertThrows(ResponseStatusException.class,()->accounts.issue(1,2,3,4,roster())).getStatusCode().value());
+        verifyNoInteractions(profiles);
+        verify(db,never()).update(anyString(),any(Object[].class));
+    }
+    @Test void manualIssueRequiresProfileWrite(){
+        when(db.queryForObject(AdminPermissionPolicy.CHECK,Boolean.class,"HOUSEHOLD_PROFILE_WRITE",3L,2L,1L)).thenReturn(false);
+        var request=new HouseholdAccountService.IssueRequest("0","VACANT","MANUAL",null,null,"Fixture",null);
+        assertEquals(403,assertThrows(ResponseStatusException.class,()->accounts.issue(1,2,3,4,request)).getStatusCode().value());
+        verifyNoInteractions(profiles);
+        verify(db,never()).update(anyString(),any(Object[].class));
+    }
+    @Test void manualIssueDoesNotRequireRosterRead(){
+        when(db.queryForObject(AdminPermissionPolicy.CHECK,Boolean.class,"ROSTER_READ",3L,2L,1L)).thenReturn(false);
+        var request=new HouseholdAccountService.IssueRequest("0","VACANT","MANUAL",null,null,"Fixture",null);
+        assertEquals("MANUAL",accounts.issue(1,2,3,4,request).get("profileSource"));
+        verify(profiles).linkManual(1,2,3,4,1,5,"101","1001","Fixture",null);
+        verify(db,never()).queryForObject(AdminPermissionPolicy.CHECK,Boolean.class,"ROSTER_READ",3L,2L,1L);
     }
     @Test void mismatchedRosterVersionRejects(){
         var service=new HouseholdOccupancyProfileService(db,crypto);

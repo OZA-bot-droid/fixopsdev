@@ -74,7 +74,7 @@ public class HouseholdLifecycleService {
     }
     @Transactional
     public Map<String,Object> reset(long actor,long org,long complex,long member){
-        accounts.scope(actor,org,complex);
+        accounts.scope(actor,org,complex,"HOUSEHOLD_RESET");
         var rows=db.queryForList("""
             select h.occupancy_status,h.occupancy_version,h.building_no,h.unit_no
             from household_accounts h join members m on m.id=h.member_id
