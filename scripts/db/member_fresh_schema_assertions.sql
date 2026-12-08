@@ -382,3 +382,70 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL; END;
   RAISE NOTICE 'PASS: administrator invitation scope preparation';
 END $$;
+
+
+-- V31: permission preparation is not an effective grant; scope is not a wildcard.
+DO $$
+DECLARE
+    v_org bigint; v_owner bigint; v_complex bigint; v_other bigint; v_invite bigint; v_tech bigint;
+    v_factory bigint; v_factory_owner bigint; v_factory_invite bigint; v_owner_membership bigint;
+BEGIN
+    SELECT id INTO STRICT v_org FROM organizations WHERE name='Fixture building';
+    SELECT id INTO STRICT v_owner FROM members WHERE email='admin@example.invalid';
+    SELECT id INTO STRICT v_complex FROM apartment_complexes WHERE display_name='Fixture complex';
+    SELECT id INTO STRICT v_other FROM apartment_complexes WHERE display_name='V27 other complex';
+    SELECT id INTO STRICT v_owner_membership FROM organization_members WHERE organization_id=v_org AND member_id=v_owner;
+    SELECT id,applicant_id INTO STRICT v_factory,v_factory_owner FROM organizations WHERE name='V28 approved fixture';
+    IF (SELECT count(*) FROM admin_permission_catalog)<>36 OR (SELECT count(*) FROM admin_permission_bundles)<>10 THEN
+        RAISE EXCEPTION 'Permission catalog not seeded';
+    END IF;
+    INSERT INTO invitations(organization_id,email,token_hash,role,created_by,expires_at)
+        VALUES(v_org,'v31-admin@example.invalid','v31-admin-token','ADMIN',v_owner,now()+interval '24 hours') RETURNING id INTO v_invite;
+    INSERT INTO admin_invitation_complex_scopes VALUES(v_invite,v_complex);
+    INSERT INTO admin_invitation_permissions(invitation_id,complex_id,permission_code) VALUES
+        (v_invite,v_complex,'ASSET_READ'),(v_invite,NULL,'STOCK_READ');
+    BEGIN
+        INSERT INTO admin_invitation_permissions(invitation_id,complex_id,permission_code) VALUES(v_invite,NULL,'ASSET_READ');
+        RAISE EXCEPTION 'Complex permission accepted without complex';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    BEGIN
+        INSERT INTO admin_invitation_permissions(invitation_id,complex_id,permission_code) VALUES(v_invite,v_complex,'STOCK_READ');
+        RAISE EXCEPTION 'Organization permission disguised as complex permission';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    BEGIN
+        INSERT INTO admin_invitation_permissions(invitation_id,complex_id,permission_code) VALUES(v_invite,v_other,'ASSET_READ');
+        RAISE EXCEPTION 'Unassigned complex permission accepted';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    BEGIN
+        INSERT INTO admin_invitation_permissions(invitation_id,complex_id,permission_code) VALUES(v_invite,NULL,'STOCK_READ');
+        RAISE EXCEPTION 'Duplicate organization permission accepted';
+    EXCEPTION WHEN unique_violation THEN NULL; END;
+    BEGIN
+        INSERT INTO admin_invitation_permissions(invitation_id,complex_id,permission_code) VALUES(v_invite,NULL,'ADMIN_INVITE');
+        RAISE EXCEPTION 'Unknown or reserved permission accepted';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    DELETE FROM admin_invitation_complex_scopes WHERE invitation_id=v_invite AND complex_id=v_complex;
+    IF EXISTS(SELECT 1 FROM admin_invitation_permissions WHERE invitation_id=v_invite AND complex_id=v_complex)
+       OR NOT EXISTS(SELECT 1 FROM admin_invitation_permissions WHERE invitation_id=v_invite AND complex_id IS NULL AND permission_code='STOCK_READ') THEN
+        RAISE EXCEPTION 'Scope deletion did not isolate dependent permissions';
+    END IF;
+    UPDATE invitations SET revoked_at=now() WHERE id=v_invite;
+    BEGIN
+        INSERT INTO admin_invitation_permissions(invitation_id,complex_id,permission_code) VALUES(v_invite,NULL,'PART_READ');
+        RAISE EXCEPTION 'Revoked invitation permission accepted';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    INSERT INTO invitations(organization_id,email,token_hash,role,created_by,expires_at)
+        VALUES(v_factory,'v31-factory@example.invalid','v31-factory-token','ADMIN',v_factory_owner,now()+interval '24 hours') RETURNING id INTO v_factory_invite;
+    INSERT INTO admin_invitation_permissions(invitation_id,complex_id,permission_code) VALUES(v_factory_invite,NULL,'ASSET_READ');
+    BEGIN
+        INSERT INTO admin_invitation_permissions(invitation_id,complex_id,permission_code) VALUES(v_factory_invite,NULL,'ROSTER_READ');
+        RAISE EXCEPTION 'Factory accepted residential permission';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    BEGIN
+        INSERT INTO organization_member_permissions(organization_member_id,complex_id,permission_code,granted_by)
+            VALUES(v_owner_membership,NULL,'STOCK_READ',v_owner);
+        RAISE EXCEPTION 'Effective grants enabled before complete authorization';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    IF EXISTS(SELECT 1 FROM organization_member_permissions) THEN RAISE EXCEPTION 'Effective permissions must remain empty'; END IF;
+    RAISE NOTICE 'PASS: administrator permission catalog and preparation scope';
+END $$;

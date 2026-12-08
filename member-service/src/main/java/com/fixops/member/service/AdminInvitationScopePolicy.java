@@ -36,8 +36,9 @@ final class AdminInvitationScopePolicy {
         return db.queryForList("select complex_id from admin_invitation_complex_scopes where invitation_id=? order by complex_id",Long.class,invitation);
     }
     static void replace(JdbcTemplate db,long invitation,List<Long> ids){
-        db.update("delete from admin_invitation_complex_scopes where invitation_id=?",invitation);
-        for(long id:ids)if(db.update("insert into admin_invitation_complex_scopes(invitation_id,complex_id) values (?,?)",invitation,id)!=1)
+        var existing=load(db,invitation);
+        for(long id:existing)if(!ids.contains(id))db.update("delete from admin_invitation_complex_scopes where invitation_id=? and complex_id=?",invitation,id);
+        for(long id:ids)if(!existing.contains(id)&&db.update("insert into admin_invitation_complex_scopes(invitation_id,complex_id) values (?,?)",invitation,id)!=1)
             throw new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");
     }
     private static ResponseStatusException invalid(){return new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");}
