@@ -83,6 +83,7 @@ export function canUseOrganizationFeature(
   );
   return Boolean(
     m &&
+    !(m.organizationKind === "BUILDING" && m.role === "USER") &&
     (!roles || roles.includes(m.role)) &&
     (!buildingOnly || m.organizationKind === "BUILDING"),
   );

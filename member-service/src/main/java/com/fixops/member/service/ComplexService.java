@@ -127,220 +127,44 @@ public class ComplexService {
     }
     @Transactional(readOnly=true)
     public List<Map<String,Object>> mine(long actor,long org){
-        return db.queryForList("select c.id,c.kapt_code,c.display_name,c.road_address,a.access_scope from member_complex_access a join organization_members om on om.id=a.organization_member_id join organizations o on o.id=om.organization_id join apartment_complexes c on c.id=a.complex_id join complex_managements m on m.complex_id=c.id and m.organization_id=om.organization_id and m.status='ACTIVE' where om.member_id=? and om.organization_id=? and om.status='ACTIVE' and o.status='ACTIVE' and a.status='ACTIVE' and c.verification_status='VERIFIED' and ((om.role='ADMIN' and a.access_scope='ADMIN') or (om.role='TECHNICIAN' and a.access_scope='TECHNICIAN') or (om.role='USER' and a.access_scope='RESIDENT')) order by c.id",actor,org);
-    }
-    // 로그인한 사용자의 본인 세대 정보 조회
-    @Transactional(readOnly = true)
-    public List<Map<String, Object>> findMyResidentUnits(long actor, long org, long complexId) {
-        // 리턴 값
-        // 참조 테이블 - resident_units, roster_entries
-        // location_id - 세대의 고유 장소 ID
-        // building_no - 아파트 동 번호
-        // unit_no     - 아파트 호수
-
-        // 1. 입력값 검증
-        if (actor <= 0 || org <= 0 || complexId <= 0) {
-
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "INVALID_INPUT");
-        }
-
-
-        // 2. 조직 및 단지 접근 권한 검증
-        if (!exists("""
-                            SELECT EXISTS (
-                                SELECT 1
-                            
-                                FROM member_complex_access mca
-                            
-                                JOIN organization_members om
-                                    ON om.id = mca.organization_member_id
-                            
-                                JOIN organizations o
-                                    ON o.id = om.organization_id
-                            
-                                JOIN members m
-                                    ON m.id = om.member_id
-                            
-                                JOIN apartment_complexes c
-                                    ON c.id = mca.complex_id
-                            
-                                JOIN complex_managements cm
-                                    ON cm.complex_id = mca.complex_id
-                                    AND cm.organization_id = om.organization_id
-                            
-                                WHERE om.member_id = ?
-                                    AND om.organization_id = ?
-                                    AND mca.complex_id = ?
-                            
-                                    AND om.role = 'USER'
-                                    AND om.status = 'ACTIVE'
-                            
-                                    AND o.kind = 'BUILDING'
-                                    AND o.status = 'ACTIVE'
-                            
-                                    AND m.email_verified = TRUE
-                            
-                                    AND mca.access_scope = 'RESIDENT'
-                                    AND mca.status = 'ACTIVE'
-                            
-                                    AND cm.status = 'ACTIVE'
-                                    AND c.verification_status = 'VERIFIED'
-                            )
-                            """, actor, org, complexId)) {
-
-            throw denied();
-        }
-
-
-        // 3. 본인의 활성 세대 정보 조회
-        // 동 번호 → 호수 → 장소 ID 기준 자연수 오름차순 정렬
+        // Personal staff access only. Household context is supplied by the authenticated household scope.
         return db.queryForList("""
-                                       WITH units AS (
-                                           SELECT DISTINCT
-                                               ru.location_id,
-                                               e.building_no,
-                                               e.unit_no
-                                       
-                                           FROM member_complex_access mca
-                                       
-                                           JOIN organization_members om
-                                               ON om.id = mca.organization_member_id
-                                       
-                                           JOIN resident_units ru
-                                               ON ru.organization_member_id =
-                                                   mca.organization_member_id
-                                               AND ru.complex_id = mca.complex_id
-                                       
-                                           JOIN roster_entries e
-                                               ON e.id = ru.roster_entry_id
-                                       
-                                           JOIN resident_rosters r
-                                               ON r.id = e.roster_id
-                                       
-                                           JOIN organizations o
-                                               ON o.id = om.organization_id
-                                       
-                                           JOIN members m
-                                               ON m.id = om.member_id
-                                       
-                                           JOIN apartment_complexes c
-                                               ON c.id = mca.complex_id
-                                       
-                                           JOIN complex_managements cm
-                                               ON cm.complex_id = mca.complex_id
-                                               AND cm.organization_id = om.organization_id
-                                       
-                                           WHERE om.member_id = ?
-                                               AND om.organization_id = ?
-                                               AND mca.complex_id = ?
-                                       
-                                               AND om.role = 'USER'
-                                               AND om.status = 'ACTIVE'
-                                       
-                                               AND o.kind = 'BUILDING'
-                                               AND o.status = 'ACTIVE'
-                                       
-                                               AND m.email_verified = TRUE
-                                       
-                                               AND mca.access_scope = 'RESIDENT'
-                                               AND mca.status = 'ACTIVE'
-                                       
-                                               AND ru.status = 'ACTIVE'
-                                               AND e.status = 'ACTIVE'
-                                               AND r.status = 'ACTIVE'
-                                       
-                                               AND cm.status = 'ACTIVE'
-                                               AND c.verification_status = 'VERIFIED'
-                                       
-                                               AND r.organization_id = om.organization_id
-                                               AND r.complex_id = mca.complex_id
-                                       ),
-                                       
-                                       -- 정렬에 사용할 동·호수 문자열 생성
-                                       -- 앞뒤 공백 및 동·호 접미사 제거
-                                       normalized_units AS (
-                                           SELECT
-                                               location_id,
-                                               building_no,
-                                               unit_no,
-                                       
-                                               TRIM(
-                                                   REGEXP_REPLACE(
-                                                       TRIM(building_no), '동$', ''
-                                                   )
-                                               ) AS building_sort,
-                                       
-                                               TRIM(
-                                                   REGEXP_REPLACE(
-                                                       TRIM(unit_no), '호$', ''
-                                                   )
-                                               ) AS unit_sort
-                                       
-                                           FROM units
-                                       )
-                                       
-                                       -- 기존 API 반환 데이터 유지
-                                       SELECT
-                                           location_id,
-                                           building_no,
-                                           unit_no
-                                       
-                                       FROM normalized_units
-                                       
-                                       ORDER BY
-                                       
-                                           -- 1. 정규화 후 빈 동 번호는 마지막에 배치
-                                           CASE
-                                               WHEN building_sort = '' THEN 1
-                                               ELSE 0
-                                           END ASC,
-                                       
-                                           -- 2. 동 번호 자연수 오름차순 정렬
-                                           ARRAY(
-                                               SELECT
-                                                   CASE
-                                                       WHEN token[1] ~ '^[0-9]+$'
-                                                           THEN '0' || LPAD(token[1], 40, '0')
-                                                       ELSE '1' || LOWER(token[1])
-                                                   END
-                                       
-                                               FROM REGEXP_MATCHES(
-                                                   building_sort,
-                                                   '([0-9]+|[^0-9]+)',
-                                                   'g'
-                                               ) WITH ORDINALITY AS parts(token, position)
-                                       
-                                               ORDER BY position
-                                           ) COLLATE "C" ASC,
-                                       
-                                           -- 3. 정규화 후 빈 호수는 동일 동 내에서 마지막에 배치
-                                           CASE
-                                               WHEN unit_sort = '' THEN 1
-                                               ELSE 0
-                                           END ASC,
-                                       
-                                           -- 4. 호수 자연수 오름차순 정렬
-                                           ARRAY(
-                                               SELECT
-                                                   CASE
-                                                       WHEN token[1] ~ '^[0-9]+$'
-                                                           THEN '0' || LPAD(token[1], 40, '0')
-                                                       ELSE '1' || LOWER(token[1])
-                                                   END
-                                       
-                                               FROM REGEXP_MATCHES(
-                                                   unit_sort,
-                                                   '([0-9]+|[^0-9]+)',
-                                                   'g'
-                                               ) WITH ORDINALITY AS parts(token, position)
-                                       
-                                               ORDER BY position
-                                           ) COLLATE "C" ASC,
-                                       
-                                           -- 5. 동·호수 정렬값이 동일하면 장소 ID 기준 정렬
-                                           location_id ASC
-                                       
-                                       """, actor, org, complexId);
+            select c.id,c.kapt_code,c.display_name,c.road_address,a.access_scope
+            from member_complex_access a
+            join organization_members om on om.id=a.organization_member_id
+            join members u on u.id=om.member_id and u.account_type='PERSONAL' and u.email_verified=true
+            join organizations o on o.id=om.organization_id and o.kind='BUILDING'
+            join apartment_complexes c on c.id=a.complex_id
+            join complex_managements m on m.complex_id=c.id and m.organization_id=om.organization_id and m.status='ACTIVE'
+            where om.member_id=? and om.organization_id=? and om.status='ACTIVE' and o.status='ACTIVE'
+              and a.status='ACTIVE' and c.verification_status='VERIFIED'
+              and om.role in ('ADMIN','TECHNICIAN') and a.access_scope=om.role
+            order by c.id
+            """,actor,org);
+    }
+
+    /** Only the current authenticated household may read its single fixed UNIT; never use roster data as authority. */
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> findMyResidentUnits(long actor,long org,long complexId,long version){
+        if(actor<=0||org<=0||complexId<=0||version<=0)throw denied();
+        var rows=db.queryForList("""
+            select h.location_id,h.building_no,h.unit_no
+            from household_accounts h
+            join members m on m.id=h.member_id and m.account_type='HOUSEHOLD'
+            join organization_members om on om.member_id=h.member_id and om.organization_id=h.organization_id
+            join organizations o on o.id=h.organization_id
+            join apartment_complexes c on c.id=h.complex_id
+            join complex_managements cm on cm.organization_id=h.organization_id and cm.complex_id=h.complex_id
+            join household_occupancies ho on ho.member_id=h.member_id and ho.occupancy_version=h.occupancy_version
+            where h.member_id=? and h.organization_id=? and h.complex_id=? and h.occupancy_version=?
+              and h.occupancy_status='ACTIVE' and ho.ended_at is null
+              and not m.platform_admin and not m.must_change_password
+              and om.role='USER' and om.status='ACTIVE'
+              and o.kind='BUILDING' and o.status='ACTIVE'
+              and c.verification_status='VERIFIED' and cm.status='ACTIVE'
+            """,actor,org,complexId,version);
+        if(rows.size()!=1)throw denied();
+        return rows;
     }
 
     @Transactional(readOnly=true)
@@ -352,6 +176,7 @@ public class ComplexService {
             from organization_members om join members m on m.id=om.member_id
             left join member_complex_access a on a.organization_member_id=om.id and a.complex_id=?
             where om.organization_id=? and om.status='ACTIVE' and om.role in ('ADMIN','TECHNICIAN')
+            and m.account_type='PERSONAL'
             order by om.id limit ? offset ?
             """,complex,org,size,(long)page*size);
     }
@@ -362,12 +187,12 @@ public class ComplexService {
         lockComplex(complex);
         if(!exists("select exists(select 1 from complex_managements where complex_id=? and organization_id=? and status='ACTIVE')",complex,org))throw denied();
         if(!exists("select exists(select 1 from organization_members om join member_complex_access a on a.organization_member_id=om.id where om.organization_id=? and om.member_id=? and om.role='ADMIN' and om.status='ACTIVE' and a.complex_id=? and a.access_scope='ADMIN' and a.status='ACTIVE')",org,actor,complex))throw denied();
-        var rows=db.queryForList("select id,role from organization_members where organization_id=? and member_id=? and status='ACTIVE'",org,target);
+        var rows=db.queryForList("select om.id,om.role from organization_members om join members m on m.id=om.member_id where om.organization_id=? and om.member_id=? and om.status='ACTIVE' and m.account_type='PERSONAL'",org,target);
         if(rows.isEmpty())throw missing();
         var row=rows.getFirst();
         String role=(String)row.get("role");
-        // Resident scope must be established by the verified resident-enrollment workflow.
-        if(grant&&!Set.of("ADMIN","TECHNICIAN").contains(role))throw denied();
+        // Only personal staff may receive or lose these grants; household lifecycle owns household access.
+        if(!Set.of("ADMIN","TECHNICIAN").contains(role))throw denied();
         if(!grant&&"ADMIN".equals(role)&&db.queryForObject("select count(*) from member_complex_access a join organization_members om on om.id=a.organization_member_id where a.complex_id=? and a.status='ACTIVE' and a.access_scope='ADMIN' and om.organization_id=? and om.role='ADMIN' and om.status='ACTIVE'",Long.class,complex,org)<=1)throw conflict();
         if(grant)db.update("insert into member_complex_access(organization_member_id,complex_id,access_scope,status) values (?,?,?,'ACTIVE') on conflict(organization_member_id,complex_id) do update set access_scope=excluded.access_scope,status='ACTIVE'",row.get("id"),complex,role);
         else db.update("update member_complex_access set status='REVOKED' where organization_member_id=? and complex_id=?",row.get("id"),complex);

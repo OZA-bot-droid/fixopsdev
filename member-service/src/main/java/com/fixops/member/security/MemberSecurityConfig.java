@@ -75,8 +75,8 @@ public class MemberSecurityConfig {
                 .addFilterAfter(sessionFilter, BearerTokenAuthenticationFilter.class)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
+                        .requestMatchers("/resident-enrollments", "/resident-enrollments/**").denyAll()
                         .requestMatchers(HttpMethod.POST, "/members/household/activate", "/members/signup", "/members/login", "/members/refresh", "/members/clear-cookie", "/members/password/reset/request", "/members/password/reset/verify", "/members/password/reset/confirm", "/members/email/find/request", "/members/email/find/verify").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/resident-enrollments/verification-methods").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/info").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e.authenticationEntryPoint(entry).accessDeniedHandler(denied))

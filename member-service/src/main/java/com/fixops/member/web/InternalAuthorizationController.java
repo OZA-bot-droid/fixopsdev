@@ -64,7 +64,7 @@ public class InternalAuthorizationController {
         long member=Long.parseLong(token.getName());
         Object accountType=token.getToken().getClaims().getOrDefault("account_type","PERSONAL");
         if("HOUSEHOLD".equals(accountType)) {
-            // Release gate stays closed until all public admission controls are ready.
+            // Release gate remains in force; no expansion of household service admission here.
             if(!HOUSEHOLD_AUTHORIZATION_ENABLED)throw denied();
             return householdDecision(service,member,scope,token);
         }
@@ -80,22 +80,15 @@ public class InternalAuthorizationController {
         String role=(String)row.get("role");
         if(!Set.of("ADMIN","TECHNICIAN","USER").contains(role))throw denied();
         if("BUILDING".equals(row.get("kind"))){
-            if(scope.complexId()==null)throw denied();
+            // A personal account can never acquire residential access from a roster or a legacy link.
+            if(!Set.of("ADMIN","TECHNICIAN").contains(role)||scope.complexId()==null)throw denied();
             boolean allowed=Boolean.TRUE.equals(db.queryForObject("""
                 select exists(select 1 from member_complex_access a
                 join complex_managements cm on cm.complex_id=a.complex_id and cm.status='ACTIVE'
                 join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
                 where a.organization_member_id=? and a.complex_id=? and cm.organization_id=? and a.status='ACTIVE' and a.access_scope=?)
-                """,Boolean.class,membership,scope.complexId(),scope.organizationId(),"USER".equals(role)?"RESIDENT":role));
+                """,Boolean.class,membership,scope.complexId(),scope.organizationId(),role));
             if(!allowed)throw denied();
-            if("USER".equals(role)){
-                if(scope.locationId()==null||!Boolean.TRUE.equals(db.queryForObject("""
-                    select exists(select 1 from resident_units u join roster_entries e on e.id=u.roster_entry_id
-                    join resident_rosters r on r.id=e.roster_id
-                    where u.organization_member_id=? and u.complex_id=? and u.location_id=? and u.status='ACTIVE'
-                    and e.status='ACTIVE' and r.status='ACTIVE' and r.organization_id=? and r.complex_id=u.complex_id)
-                    """,Boolean.class,membership,scope.complexId(),scope.locationId(),scope.organizationId())))throw denied();
-            }
         }else if(!"FACTORY".equals(row.get("kind"))||scope.complexId()!=null)throw denied();
         // This proves membership scope only; callers must check operation, assignment and resource ownership.
         return Api.ok(Map.of("memberId",member,"membershipId",membership,"organizationId",scope.organizationId(),"organizationKind",row.get("kind"),"role",role,"allowed",true,"accountType","PERSONAL"));

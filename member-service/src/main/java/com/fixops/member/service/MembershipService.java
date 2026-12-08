@@ -35,6 +35,10 @@ public class MembershipService {
     private boolean verified(long member) {
         return members.findById(member).map(m->m.emailVerified && !m.platformAdmin).orElse(false);
     }
+    // Residential USER membership is owned by HouseholdAccountService, not staff invitations or role edits.
+    private void requirePersonalRole(Organization org,String role) {
+        if("BUILDING".equals(org.kind)&&"USER".equals(role))throw denied();
+    }
     private void requireUnaffiliated(long member) {
         db.queryForList("select id from members where id=? for update",member);
         if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_members where member_id=? and status='ACTIVE')",Boolean.class,member))
@@ -67,13 +71,22 @@ public class MembershipService {
                 || !Set.of("ACTIVE", "INACTIVE", "ALL").contains(status))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         return db.queryForList("""
-            select om.id as membership_id, om.member_id, m.display_name, m.email, om.role, om.status
+            select om.id as membership_id, om.member_id, m.display_name, m.email, om.role, om.status,m.account_type
             from organization_members om join members m on m.id=om.member_id
             where om.organization_id=? and (?='ALL' or om.status=?)
               and (?='' or om.role=?)
               and (?='' or position(lower(?) in lower(m.display_name))>0 or position(lower(?) in lower(m.email))>0)
+              and (m.account_type='PERSONAL' or (m.account_type='HOUSEHOLD' and exists(
+                select 1 from household_accounts h
+                join complex_managements cm on cm.organization_id=h.organization_id and cm.complex_id=h.complex_id and cm.status='ACTIVE'
+                join apartment_complexes c on c.id=h.complex_id and c.verification_status='VERIFIED'
+                join organization_members adm on adm.organization_id=h.organization_id
+                join member_complex_access a on a.organization_member_id=adm.id and a.complex_id=h.complex_id
+                where h.member_id=m.id and h.organization_id=om.organization_id
+                  and adm.member_id=? and adm.role='ADMIN' and adm.status='ACTIVE'
+                  and a.access_scope='ADMIN' and a.status='ACTIVE')))
             order by om.id limit ? offset ?
-            """,org,status,status,role,role,q,q,q,size,(long)page*size);
+            """,org,status,status,role,role,q,q,q,actor,size,(long)page*size);
     }
     @Transactional
     public Map<String,Object> request(long org,long actor) {
@@ -115,8 +128,9 @@ public class MembershipService {
     }
     @Transactional
     public Map<String,Object> invite(long org,long actor,String email,String role) {
-        lockOrg(org); admin(org,actor);
+        var organization=lockOrg(org); admin(org,actor);
         if (!Set.of("USER","TECHNICIAN").contains(role)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        requirePersonalRole(organization,role);
         if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from members m where lower(m.email)=? and (m.platform_admin or exists(select 1 from organization_members om where om.member_id=m.id and om.status='ACTIVE') or exists(select 1 from organizations o where o.applicant_id=m.id and o.status='PENDING_APPROVAL')))",Boolean.class,email.trim().toLowerCase(Locale.ROOT))))throw conflict();
         byte[] bytes=new byte[32]; random.nextBytes(bytes);
         String token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -127,18 +141,19 @@ public class MembershipService {
     @Transactional
     public Map<String,Object> accept(long actor,String token) {
         var member=members.findById(actor).orElseThrow(this::denied);
-        if (!member.emailVerified || member.platformAdmin) throw denied();
+        if (!member.emailVerified || member.platformAdmin || member.email==null) throw denied();
         String digest=hash(token);
         var candidates=db.queryForList("select organization_id from invitations where token_hash=?",digest);
         if(candidates.isEmpty()) throw missing();
         long org=((Number)candidates.getFirst().get("organization_id")).longValue();
-        lockOrg(org);
+        var organization=lockOrg(org);
         var rows=db.queryForList("select id,email,role from invitations where token_hash=? and organization_id=? and accepted_at is null and expires_at>now() for update",digest,org);
         if(rows.isEmpty()) throw missing();
         var row=rows.getFirst();
         if(!member.email.equalsIgnoreCase((String)row.get("email"))) throw denied();
         if(active(org,actor)) throw conflict();
         String role=(String)row.get("role");
+        requirePersonalRole(organization,role);
         grant(org,actor,role);
         db.update("update invitations set accepted_at=now(),accepted_by=? where id=?",actor,row.get("id"));
         audit(org,actor,"INVITATION_ACCEPT",row.get("id").toString(),null,role);
@@ -147,9 +162,10 @@ public class MembershipService {
     }
     @Transactional
     public Map<String,Object> changeRole(long org,long actor,long target,String role) {
-        lockOrg(org); admin(org,actor);
+        var organization=lockOrg(org); admin(org,actor);
         if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from household_accounts where member_id=? and organization_id=?)",Boolean.class,target,org)))throw denied();
         if (!Set.of("ADMIN","TECHNICIAN","USER").contains(role)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        requirePersonalRole(organization,role);
         var rows=db.queryForList("select role from organization_members where organization_id=? and member_id=? and status='ACTIVE' for update",org,target);
         if(rows.isEmpty()) throw missing();
         String before=(String)rows.getFirst().get("role");
