@@ -33,7 +33,12 @@ public class MembershipService {
         return o;
     }
     private boolean verified(long member) {
-        return members.findById(member).map(m->m.emailVerified).orElse(false);
+        return members.findById(member).map(m->m.emailVerified && !m.platformAdmin).orElse(false);
+    }
+    private void requireUnaffiliated(long member) {
+        db.queryForList("select id from members where id=? for update",member);
+        if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_members where member_id=? and status='ACTIVE')",Boolean.class,member))
+            || Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organizations where applicant_id=? and status='PENDING_APPROVAL')",Boolean.class,member))) throw conflict();
     }
     private boolean active(long org,long member) {
         return Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_members where organization_id=? and member_id=? and status='ACTIVE')",Boolean.class,org,member));
@@ -74,7 +79,7 @@ public class MembershipService {
     public Map<String,Object> request(long org,long actor) {
         lockOrg(org);
         if (!verified(actor)) throw denied();
-        if (active(org,actor)) throw conflict();
+        requireUnaffiliated(actor);
         var existing=db.queryForList("select id,status from join_requests where organization_id=? and member_id=? and status='PENDING_APPROVAL'",org,actor);
         if (!existing.isEmpty()) return existing.getFirst();
         Long id=db.queryForObject("insert into join_requests(organization_id,member_id,status) values (?,?,'PENDING_APPROVAL') returning id",Long.class,org,actor);
@@ -111,6 +116,7 @@ public class MembershipService {
         return Map.of("id",request,"status",next);
     }
     private void grant(long org,long member,String role) {
+        requireUnaffiliated(member);
         db.update("insert into organization_members(organization_id,member_id,role,status) values (?,?,?,'ACTIVE') on conflict (organization_id,member_id) do update set role=excluded.role,status='ACTIVE'",org,member,role);
     }
     @Transactional
@@ -126,7 +132,7 @@ public class MembershipService {
     @Transactional
     public Map<String,Object> accept(long actor,String token) {
         var member=members.findById(actor).orElseThrow(this::denied);
-        if (!member.emailVerified) throw denied();
+        if (!member.emailVerified || member.platformAdmin) throw denied();
         String digest=hash(token);
         var candidates=db.queryForList("select organization_id from invitations where token_hash=?",digest);
         if(candidates.isEmpty()) throw missing();

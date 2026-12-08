@@ -59,6 +59,7 @@ public class DirectResidentApplicationService {
         db.queryForList("select id from apartment_complexes where id=? for update",complex);
         if(scope(complex)!=org) throw conflict();
         db.queryForList("select id from members where id=? for update",actor);
+        if(exists("select exists(select 1 from organization_members where member_id=? and organization_id<>? and status='ACTIVE')",actor,org)||exists("select exists(select 1 from organizations where applicant_id=? and status='PENDING_APPROVAL')",actor))throw conflict();
         verified(actor);
         if(exists("select exists(select 1 from organization_members where organization_id=? and member_id=? and (role<>'USER' or status<>'ACTIVE'))",org,actor)) throw conflict();
         if(exists("""

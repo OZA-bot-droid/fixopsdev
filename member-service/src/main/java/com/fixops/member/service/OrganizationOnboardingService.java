@@ -58,6 +58,7 @@ public class OrganizationOnboardingService {
         db.queryForList("select id from members where id=? for update",actor);
         Member m=member(actor);
         if(!m.emailVerified||m.platformAdmin)throw denied();
+        if(exists("select exists(select 1 from organization_members where member_id=? and status='ACTIVE')",actor))throw conflict();
         var rows=db.queryForList("select * from organization_onboarding_invitations where id=? and invitee_email=lower(?) and accepted_at is null and revoked_at is null and expires_at>now() for update",id,m.email);
         if(rows.isEmpty())throw denied();
         var row=rows.getFirst();

@@ -13,10 +13,10 @@ export function verifiedRoles(user) {
 }
 export function canApplyOrganization(user) {
   const roles = verifiedRoles(user);
-  return roles !== null && (roles.length === 0 || roles.includes("ADMIN"));
+  return roles !== null && roles.length === 0;
 }
 export function canJoinOrganization(user) {
-  return verifiedRoles(user) !== null;
+  return verifiedRoles(user)?.length === 0;
 }
 export function canEnrollResident(user) {
   const roles = verifiedRoles(user);
@@ -97,10 +97,10 @@ export function onboardingDestination(user, intent) {
   if (!user || !Object.hasOwn(targets, intent)) return "/member";
   if (user.emailVerified !== true)
     return "/email-verification" + onboardingQuery(intent);
-  if (!canJoinOrganization(user)) return "/member";
+  if (intent !== "resident" && !canJoinOrganization(user)) return "/member";
   if (intent === "organization" && !canApplyOrganization(user))
     return "/organizations/join";
   if (intent === "resident" && !canEnrollResident(user))
-    return "/organizations/join";
+    return "/member";
   return targets[intent];
 }

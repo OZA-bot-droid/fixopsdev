@@ -114,6 +114,7 @@ public class ResidentEnrollmentService {
     public Map<String,Object> redeemRegistrationCode(long actor,long complex,String rawCode){
         long org=lockScope(complex);
         db.queryForList("select id from members where id=? for update",actor);
+        if(exists("select exists(select 1 from organization_members where member_id=? and organization_id<>? and status='ACTIVE')",actor,org)||exists("select exists(select 1 from organizations where applicant_id=? and status='PENDING_APPROVAL')",actor))throw conflict();
         if(!exists("select exists(select 1 from members where id=? and email_verified=true)",actor))throw denied();
         db.update("insert into resident_registration_attempts(member_id) values (?) on conflict do nothing",actor);
         db.update("update resident_registration_attempts set attempts=0,window_started_at=now() where member_id=? and window_started_at<=now()-interval '15 minutes'",actor);
@@ -179,6 +180,8 @@ public class ResidentEnrollmentService {
     @Transactional
     public Map<String,Object> start(long actor,long complex,String building,String unit,String contact){
         long org=lockScope(complex);
+        db.queryForList("select id from members where id=? for update",actor);
+        if(exists("select exists(select 1 from organization_members where member_id=? and organization_id<>? and status='ACTIVE')",actor,org)||exists("select exists(select 1 from organizations where applicant_id=? and status='PENDING_APPROVAL')",actor))throw conflict();
         if(!exists("select exists(select 1 from members where id=? and email_verified=true)",actor))throw denied();
         String normalized;
         try{normalized=crypto.normalize(contact);}catch(IllegalArgumentException ex){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");}
@@ -218,6 +221,7 @@ public class ResidentEnrollmentService {
     private boolean connect(long actor,long org,long complex,long id,Map<String,Object> row,boolean automatic){
         long member=number(row,"member_id"),roster=number(row,"roster_id");
         db.queryForList("select id from members where id=? for update",member);
+        if(exists("select exists(select 1 from organization_members where member_id=? and organization_id<>? and status='ACTIVE')",member,org)||exists("select exists(select 1 from organizations where applicant_id=? and status='PENDING_APPROVAL')",member))return false;
         if(!exists("select exists(select 1 from members where id=? and email_verified=true)",member))return false;
         var matches=db.queryForList("select e.id from roster_entries e join resident_rosters r on r.id=e.roster_id where e.roster_id=? and r.organization_id=? and r.complex_id=? and r.status='ACTIVE' and e.building_no=? and e.unit_no=? and e.contact_lookup_hmac=? and e.status='ACTIVE' for update of e",roster,org,complex,row.get("building_no"),row.get("unit_no"),row.get("contact_lookup_hmac"));
         if(matches.size()!=1)return false;

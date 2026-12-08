@@ -61,6 +61,7 @@ public class DirectResidentReviewService {
             String normalized;
             try{normalized=crypto.normalize(contact);}catch(IllegalArgumentException ex){throw invalid();}
             db.queryForList("select id from members where id=? for update",member);
+        if(exists("select exists(select 1 from organization_members where member_id=? and organization_id<>? and status='ACTIVE')",member,org)||exists("select exists(select 1 from organizations where applicant_id=? and status='PENDING_APPROVAL')",member))throw conflict();
             if(!exists("select exists(select 1 from members where id=? and email_verified=true)",member))throw conflict();
             var memberships=db.queryForList("select id,role,status from organization_members where organization_id=? and member_id=? for update",org,member);
             if(!memberships.isEmpty()&&(!"USER".equals(memberships.getFirst().get("role"))||!"ACTIVE".equals(memberships.getFirst().get("status"))))throw conflict();
