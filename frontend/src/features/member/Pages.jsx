@@ -14,6 +14,7 @@ import { Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import MemberDashboardPage from "./MemberDashboardPage";
 import * as api from "./memberApi";
+import { authHttp } from "../../api/authSession";
 import MyOrganizationsCard from "./MyOrganizationsCard";
 import PasswordResetForm from "./PasswordResetForm";
 import AccountEditFields from "./AccountEditFields";
@@ -159,6 +160,7 @@ export function LoginPage() {
             비밀번호를 잊으셨나요?
           </Link>
           <Link to="/forgot-email" className="text-center text-xs text-fixops-muted">이메일을 잊으셨나요?</Link>
+          <Link to="/household/activate" className="text-center text-sm text-fixops-primary">세대 계정 활성화</Link>
         </div>
       </form>
     </AuthShell>
@@ -254,6 +256,33 @@ export function SignupPage() {
       </form>
     </AuthShell>
   );
+}
+export function HouseholdActivationPage() {
+  const [loginId,setLoginId]=useState("");
+  const [code,setCode]=useState("");
+  const [password,setPassword]=useState("");
+  const [confirm,setConfirm]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [done,setDone]=useState(false);
+  const [error,setError]=useState("");
+  return <AuthShell title="세대 계정 활성화" description="관리사무소에서 전달받은 로그인 ID와 활성화 코드를 입력하세요.">
+    {done ? <Alert tone="success">비밀번호 설정이 완료되었습니다. 세대 로그인은 서비스 준비 완료 후 이용할 수 있습니다.</Alert> :
+    <form className="grid gap-4" onSubmit={async e=>{
+      e.preventDefault();if(busy)return;
+      if(password!==confirm){setError("비밀번호가 일치하지 않습니다.");return;}
+      setBusy(true);setError("");
+      try{await authHttp.post("/members/household/activate",{loginId:loginId.trim(),activationCode:code.trim(),password});setDone(true);setCode("");setPassword("");setConfirm("");}
+      catch(err){setError(explain(err));}finally{setBusy(false);}
+    }}>
+      <Field label="세대 로그인 ID" autoComplete="username" required maxLength={100} value={loginId} onChange={e=>setLoginId(e.target.value)} />
+      <Field label="활성화 코드" type="password" autoComplete="off" required maxLength={128} value={code} onChange={e=>setCode(e.target.value)} />
+      <Field label="새 비밀번호" type="password" autoComplete="new-password" required minLength={12} maxLength={72} value={password} onChange={e=>setPassword(e.target.value)} />
+      <Field label="비밀번호 확인" type="password" autoComplete="new-password" required minLength={12} maxLength={72} value={confirm} onChange={e=>setConfirm(e.target.value)} />
+      {error&&<Alert tone="error">{error}</Alert>}
+      <Button type="submit" disabled={busy}>세대 계정 활성화</Button>
+    </form>}
+    <Link to="/login" className="mt-6 inline-block text-sm text-fixops-primary">로그인으로 돌아가기</Link>
+  </AuthShell>;
 }
 export function EmailFindPage() {
   return <AuthShell title="이메일 찾기" description="인증된 휴대전화 번호로 가입 이메일을 확인하세요."><EmailFindForm /></AuthShell>;

@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import api, { unwrap } from "../../api/client";
-import { Alert, Button, Card, Field } from "../../components/ui";
+import { Alert, Button, Card, Field, Modal } from "../../components/ui";
 import { explainError } from "../../api/errors";
 
 export default function HouseholdAccountsPanel({ orgId, complexId }) {
@@ -13,6 +13,7 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [credential,setCredential]=useState(null);
+  const [resetTarget,setResetTarget]=useState(null);
   const lock=useRef(false);
   useEffect(()=>{
     const controller=new AbortController();
@@ -28,6 +29,7 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
     try{
       const v=unwrap(await api.post(base+path,{}));
       if(issue)setCredential(v);
+      else if(path.endsWith("/reset")) {setNotice("세대 계정 초기화 완료");setResetTarget(null);}
       else setNotice(`신규 ${v.created}개 · 기존 ${v.skipped}개`);
       setRevision(x=>x+1);
     }catch(e){setError(explainError(e));}
@@ -50,8 +52,9 @@ export default function HouseholdAccountsPanel({ orgId, complexId }) {
     {!loading&&!rows.length&&<p>등록된 세대 계정이 없습니다.</p>}
     {rows.map(row=><div key={row.member_id} className="flex flex-wrap items-center justify-between gap-3 border-t border-fixops-border py-3">
       <div><p className="font-semibold">{row.building_no} / {row.unit_no}</p><p className="text-xs text-fixops-muted">{row.login_id} · {row.occupancy_status}</p></div>
-      <Button variant="secondary" disabled={busy||loading||row.occupancy_status==="ACTIVE"} onClick={()=>run(`/${row.member_id}/activation-code`,true)}>활성화 코드 발급</Button>
+      <div className="flex flex-wrap gap-2"><Button variant="secondary" disabled={busy||loading||row.occupancy_status==="ACTIVE"} onClick={()=>run(`/${row.member_id}/activation-code`,true)}>활성화 코드 발급</Button><Button variant="danger" disabled={busy||loading||row.occupancy_status==="VACANT"} onClick={()=>{setCredential(null);setResetTarget(row)}}>계정 초기화</Button></div>
     </div>)}
     <div className="flex justify-between"><Button variant="secondary" disabled={busy||loading||page===0} onClick={()=>{setCredential(null);setPage(p=>p-1)}}>이전</Button><span>{page+1} 페이지</span><Button variant="secondary" disabled={busy||loading||rows.length<20} onClick={()=>{setCredential(null);setPage(p=>p+1)}}>다음</Button></div>
+    <Modal open={!!resetTarget} title="세대 계정 초기화" description={`${resetTarget?.building_no ?? ""} / ${resetTarget?.unit_no ?? ""}`} onClose={()=>{if(!busy)setResetTarget(null)}} footer={<><Button variant="secondary" disabled={busy} onClick={()=>setResetTarget(null)}>취소</Button><Button variant="danger" disabled={busy||!resetTarget} onClick={()=>run(`/${resetTarget.member_id}/reset`)}>초기화 확인</Button></>}><p>기존 비밀번호와 활성화 코드를 폐기하고 모든 로그인 세션을 종료합니다. 입주 이력은 보존됩니다.</p>{error&&<Alert tone="error">{error}</Alert>}</Modal>
   </Card>;
 }

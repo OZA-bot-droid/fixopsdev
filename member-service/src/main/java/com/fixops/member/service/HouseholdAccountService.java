@@ -23,7 +23,7 @@ public class HouseholdAccountService {
     private static ResponseStatusException conflict(){return new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");}
     private boolean exists(String sql,Object... args){return Boolean.TRUE.equals(db.queryForObject(sql,Boolean.class,args));}
     // Serialize with legacy resident approvals and management-right changes.
-    private void scope(long actor,long org,long complex){
+    void scope(long actor,long org,long complex){
         db.queryForList("select id from organizations where id=? for update",org);
         db.queryForList("select id from apartment_complexes where id=? for update",complex);
         if(!exists("""

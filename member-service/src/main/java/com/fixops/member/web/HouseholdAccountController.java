@@ -1,5 +1,6 @@
 package com.fixops.member.web;
 import com.fixops.member.service.HouseholdAccountService;
+import com.fixops.member.service.HouseholdLifecycleService;
 import org.springframework.http.*;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.*;
@@ -10,7 +11,8 @@ import java.util.Map;
 @RequestMapping("/organizations/{org}/complexes/{complex}/household-accounts")
 public class HouseholdAccountController {
     private final HouseholdAccountService service;
-    public HouseholdAccountController(HouseholdAccountService service){this.service=service;}
+    private final HouseholdLifecycleService lifecycle;
+    public HouseholdAccountController(HouseholdAccountService service,HouseholdLifecycleService lifecycle){this.service=service;this.lifecycle=lifecycle;}
     private long actor(JwtAuthenticationToken token){return Long.parseLong(token.getName());}
     private ResponseEntity<Map<String,Object>> response(Object data){return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(data));}
     @GetMapping
@@ -20,6 +22,8 @@ public class HouseholdAccountController {
     }
     @PostMapping("/generate")
     public ResponseEntity<Map<String,Object>> generate(@PathVariable long org,@PathVariable long complex,JwtAuthenticationToken token){return response(service.generate(actor(token),org,complex));}
+    @PostMapping("/{member}/reset")
+    public ResponseEntity<Map<String,Object>> reset(@PathVariable long org,@PathVariable long complex,@PathVariable long member,JwtAuthenticationToken token){return response(lifecycle.reset(actor(token),org,complex,member));}
     @PostMapping("/{member}/activation-code")
     public ResponseEntity<Map<String,Object>> issue(@PathVariable long org,@PathVariable long complex,@PathVariable long member,JwtAuthenticationToken token){return response(service.issue(actor(token),org,complex,member));}
 }
