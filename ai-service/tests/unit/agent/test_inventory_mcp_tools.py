@@ -62,6 +62,7 @@ async def test_inventory_tool_invokes_mcp_once():
     from unittest.mock import AsyncMock
     payload = {"ok": True, "data": {"items": [], "count": 0, "truncated": False}, "meta": {"sourceService":"inventory","resourceId":"part:list","checkedAt":"2026-12-09T00:00:00Z","visibility":"ORG"}}
     with patch("app.agent.tools.inventory_tools.get_settings", return_value=settings(True)), \
+         patch("app.agent.tools.inventory_tools.authorize_inventory_read", new_callable=AsyncMock), \
          patch("app.agent.tools.inventory_tools.invoke_tool", new_callable=AsyncMock) as invoke:
         invoke.return_value = payload
         tools = create_inventory_tools(user=make_user("ADMIN"), complex_id=3, access_token="secret")

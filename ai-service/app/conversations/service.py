@@ -16,6 +16,7 @@ from app.conversations.access import (
     filter_history_messages,
     effective_document_role,
     require_document_sources,
+    require_inventory_sources,
     get_allowed_document_ids,
     mask_cached_response,
     referenced_document_ids,
@@ -381,6 +382,7 @@ async def send_conversation_message(
             conversation["next_message_seq"]
         )
 
+        await require_inventory_sources(user, conversation["complex_id"], access_token, sources)
         await require_document_sources(user, conversation["complex_id"], access_token, sources)
         # 6. Agent 실행
         # 이 구간에서는 DB 연결을 점유하지 않는다.
@@ -395,11 +397,13 @@ async def send_conversation_message(
                     user=user,
                     complex_id=conversation["complex_id"],
                     access_token=access_token,
+                    sources=sources,
                 ),
             ],
         )
 
         await _recheck_chat_permission(user, conversation["complex_id"], access_token)
+        await require_inventory_sources(user, conversation["complex_id"], access_token, sources)
         await require_document_sources(user, conversation["complex_id"], access_token, sources)
         # 7. 메시지 + 멱등성 완료를 같은 트랜잭션으로 저장
         user_message, assistant_message = await run_in_threadpool(
@@ -428,7 +432,9 @@ async def send_conversation_message(
             organization_id=user.organization_id,
             complex_id=conversation["complex_id"],
             role=user.role,
+            inventory_allowed=True,
         )
+        await require_inventory_sources(user, conversation["complex_id"], access_token, sources)
         await require_document_sources(user, conversation["complex_id"], access_token, sources)
         await _recheck_chat_permission(user, conversation["complex_id"], access_token)
         if on_document_sources is not None:
@@ -571,11 +577,13 @@ async def start_conversation_message(
                     user=user,
                     complex_id=body.complex_id,
                     access_token=access_token,
+                    sources=sources,
                 ),
             ],
         )
 
         await _recheck_chat_permission(user, body.complex_id, access_token)
+        await require_inventory_sources(user, body.complex_id, access_token, sources)
         await require_document_sources(user, body.complex_id, access_token, sources)
         # 4. 짧은 DB 트랜잭션에서 최종 저장
         def persist():
@@ -601,7 +609,9 @@ async def start_conversation_message(
             organization_id=user.organization_id,
             complex_id=body.complex_id,
             role=user.role,
+            inventory_allowed=True,
         )
+        await require_inventory_sources(user, body.complex_id, access_token, sources)
         await require_document_sources(user, body.complex_id, access_token, sources)
         await _recheck_chat_permission(user, body.complex_id, access_token)
         if on_document_sources is not None:
@@ -644,6 +654,7 @@ def _sanitize_response(
     organization_id: int,
     complex_id: int | None,
     role: str,
+    inventory_allowed: bool = False,
 ) -> dict:
     """응답 반환 직전 현재 문서 ACL을 다시 적용한다."""
     with connect_database() as connection:
@@ -654,6 +665,7 @@ def _sanitize_response(
             organization_id=organization_id,
             complex_id=complex_id,
             role=role,
+            inventory_allowed=inventory_allowed,
         )
 
 

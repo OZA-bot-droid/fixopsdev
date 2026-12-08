@@ -48,6 +48,7 @@ async def _request_member_authorization(
     complex_id: int | None,
     permission_code: str | None = None,
     document_scope: bool = False,
+    inventory_read: bool = False,
 ) -> httpx.Response:
     """Member Service에 권한 검증을 요청한다.
 
@@ -59,7 +60,8 @@ async def _request_member_authorization(
 
     url = (
         settings.member_service_url.rstrip("/")
-        + ("/internal/authorization/ai-document/check" if document_scope
+        + ("/internal/authorization/inventory-operation/check" if inventory_read
+           else "/internal/authorization/ai-document/check" if document_scope
            else "/internal/authorization/permissions/check" if permission_code is not None
            else "/internal/authorization/check")
     )
@@ -89,7 +91,8 @@ async def _request_member_authorization(
                     json={
                         "organizationId": organization_id,
                         "complexId": complex_id,
-                        **({"permissionCode": permission_code} if document_scope
+                        **({"operation": "PART_READ"} if inventory_read
+                           else {"permissionCode": permission_code} if document_scope
                            else {"permissionCodes": [permission_code]} if permission_code is not None
                            else {"locationId": None}),
                     },
@@ -331,3 +334,39 @@ async def authorize_document_management(*, user: VerifiedUserContext, complex_id
     """Member validates org grant and exact target scope; no owner-only legacy fallback."""
     return await authorize_admin_permission(user=user, complex_id=complex_id,
         access_token=access_token, permission_code=permission_code, document_scope=True)
+
+
+async def authorize_inventory_read(*, user: VerifiedUserContext, complex_id: int | None,
+                                   access_token: str) -> None:
+    """Only PART_READ; reuse the exact downstream Inventory live decision."""
+    if user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
+        raise HTTPException(status_code=403, detail="Inventory access denied")
+    if not access_token or not access_token.strip():
+        raise HTTPException(status_code=401, detail="Authentication required")
+    if complex_id is not None and (type(complex_id) is not int or complex_id <= 0):
+        raise HTTPException(status_code=422, detail="Invalid complex")
+    if len(get_settings().ai_authz_key.encode("utf-8")) < 43:
+        raise HTTPException(status_code=503, detail="Authorization unavailable")
+    response = await _request_member_authorization(access_token=access_token,
+        organization_id=user.organization_id, complex_id=complex_id, inventory_read=True)
+    if response.status_code in (401, 403):
+        raise HTTPException(status_code=response.status_code, detail="Inventory access denied")
+    if response.status_code != 200:
+        raise HTTPException(status_code=503, detail="Authorization unavailable")
+    try:
+        result = response.json()
+        data = result["data"]
+        if (type(result["success"]) is not bool or type(data["allowed"]) is not bool
+            or any(type(data[k]) is not int for k in ("memberId","organizationId","membershipId"))
+            or (data["complexId"] is not None and type(data["complexId"]) is not int)):
+            raise ValueError("Invalid decision")
+    except (ValueError, KeyError, TypeError, IndexError):
+        raise HTTPException(status_code=503, detail="Invalid authorization response")
+    if not (result["success"] and data["allowed"] and data["membershipId"] > 0
+        and data["memberId"] == user.member_id and data["organizationId"] == user.organization_id
+        and data["complexId"] == complex_id and data.get("role") == user.role
+        and data.get("accountType") == "PERSONAL" and data.get("operation") == "PART_READ"
+        and ((data.get("organizationKind") == "FACTORY" and complex_id is None)
+             or (data.get("organizationKind") == "BUILDING" and complex_id is not None))
+        and (user.role != "ADMIN" or data.get("adminKind") in ("OWNER","DELEGATED"))):
+        raise HTTPException(status_code=403, detail="Inventory access denied")

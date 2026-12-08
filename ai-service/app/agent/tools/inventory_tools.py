@@ -11,6 +11,7 @@ from langchain_core.tools import tool
 from pydantic import Field
 
 from app.core.config import get_settings
+from app.api.dependencies.authorization import authorize_inventory_read
 from app.schemas.auth import VerifiedUserContext
 
 from app.integrations.mcp_client import invoke_tool
@@ -25,6 +26,7 @@ ALLOWED_INVENTORY_TOOLS = frozenset({
 def create_inventory_tools(
     *, user: VerifiedUserContext, complex_id: int | None,
     access_token: str,
+    sources: list[dict] | None = None,
 ) -> list:
     """Bind request identity outside model-supplied tool arguments."""
     settings = get_settings()
@@ -43,6 +45,7 @@ def create_inventory_tools(
     async def invoke(name: str, arguments: dict) -> str:
         if name not in ALLOWED_INVENTORY_TOOLS:
             raise RuntimeError("Inventory MCP tool is not allowed")
+        await authorize_inventory_read(user=user, complex_id=complex_id, access_token=access_token)
         payload = await invoke_tool(name, arguments, headers=headers)
         if payload["ok"] is False:
             code = payload["error"]["code"]
@@ -52,6 +55,11 @@ def create_inventory_tools(
                 raise HTTPException(status_code=503, detail=payload["error"])
         if payload["ok"] is True:
             payload = validate_inventory_result(name, arguments, payload)
+            await authorize_inventory_read(user=user, complex_id=complex_id, access_token=access_token)
+            if sources is not None:
+                dependency = {"kind": "inventory_read"}
+                if dependency not in sources:
+                    sources.append(dependency)
         return json.dumps(payload, ensure_ascii=False)
 
     @tool("get_part_stock")

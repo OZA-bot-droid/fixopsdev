@@ -214,7 +214,8 @@ public class InternalAuthorizationController {
         @Valid @RequestBody InventoryOperationScope scope,JwtAuthenticationToken token){
         requireServiceKey(service,credential);
         boolean workOrderCheck = "workorder".equals(service) && scope!=null && "STOCK_USAGE_CHECK".equals(scope.operation());
-        if((!"inventory".equals(service)&&!workOrderCheck)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
+        boolean aiReadCheck = "ai".equals(service) && scope!=null && "PART_READ".equals(scope.operation());
+        if((!"inventory".equals(service)&&!workOrderCheck&&!aiReadCheck)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
             ||(scope.complexId()!=null&&scope.complexId()<=0)||scope.operation()==null||token==null
             ||!"PERSONAL".equals(token.getToken().getClaims().getOrDefault("account_type","PERSONAL"))
             ||token.getToken().hasClaim("occupancy_version"))throw denied();

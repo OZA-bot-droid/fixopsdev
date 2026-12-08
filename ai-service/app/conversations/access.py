@@ -4,6 +4,7 @@ import psycopg
 
 # Internal capability marker; real document IDs are strictly positive.
 _DOCUMENT_LISTING_ADMIN = -1
+_INVENTORY_READ = -2
 
 REVOKED_MESSAGE = (
     "이 답변에 사용된 문서의 접근권한이 "
@@ -29,6 +30,9 @@ def referenced_document_ids(messages: list[dict]) -> set[int]:
             if not isinstance(source, dict):
                 continue
 
+            if source.get("kind") == "inventory_read":
+                ids.add(_INVENTORY_READ)
+                continue
             if source.get("kind") == "document_listing":
                 ids.add(_DOCUMENT_LISTING_ADMIN)
                 dependencies = source.get("document_ids")
@@ -124,6 +128,10 @@ def message_is_accessible(
         if not isinstance(source, dict):
             return False
 
+        if source.get("kind") == "inventory_read":
+            if source != {"kind": "inventory_read"} or _INVENTORY_READ not in allowed_ids:
+                return False
+            continue
         if source.get("kind") == "document_listing":
             dependencies = source.get("document_ids")
             if (
@@ -203,7 +211,7 @@ def mask_inaccessible_messages(
         else:
             # Internal access metadata must not reach the public RagSource schema.
             item["sources"] = [source for source in item.get("sources", [])
-                               if source.get("kind") != "document_listing"]
+                               if source.get("kind") not in ("document_listing", "inventory_read")]
 
         result.append(item)
 
@@ -218,6 +226,7 @@ def mask_cached_response(
     organization_id: int,
     complex_id: int | None,
     role: str,
+    inventory_allowed: bool = False,
 ) -> dict:
     """이미 저장된 멱등성 응답에도 현재 문서 권한을 적용한다."""
 
@@ -238,6 +247,8 @@ def mask_cached_response(
         role=role,
     )
 
+    if inventory_allowed:
+        allowed_ids.add(_INVENTORY_READ)
     masked = mask_inaccessible_messages(
         [assistant],
         allowed_ids,
@@ -265,7 +276,13 @@ async def effective_document_role(user, complex_id, access_token):
 
 async def require_document_sources(user, complex_id, access_token, sources):
     """Recheck before persistence/delivery of a document-derived result."""
-    if user.role == "ADMIN" and sources:
+    if user.role == "ADMIN" and any(not isinstance(source, dict) or source.get("kind") != "inventory_read" for source in sources):
         from app.api.dependencies.authorization import authorize_document_management
         await authorize_document_management(user=user, complex_id=complex_id,
             access_token=access_token, permission_code="AI_DOCUMENT_READ")
+
+
+async def require_inventory_sources(user, complex_id, access_token, sources):
+    if any(isinstance(source, dict) and source.get("kind") == "inventory_read" for source in sources):
+        from app.api.dependencies.authorization import authorize_inventory_read
+        await authorize_inventory_read(user=user, complex_id=complex_id, access_token=access_token)

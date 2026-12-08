@@ -16,6 +16,8 @@ from app.conversations.access import (
     get_allowed_document_ids,
     effective_document_role,
     require_document_sources,
+    require_inventory_sources,
+    _INVENTORY_READ,
     message_is_accessible,
     mask_inaccessible_messages,
     referenced_document_ids,
@@ -456,6 +458,7 @@ async def require_stream_document_access(user, complex_id, access_token, sources
     """Check private source dependencies, including non-public listing metadata."""
     if not sources:
         return
+    await require_inventory_sources(user, complex_id, access_token, sources)
     await require_document_sources(user, complex_id, access_token, sources)
     def check_acl():
         message = {"role": "assistant", "sources": sources}
@@ -465,6 +468,7 @@ async def require_stream_document_access(user, complex_id, access_token, sources
                 member_id=user.member_id, organization_id=user.organization_id,
                 complex_id=complex_id, role=user.role,
             )
+        allowed.add(_INVENTORY_READ)
         return message_is_accessible(message, allowed)
     if not await run_in_threadpool(check_acl):
         raise HTTPException(status_code=403, detail="Document access changed")
