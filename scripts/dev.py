@@ -140,6 +140,8 @@ def env_for(service,integrate=False):
         env['BUILDING_REGISTER_SERVICE_KEY'] = (
             vals.get('BUILDING_REGISTER_SERVICE_KEY')
             or vals.get('KAPT_SERVICE_KEY', ''))
+    if service in ('workorder','inventory'):
+        env['INVENTORY_WORKORDER_SERVICE_KEY'] = vals.get('INVENTORY_WORKORDER_SERVICE_KEY','')
     # WorkOrder 환경변수 주입
     if service == 'workorder':
 

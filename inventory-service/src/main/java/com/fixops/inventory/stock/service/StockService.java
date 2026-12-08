@@ -235,7 +235,7 @@ public class StockService {
      */
     private void checkWorkOrder(CurrentMember member, long workOrderId, String authorization) {
         long organizationId = member.organizationId();
-        WorkOrderInfo workOrder = workOrders.findWorkOrder(organizationId, workOrderId, new WorkOrderCaller(authorization))
+        WorkOrderInfo workOrder = workOrders.findWorkOrder(organizationId, workOrderId, new WorkOrderCaller(authorization, member.complexId()))
                 .orElseThrow(() -> new WorkOrderNotFoundException(workOrderId));
         if (workOrder.organizationId() != organizationId) {
             throw new WorkOrderNotFoundException(workOrderId);   // 남의 단지 작업도 "없음"

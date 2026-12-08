@@ -221,8 +221,30 @@ public class MemberAuthorizationClient {
         return validateWorkOrderOperation(response.data(),org,complex,operation);
     }
 
+    public AuthorizationDecision checkInventoryUsage(String bearer,Long org,Long complex){
+        if(bearer==null||!bearer.startsWith("Bearer ")||bearer.substring(7).isBlank())
+            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+        final String operation="STOCK_USAGE_CHECK";
+        validateScope(new AuthorizationScope(org,complex,null));
+        if(key==null||key.length()<43)throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        WorkOrderOperationResponse response;
+        try{
+            response=client.post().uri("/internal/authorization/inventory-operation/check")
+                .header("Authorization",bearer).header("X-FixOps-Service","workorder")
+                .header("X-FixOps-Service-Key",key).body(new WorkOrderOperationScope(org,complex,operation))
+                .retrieve().body(WorkOrderOperationResponse.class);
+        }catch(RestClientResponseException ex){
+            if(ex.getStatusCode().value()==401)throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+            if(ex.getStatusCode().value()==403)throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        }catch(RestClientException ex){throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);}
+        if(response==null||!Boolean.TRUE.equals(response.success())||response.data()==null)
+            throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        return validateWorkOrderOperation(response.data(),org,complex,operation);
+    }
+
     static AuthorizationDecision validateWorkOrderOperation(WorkOrderOperationDecision d,Long org,Long complex,String operation){
-        if(operation==null||!java.util.Set.of("WORKORDER_READ","WORKORDER_ADMIN_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT","WORKORDER_START","WORKORDER_COMPLETE","WORKORDER_ADMIN_STATUS").contains(operation)
+        if(operation==null||!java.util.Set.of("WORKORDER_READ","WORKORDER_ADMIN_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT","WORKORDER_START","WORKORDER_COMPLETE","WORKORDER_ADMIN_STATUS","STOCK_USAGE_CHECK").contains(operation)
             ||d==null||!Boolean.TRUE.equals(d.allowed())||d.memberId()==null||d.memberId()<=0
             ||d.membershipId()==null||d.membershipId()<=0||!Objects.equals(org,d.organizationId())
             ||!Objects.equals(complex,d.complexId())||!Objects.equals(operation,d.operation())
@@ -232,7 +254,7 @@ public class MemberAuthorizationClient {
         boolean admin=d.role()==com.fixops.workorder.common.security.domain.MemberRole.ADMIN
             && ("OWNER".equals(d.adminKind())||"DELEGATED".equals(d.adminKind()));
         boolean tech=d.role()==com.fixops.workorder.common.security.domain.MemberRole.TECHNICIAN
-            && d.adminKind()==null&&java.util.Set.of("WORKORDER_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT","WORKORDER_START","WORKORDER_COMPLETE").contains(operation);
+            && d.adminKind()==null&&java.util.Set.of("WORKORDER_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT","WORKORDER_START","WORKORDER_COMPLETE","STOCK_USAGE_CHECK").contains(operation);
         if(!admin&&!tech)throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         return new AuthorizationDecision(d.memberId(),d.membershipId(),d.organizationId(),d.role(),true,"PERSONAL",null,complex,null);
     }

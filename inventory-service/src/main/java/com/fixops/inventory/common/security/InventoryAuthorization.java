@@ -102,7 +102,7 @@ public class InventoryAuthorization {
                 && ("BUILDING".equals(d.organizationKind()) && complex != null
                     || "FACTORY".equals(d.organizationKind()) && complex == null);
         if (!admin && !technician) throw new OrgAccessDeniedException();
-        return new CurrentMember(d.memberId(), d.role(), d.organizationId());
+        return new CurrentMember(d.memberId(), d.role(), d.organizationId(), d.complexId());
     }
 
 }

@@ -180,7 +180,8 @@ public class InternalAuthorizationController {
         @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
         @Valid @RequestBody InventoryOperationScope scope,JwtAuthenticationToken token){
         requireServiceKey(service,credential);
-        if(!"inventory".equals(service)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
+        boolean workOrderCheck = "workorder".equals(service) && scope!=null && "STOCK_USAGE_CHECK".equals(scope.operation());
+        if((!"inventory".equals(service)&&!workOrderCheck)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
             ||(scope.complexId()!=null&&scope.complexId()<=0)||scope.operation()==null||token==null
             ||!"PERSONAL".equals(token.getToken().getClaims().getOrDefault("account_type","PERSONAL"))
             ||token.getToken().hasClaim("occupancy_version"))throw denied();
@@ -190,22 +191,23 @@ public class InternalAuthorizationController {
         long org=scope.organizationId();
         Long complex=scope.complexId();
         String operation=scope.operation();
+        if(!workOrderCheck && "STOCK_USAGE_CHECK".equals(operation))throw denied();
         List<String> permissions=switch(operation){
             case "PART_READ","PART_WRITE","STOCK_READ","STOCK_WRITE",
                  "PART_REQUEST_READ","PART_REQUEST_WRITE","PART_REQUEST_APPROVE" -> List.of(operation);
             case "PART_REQUEST_APPROVE_CHANGE" -> List.of("PART_REQUEST_APPROVE","PART_WRITE");
-            case "STOCK_USAGE" -> List.of("STOCK_WRITE");
+            case "STOCK_USAGE","STOCK_USAGE_CHECK" -> List.of("STOCK_WRITE");
             case "PART_DEACTIVATE" -> List.of("PART_WRITE");
             default -> throw denied();
         };
         var result=new LinkedHashMap<String,Object>();
         result.put("allowed",true);result.put("memberId",member);result.put("organizationId",org);
         result.put("complexId",complex);result.put("accountType","PERSONAL");result.put("operation",operation);
-            ServicePermissionPolicy.require(service,permissions);
+            ServicePermissionPolicy.require("inventory",permissions);
             // Only explicitly permitted operations can be used by technicians.
             // The technician query is a positive, live role+scope decision, not a retry after an ADMIN denial.
             List<Map<String,Object>> technicians=List.of();
-            if(Set.of("PART_READ","STOCK_READ","STOCK_USAGE","PART_DEACTIVATE","PART_REQUEST_READ","PART_REQUEST_WRITE").contains(operation)){
+            if(Set.of("PART_READ","STOCK_READ","STOCK_USAGE","STOCK_USAGE_CHECK","PART_DEACTIVATE","PART_REQUEST_READ","PART_REQUEST_WRITE").contains(operation)){
                 technicians=db.queryForList("""
                     select om.id,o.kind from organization_members om
                     join organizations o on o.id=om.organization_id and o.status='ACTIVE'
@@ -226,6 +228,7 @@ public class InternalAuthorizationController {
                 // Inventory grants are organization-scoped. A supplied UI complex is
                 // context only, but must still be a verified active complex of this organization.
                 var d=AdminPermissionPolicy.requireBatch(db,org,member,null,permissions);
+                if(workOrderCheck && "BUILDING".equals(d.organizationKind()) && complex==null)throw denied();
                 if(complex!=null){
                     if(!"BUILDING".equals(d.organizationKind()) || !Boolean.TRUE.equals(db.queryForObject("""
                         select exists(select 1 from complex_managements cm
