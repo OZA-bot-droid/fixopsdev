@@ -22,9 +22,10 @@ public class AssetAuthorization {
     public AssetAuthorization(@Value("${fixops.member.url:http://127.0.0.1:8081}") String url,
                                  @Value("${fixops.internal.asset-authz-key:}") String key) {
         this.key=key;
-        var factory=new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build());
+        var factory=new JdkClientHttpRequestFactory(HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(2)).build());
         factory.setReadTimeout(Duration.ofSeconds(3));
-        this.client=RestClient.builder().baseUrl(url).requestFactory(factory).build();
+        this.client=RestClient.builder().baseUrl(url).requestFactory(factory)
+            .defaultStatusHandler(status -> !status.is2xxSuccessful() && !status.isError(), (request,response) -> {throw unavailable();}).build();
     }
     public record Scope(Long organizationId,Long complexId,Long locationId){}
     public record Decision(Long memberId,Long membershipId,Long organizationId,String organizationKind,String role,Boolean allowed,String accountType,Long occupancyVersion){
