@@ -57,4 +57,31 @@ public class RosterCrypto {
             return "v1:"+Base64.getEncoder().encodeToString(iv)+":"+Base64.getEncoder().encodeToString(cipher.doFinal(normalized.getBytes(StandardCharsets.UTF_8)));
         }catch(java.security.GeneralSecurityException e){throw new IllegalStateException("Roster cryptography unavailable");}
     }
+
+    // Return only the last four digits to the authorized roster candidate caller.
+    // Reject corrupt or wrong-context ciphertext without exposing cryptographic inputs.
+    public String maskedContact(long rosterId,String ciphertext,String expectedLookup) {
+        requireConfigured();
+        byte[] plain=null;
+        try {
+            if(rosterId<=0||ciphertext==null||ciphertext.length()>256||expectedLookup==null)
+                throw new IllegalArgumentException();
+            String[] parts=ciphertext.split(":",-1);
+            if(parts.length!=3||!"v1".equals(parts[0]))throw new IllegalArgumentException();
+            byte[] iv=Base64.getDecoder().decode(parts[1]);
+            byte[] encrypted=Base64.getDecoder().decode(parts[2]);
+            if(iv.length!=12||(encrypted.length!=26&&encrypted.length!=27))throw new IllegalArgumentException();
+            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE,new SecretKeySpec(key(encryptionKey),"AES"),new GCMParameterSpec(128,iv));
+            cipher.updateAAD(("roster:"+rosterId).getBytes(StandardCharsets.UTF_8));
+            plain=cipher.doFinal(encrypted);
+            String contact=new String(plain,StandardCharsets.UTF_8);
+            if(!contact.matches("01[016789][0-9]{7,8}")||
+               !java.security.MessageDigest.isEqual(lookup(rosterId,contact).getBytes(StandardCharsets.US_ASCII),expectedLookup.getBytes(StandardCharsets.US_ASCII)))
+                throw new IllegalArgumentException();
+            return "***-****-"+contact.substring(contact.length()-4);
+        }catch(java.security.GeneralSecurityException|IllegalArgumentException ex){
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"DEPENDENCY_UNAVAILABLE");
+        }finally{if(plain!=null)Arrays.fill(plain,(byte)0);}
+    }
 }
