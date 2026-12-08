@@ -40,23 +40,15 @@ public class NotificationIngressService {
             """,e.eventId());
         if(inserted==0)return "ACCEPTED";
         // Report-linked personal reporter; administrator fan-out is evaluated independently.
-        // Verify current membership and verified resident UNIT for building users.
+        // Personal USER recipients belong to factories only. Building residents use
+        // the version-bound household path; never infer an occupancy from a personal event.
         var recipients=db.queryForList("""
             select om.id,om.role,om.member_id from organization_members om
             join organizations o on o.id=om.organization_id and o.status='ACTIVE'
             join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified=true
             where om.member_id=? and om.organization_id=? and om.status='ACTIVE' and om.role='USER'
-            and ((o.kind='FACTORY' and cast(? as bigint) is null) or
-              (o.kind='BUILDING' and exists(
-                select 1 from member_complex_access a
-                join complex_managements cm on cm.complex_id=a.complex_id and cm.organization_id=om.organization_id and cm.status='ACTIVE'
-                join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
-                join resident_units u on u.organization_member_id=om.id and u.complex_id=a.complex_id and u.status='ACTIVE'
-                join roster_entries re on re.id=u.roster_entry_id and re.status='ACTIVE'
-                join resident_rosters rr on rr.id=re.roster_id and rr.status='ACTIVE' and rr.organization_id=om.organization_id and rr.complex_id=a.complex_id
-                where a.organization_member_id=om.id and a.complex_id=? and a.status='ACTIVE' and a.access_scope='RESIDENT' and u.location_id=?
-              )))
-            """,e.reporterMemberId(),e.organizationId(),e.complexId(),e.complexId(),e.locationId());
+            and o.kind='FACTORY' and cast(? as bigint) is null
+            """,e.reporterMemberId(),e.organizationId(),e.complexId());
         for(var r:recipients){
             int changed=db.update("""
                 INSERT INTO member_notifications(event_id,recipient_membership_id,recipient_role,complex_id,location_id,event_type,resource_id)

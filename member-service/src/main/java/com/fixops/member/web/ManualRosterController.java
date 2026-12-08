@@ -57,7 +57,7 @@ public class ManualRosterController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(items));
     }
 
-    public record MoveOut(@NotNull @Positive Long organizationId, @Positive Long expectedConnectionId, boolean confirmed) {}
+    public record MoveOut(@NotNull @Positive Long organizationId, boolean confirmed) {}
 
     @PatchMapping("/{id}/move-out")
     public ResponseEntity<Map<String,Object>> moveOut(@PathVariable long complexId, @PathVariable long id,
@@ -67,6 +67,6 @@ public class ManualRosterController {
         long actor = actor(token);
         limiter.check("resident-exit-decision", Long.toString(actor), 10, 60);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(
-            entryManagement.moveOut(actor, req.organizationId(), complexId, id, req.expectedConnectionId(), req.confirmed())));
+            entryManagement.moveOut(actor, req.organizationId(), complexId, id, req.confirmed())));
     }
 }

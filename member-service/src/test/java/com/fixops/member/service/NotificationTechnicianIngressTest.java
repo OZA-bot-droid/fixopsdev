@@ -21,7 +21,7 @@ class NotificationTechnicianIngressTest {
         when(db.update(contains("'TECHNICIAN'"),eq(e.eventId()),eq(71L),eq(30L),eq(40L),eq(e.eventType()),eq(10L))).thenReturn(1);
         assertEquals("ACCEPTED",service.receiveBroker(e));
         verify(signals).publishEvent(new NotificationSignals.Changed(70L));
-        verify(db,never()).queryForList(contains("om.role='USER'"),any(),any(),any(),any(),any());
+        verify(db,never()).queryForList(contains("om.role='USER'"),any(),any(),any());
     }
     @Test void ineligibleRecipientGetsNoNotification(){
         when(db.update(contains("notification_event_receipts"),eq(e.eventId()))).thenReturn(1);

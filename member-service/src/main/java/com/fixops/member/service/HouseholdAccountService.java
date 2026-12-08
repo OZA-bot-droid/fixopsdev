@@ -22,7 +22,7 @@ public class HouseholdAccountService {
     private static ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
     private static ResponseStatusException conflict(){return new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");}
     private boolean exists(String sql,Object... args){return Boolean.TRUE.equals(db.queryForObject(sql,Boolean.class,args));}
-    // Serialize with legacy resident approvals and management-right changes.
+    // Serialize with management-right changes and roster maintenance.
     void scope(long actor,long org,long complex){
         db.queryForList("select id from organizations where id=? for update",org);
         db.queryForList("select id from apartment_complexes where id=? for update",complex);
@@ -94,12 +94,11 @@ public class HouseholdAccountService {
         scope(actor,org,complex);
         var units=asset.directUnits(org,complex);
         if(units.isEmpty())throw conflict();
-        int created=0,skipped=0,legacyBlocked=0;
+        int created=0,skipped=0;
         for(var u:units){
             long location=u.locationId();
             if(exists("select exists(select 1 from household_accounts where location_id=? and (organization_id<>? or complex_id<>?))",location,org,complex))throw conflict();
             if(exists("select exists(select 1 from household_accounts where location_id=?)",location)){skipped++;continue;}
-            if(exists("select exists(select 1 from resident_units where location_id=? and status='ACTIVE')",location)){legacyBlocked++;continue;}
             String login="hh-"+org+"-"+complex+"-"+location;
             Long member=db.queryForObject("""
                 insert into members(email,password_hash,display_name,email_verified,platform_admin,account_type,login_id,must_change_password)
@@ -113,7 +112,7 @@ public class HouseholdAccountService {
             created++;
         }
         audit(actor,org,complex,"HOUSEHOLD_GENERATE");
-        return Map.of("totalUnits",units.size(),"created",created,"skipped",skipped,"legacyBlocked",legacyBlocked);
+        return Map.of("totalUnits",units.size(),"created",created,"skipped",skipped);
     }
     @Transactional
     public Map<String,Object> issue(long actor,long org,long complex,long member){

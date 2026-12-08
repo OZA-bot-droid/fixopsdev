@@ -191,7 +191,6 @@ public class MembershipService {
         revokeScopes(org,target);
         db.update("update organization_members set status='INACTIVE' where organization_id=? and member_id=?",org,target);
         db.update("update join_requests set status='REJECTED',reviewed_by=?,reviewed_at=now() where organization_id=? and member_id=? and status='PENDING_APPROVAL'",actor,org,target);
-        db.update("update resident_enrollments set status='REJECTED',reviewed_by=?,reviewed_at=now() where organization_id=? and member_id=? and status in ('PENDING_VERIFICATION','PENDING_REVIEW')",actor,org,target);
         db.update("update invitations set expires_at=now() where organization_id=? and email=(select email from members where id=?) and accepted_at is null and expires_at>now()",org,target);
         audit(org,actor,"MEMBER_DEACTIVATE",Long.toString(target),"ACTIVE","INACTIVE");
         auth.revokeMemberSessions(target);
@@ -199,7 +198,6 @@ public class MembershipService {
     }
     private void revokeScopes(long org,long target){
         db.update("update member_complex_access a set status='REVOKED' from organization_members om where a.organization_member_id=om.id and om.organization_id=? and om.member_id=? and a.status='ACTIVE'",org,target);
-        db.update("update resident_units u set status='REVOKED',revoked_at=now() from organization_members om where u.organization_member_id=om.id and om.organization_id=? and om.member_id=? and u.status='ACTIVE'",org,target);
     }
     private void protectLastAdmin(long org,String before,long target) {
         if ("ADMIN".equals(before) && db.queryForObject("select count(*) from organization_members where organization_id=? and status='ACTIVE' and role='ADMIN'",Long.class,org)<=1) throw conflict();
