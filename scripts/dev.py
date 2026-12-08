@@ -72,7 +72,6 @@ def env_for(service,integrate=False):
     if service in ('member','workorder'):
         env['FIXOPS_MESSAGING_ENABLED']=vals.get('FIXOPS_MESSAGING_ENABLED','false')
         env['FIXOPS_NOTIFICATION_CONSUMER_ENABLED']=vals.get('FIXOPS_NOTIFICATION_CONSUMER_ENABLED','false')
-        env['WORKORDER_NOTIFICATION_RELAY_ENABLED']=vals.get('WORKORDER_NOTIFICATION_RELAY_ENABLED','false')
         env['RABBITMQ_HOST']=vals.get('RABBITMQ_HOST','127.0.0.1')
         env['RABBITMQ_PORT']=vals.get('RABBITMQ_PORT','5672')
         env['RABBITMQ_USER']=vals.get('RABBITMQ_USER','fixops_local')
@@ -80,8 +79,8 @@ def env_for(service,integrate=False):
         if env['FIXOPS_MESSAGING_ENABLED'].lower()=='true':
             if len(env['RABBITMQ_PASSWORD'])<32 or env['RABBITMQ_USER']=='guest':
                 die('RabbitMQ 전용 계정 및 32자 이상 비밀번호를 설정하세요')
-            if vals.get('WORKORDER_NOTIFICATION_RELAY_ENABLED','false').lower()=='true':
-                die('HTTP Relay와 RabbitMQ를 동시에 활성화하지 마세요')
+        if vals.get('WORKORDER_NOTIFICATION_RELAY_ENABLED','false').lower()=='true':
+            die('기존 HTTP Relay는 제거되었습니다. 환경변수를 삭제하세요')
     if service == 'member':
         env['AUTH_COOKIE_SECURE'] = vals.get(
             'AUTH_COOKIE_SECURE',
@@ -123,7 +122,6 @@ def env_for(service,integrate=False):
         'MEMBER_UNIT_INTERNAL_KEY',
         'ASSET_AUTHZ_KEY',
         'WORKORDER_AUTHZ_KEY',
-        'WORKORDER_NOTIFICATION_KEY',
         'INVENTORY_AUTHZ_KEY',
         'AI_AUTHZ_KEY'
         )
@@ -144,8 +142,6 @@ def env_for(service,integrate=False):
             or vals.get('KAPT_SERVICE_KEY', ''))
     # WorkOrder 환경변수 주입
     if service == 'workorder':
-        env['WORKORDER_NOTIFICATION_KEY']=vals.get('WORKORDER_NOTIFICATION_KEY','')
-        env['WORKORDER_NOTIFICATION_RELAY_ENABLED']=vals.get('WORKORDER_NOTIFICATION_RELAY_ENABLED','false')
 
         # 공휴일 API 인증키
         env['KAPT_SERVICE_KEY'] = vals.get(

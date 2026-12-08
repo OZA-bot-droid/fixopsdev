@@ -7,8 +7,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.UUID;
-import org.springframework.web.server.ResponseStatusException;
-import org.springframework.http.HttpStatus;
 
 @Service
 public class NotificationIngressService {
@@ -22,12 +20,9 @@ public class NotificationIngressService {
         @NotNull Instant occurredAt){}
     @Transactional
     public String receiveBroker(Event e){
-        return e.reporterOccupancyVersion()==null ? receive(e) : receiveHousehold(e);
+        return e.reporterOccupancyVersion()==null ? receivePersonal(e) : receiveHousehold(e);
     }
-    @Transactional
-    public String receive(Event e){
-        // Do not acknowledge household events while V25's insertion gate remains closed.
-        if(e.reporterOccupancyVersion()!=null)return "DEFERRED";
+    private String receivePersonal(Event e){
         int inserted=db.update("""
             INSERT INTO notification_event_receipts(event_id) VALUES (?) ON CONFLICT DO NOTHING
             """,e.eventId());

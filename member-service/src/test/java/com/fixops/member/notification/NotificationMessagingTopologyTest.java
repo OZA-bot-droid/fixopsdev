@@ -23,6 +23,7 @@ class NotificationMessagingTopologyTest {
     }
     @Test void rejectsConflictingModesAndWeakCredentials(){
         assertThrows(IllegalStateException.class,()->new MessagingModeGuard(true,true,"fixops","x".repeat(48)));
+        assertThrows(IllegalStateException.class,()->new MessagingModeGuard(false,true,"fixops",""));
         assertThrows(IllegalStateException.class,()->new MessagingModeGuard(true,false,"guest","x".repeat(48)));
         assertThrows(IllegalStateException.class,()->new MessagingModeGuard(true,false,"fixops",""));
         assertDoesNotThrow(()->new MessagingModeGuard(false,false,"fixops",""));
