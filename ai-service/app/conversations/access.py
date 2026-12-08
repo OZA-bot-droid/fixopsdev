@@ -303,3 +303,17 @@ async def effective_inventory_access(user, complex_id, access_token):
             return False
         raise
     return True
+
+
+def has_inventory_dependency(sources):
+    return isinstance(sources, list) and any(
+        isinstance(source, dict) and source.get("kind") == "inventory_read"
+        for source in sources
+    )
+
+
+async def effective_cached_inventory_access(user, complex_id, access_token, response):
+    assistant = response.get("assistant_message")
+    if not isinstance(assistant, dict) or not has_inventory_dependency(assistant.get("sources")):
+        return False
+    return await effective_inventory_access(user, complex_id, access_token)

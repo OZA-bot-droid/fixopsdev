@@ -1,6 +1,8 @@
 package com.fixops.member.service;
 
 import java.util.List;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import java.util.Set;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
@@ -130,5 +132,43 @@ class MyAdminPermissionPostgresTest {
         denied(o.org(),delegate);
         assertThrows(DataIntegrityViolationException.class,()->db.update("INSERT INTO organization_members(organization_id,member_id,role) VALUES (?,?,'ADMIN')",o.org(),delegate));
         assertThrows(DataIntegrityViolationException.class,()->db.update("INSERT INTO organization_member_permissions(organization_member_id,permission_code,granted_by) VALUES (?,'STOCK_READ',?)",o.membership(),o.actor()));
+    }
+
+    private void aiRead(long org,long actor,Long complex){
+        String key="a".repeat(48);
+        var controller=new com.fixops.member.web.InternalAuthorizationController(db,"","","",key);
+        var token=new JwtAuthenticationToken(
+            Jwt.withTokenValue("fixture").header("alg","RS256").subject(Long.toString(actor)).build());
+        controller.checkInventoryOperation("ai",key,
+            new com.fixops.member.web.InternalAuthorizationController.InventoryOperationScope(org,complex,"PART_READ"),token);
+    }
+    @Test void inventoryAiReadUsesActualPostgresGrants(){
+        Owner o=owner("BUILDING");
+        long valid=complex(o,"VERIFIED","ACTIVE","ACTIVE");
+        long pending=complex(o,"VERIFIED","PENDING_APPROVAL","ACTIVE");
+        assertDoesNotThrow(()->aiRead(o.org(),o.actor(),valid));
+        assertThrows(ResponseStatusException.class,()->aiRead(o.org(),o.actor(),pending));
+        long technician=member(true,false);
+        long membership=db.queryForObject("INSERT INTO organization_members(organization_id,member_id,role) VALUES (?,?,'TECHNICIAN') RETURNING id",Long.class,o.org(),technician);
+        db.update("INSERT INTO member_complex_access(organization_member_id,complex_id,access_scope,status) VALUES (?,?,'TECHNICIAN','ACTIVE')",membership,valid);
+        assertDoesNotThrow(()->aiRead(o.org(),technician,valid));
+        db.update("UPDATE member_complex_access SET status='REVOKED' WHERE organization_member_id=? AND complex_id=?",membership,valid);
+        assertThrows(ResponseStatusException.class,()->aiRead(o.org(),technician,valid));
+        Owner factory=owner("FACTORY");
+        assertDoesNotThrow(()->aiRead(factory.org(),factory.actor(),null));
+        assertThrows(ResponseStatusException.class,()->aiRead(factory.org(),factory.actor(),valid));
+        long delegate=member(true,false);
+        tx.executeWithoutResult(status->{
+            status.setRollbackOnly();
+            db.execute("ALTER TABLE organization_members DISABLE TRIGGER trg_initial_organization_admin_guard");
+            db.execute("ALTER TABLE organization_member_permissions DISABLE TRIGGER trg_effective_admin_permission_gate");
+            long delegated=db.queryForObject("INSERT INTO organization_members(organization_id,member_id,role) VALUES (?,?,'ADMIN') RETURNING id",Long.class,o.org(),delegate);
+            assertThrows(ResponseStatusException.class,()->aiRead(o.org(),delegate,valid));
+            db.update("INSERT INTO organization_member_permissions(organization_member_id,permission_code,granted_by) VALUES (?,'PART_READ',?)",delegated,o.actor());
+            assertDoesNotThrow(()->aiRead(o.org(),delegate,valid));
+            db.update("DELETE FROM organization_member_permissions WHERE organization_member_id=? AND permission_code='PART_READ'",delegated);
+            assertThrows(ResponseStatusException.class,()->aiRead(o.org(),delegate,valid));
+        });
+        assertThrows(DataIntegrityViolationException.class,()->db.update("INSERT INTO organization_members(organization_id,member_id,role) VALUES (?,?,'ADMIN')",o.org(),delegate));
     }
 }

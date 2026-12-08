@@ -16,11 +16,11 @@ def upgrade() -> None:
     # conservatively require PART_READ for pre-migration personal answers.
     op.execute("""
         UPDATE ai_messages m
-        SET sources = m.sources || '[{"kind":"inventory_read"}]'::jsonb
+        SET sources = (m.sources::jsonb || '[{"kind":"inventory_read"}]'::jsonb)::json
         FROM ai_conversations c
         WHERE m.conversation_id=c.id AND c.occupancy_version=0
-          AND m.role='assistant' AND jsonb_typeof(m.sources)='array'
-          AND NOT m.sources @> '[{"kind":"inventory_read"}]'::jsonb
+          AND m.role='assistant' AND jsonb_typeof(m.sources::jsonb)='array'
+          AND NOT m.sources::jsonb @> '[{"kind":"inventory_read"}]'::jsonb
     """)
     op.execute("""
         UPDATE ai_message_requests

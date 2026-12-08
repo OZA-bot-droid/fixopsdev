@@ -18,6 +18,7 @@ from app.conversations.access import (
     require_document_sources,
     require_inventory_sources,
     effective_inventory_access,
+    effective_cached_inventory_access,
     get_allowed_document_ids,
     mask_cached_response,
     referenced_document_ids,
@@ -240,7 +241,7 @@ async def send_conversation_message(
     # 동일 요청이 이미 완료되었다면 LLM을 실행하지 않음
     if previous_result is not None:
         cached_role = await effective_document_role(user, conversation["complex_id"], access_token)
-        cached_inventory = await effective_inventory_access(user, conversation["complex_id"], access_token)
+        cached_inventory = await effective_cached_inventory_access(user, conversation["complex_id"], access_token, previous_result)
         def sanitize_cached():
             with connect_database() as connection:
                 return mask_cached_response(
@@ -255,9 +256,6 @@ async def send_conversation_message(
 
         result = await run_in_threadpool(sanitize_cached)
         if cached_inventory and not await effective_inventory_access(user, conversation["complex_id"], access_token):
-            cached_inventory = False
-            result = await run_in_threadpool(sanitize_cached)
-        if cached_inventory and not await effective_inventory_access(user, body.complex_id, access_token):
             cached_inventory = False
             result = await run_in_threadpool(sanitize_cached)
         if cached_role == "ADMIN":
@@ -542,7 +540,7 @@ async def start_conversation_message(
 
     if previous_result is not None:
         cached_role = await effective_document_role(user, body.complex_id, access_token)
-        cached_inventory = await effective_inventory_access(user, body.complex_id, access_token)
+        cached_inventory = await effective_cached_inventory_access(user, body.complex_id, access_token, previous_result)
         def sanitize_cached():
             with connect_database() as connection:
                 return mask_cached_response(
@@ -556,6 +554,9 @@ async def start_conversation_message(
                 )
 
         result = await run_in_threadpool(sanitize_cached)
+        if cached_inventory and not await effective_inventory_access(user, body.complex_id, access_token):
+            cached_inventory = False
+            result = await run_in_threadpool(sanitize_cached)
         if cached_role == "ADMIN":
             await require_document_sources(user, body.complex_id, access_token, previous_result.get("assistant_message", {}).get("sources", []))
         await _recheck_chat_permission(user, body.complex_id, access_token)
