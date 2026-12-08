@@ -308,3 +308,43 @@ BEGIN
     END IF;
     RAISE NOTICE 'PASS: organization ownership and delegated activation guard';
 END $$;
+
+-- V29: pending delegation cannot grant organization membership or ADMIN privileges.
+DO $$
+DECLARE
+    v_org bigint; v_owner bigint; v_target bigint; v_invite bigint;
+BEGIN
+    SELECT id INTO STRICT v_org FROM organizations WHERE name='Fixture building';
+    SELECT id INTO STRICT v_owner FROM members WHERE email='admin@example.invalid';
+    INSERT INTO members(email,password_hash,display_name,email_verified)
+        VALUES('v29-admin@example.invalid','fixture','Pending administrator',true) RETURNING id INTO v_target;
+    INSERT INTO invitations(organization_id,email,token_hash,role,created_by,expires_at)
+        VALUES(v_org,'v29-admin@example.invalid','v29-fixture-token','ADMIN',v_owner,now()+interval '24 hours') RETURNING id INTO v_invite;
+    IF NOT EXISTS(SELECT 1 FROM organization_admin_invitation_states WHERE id=v_invite AND status='INVITED') THEN
+        RAISE EXCEPTION 'ADMIN invite state missing'; END IF;
+    BEGIN
+        INSERT INTO invitations(organization_id,email,token_hash,role,created_by,expires_at)
+            VALUES(v_org,'V29-ADMIN@example.invalid','v29-duplicate','ADMIN',v_owner,now()+interval '24 hours');
+        RAISE EXCEPTION 'Duplicate ADMIN invitation accepted';
+    EXCEPTION WHEN unique_violation THEN NULL; END;
+    BEGIN
+        UPDATE invitations SET accepted_at=now() WHERE id=v_invite;
+        RAISE EXCEPTION 'Incomplete acceptance accepted';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    UPDATE invitations SET accepted_at=now(),accepted_by=v_target WHERE id=v_invite;
+    IF NOT EXISTS(SELECT 1 FROM organization_admin_invitation_states WHERE id=v_invite AND status='PENDING_ACTIVATION')
+        OR EXISTS(SELECT 1 FROM organization_members WHERE member_id=v_target) THEN
+        RAISE EXCEPTION 'Acceptance did not remain pending'; END IF;
+    BEGIN
+        INSERT INTO organization_members(organization_id,member_id,role) VALUES(v_org,v_target,'ADMIN');
+        RAISE EXCEPTION 'Delegated ADMIN activated too early';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    UPDATE invitations SET revoked_at=now() WHERE id=v_invite;
+    IF NOT EXISTS(SELECT 1 FROM organization_admin_invitation_states WHERE id=v_invite AND status='REVOKED') THEN
+        RAISE EXCEPTION 'Pending invitation not revoked'; END IF;
+    INSERT INTO invitations(organization_id,email,token_hash,role,created_by,expires_at)
+        VALUES(v_org,'v29-admin@example.invalid','v29-reissue','ADMIN',v_owner,now()-interval '1 second');
+    IF NOT EXISTS(SELECT 1 FROM organization_admin_invitation_states WHERE organization_id=v_org AND email='v29-admin@example.invalid' AND status='EXPIRED') THEN
+        RAISE EXCEPTION 'Expired invitation state missing'; END IF;
+    RAISE NOTICE 'PASS: administrator invitation preparation and fail-closed activation';
+END $$;

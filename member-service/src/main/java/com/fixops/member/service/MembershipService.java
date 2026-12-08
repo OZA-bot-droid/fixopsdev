@@ -129,14 +129,21 @@ public class MembershipService {
     @Transactional
     public Map<String,Object> invite(long org,long actor,String email,String role) {
         var organization=lockOrg(org); admin(org,actor);
-        if (!Set.of("USER","TECHNICIAN").contains(role)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        if (role==null || !Set.of("USER","TECHNICIAN","ADMIN").contains(role)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         requirePersonalRole(organization,role);
+        if(email==null||email.isBlank()||email.length()>255)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        email=email.trim().toLowerCase(Locale.ROOT);
+        if("ADMIN".equals(role)) {
+            OrganizationAdminPolicy.requireOwner(db,org,actor);
+            db.update("update invitations set revoked_at=now() where organization_id=? and lower(email)=? and role='ADMIN' and revoked_at is null and accepted_at is null and expires_at<=now()",org,email);
+            if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from invitations where organization_id=? and lower(email)=? and role='ADMIN' and revoked_at is null)",Boolean.class,org,email)))throw conflict();
+        }
         if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from members m where lower(m.email)=? and (m.platform_admin or exists(select 1 from organization_members om where om.member_id=m.id and om.status='ACTIVE') or exists(select 1 from organizations o where o.applicant_id=m.id and o.status='PENDING_APPROVAL')))",Boolean.class,email.trim().toLowerCase(Locale.ROOT))))throw conflict();
         byte[] bytes=new byte[32]; random.nextBytes(bytes);
         String token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         Long id=db.queryForObject("insert into invitations(organization_id,email,token_hash,role,created_by,expires_at) values (?,?,?,?,?,now()+interval '24 hours') returning id",Long.class,org,email.trim().toLowerCase(Locale.ROOT),hash(token),role,actor);
-        audit(org,actor,"INVITATION_CREATE",id.toString(),null,role);
-        return Map.of("id",id,"token",token,"expiresIn",86400);
+        audit(org,actor,"ADMIN".equals(role)?"ADMIN_INVITATION_CREATE":"INVITATION_CREATE",id.toString(),null,role);
+        return Map.of("id",id,"token",token,"expiresIn",86400,"role",role);
     }
     @Transactional
     public Map<String,Object> accept(long actor,String token) {
@@ -147,18 +154,49 @@ public class MembershipService {
         if(candidates.isEmpty()) throw missing();
         long org=((Number)candidates.getFirst().get("organization_id")).longValue();
         var organization=lockOrg(org);
-        var rows=db.queryForList("select id,email,role from invitations where token_hash=? and organization_id=? and accepted_at is null and expires_at>now() for update",digest,org);
+        var rows=db.queryForList("select id,email,role,created_by from invitations where token_hash=? and organization_id=? and accepted_at is null and revoked_at is null and expires_at>now() for update",digest,org);
         if(rows.isEmpty()) throw missing();
         var row=rows.getFirst();
         if(!member.email.equalsIgnoreCase((String)row.get("email"))) throw denied();
         if(active(org,actor)) throw conflict();
         String role=(String)row.get("role");
         requirePersonalRole(organization,role);
+        if("ADMIN".equals(role)) {
+            // Lock and revalidate current email/eligibility, not a cached Member entity or JWT role.
+            OrganizationAdminPolicy.requireOwner(db,org,((Number)row.get("created_by")).longValue());
+            requireUnaffiliated(actor);
+            if(!Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from members where id=? and account_type='PERSONAL' and email_verified and not platform_admin and lower(email)=lower(?))",Boolean.class,actor,row.get("email"))))throw denied();
+            if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from invitations where role='ADMIN' and accepted_by=? and accepted_at is not null and revoked_at is null)",Boolean.class,actor)))throw conflict();
+            if(db.update("update invitations set accepted_at=now(),accepted_by=? where id=? and accepted_at is null and revoked_at is null and expires_at>now()",actor,row.get("id"))!=1)throw conflict();
+            audit(org,actor,"ADMIN_INVITATION_ACCEPT",row.get("id").toString(),"INVITED","PENDING_ACTIVATION");
+            // No organization_members write, complex grant, JWT/session elevation or role change.
+            return Map.of("organizationId",org,"role","ADMIN","status","PENDING_ACTIVATION");
+        }
         grant(org,actor,role);
         db.update("update invitations set accepted_at=now(),accepted_by=? where id=?",actor,row.get("id"));
         audit(org,actor,"INVITATION_ACCEPT",row.get("id").toString(),null,role);
         auth.revokeMemberSessions(actor);
         return Map.of("organizationId",org,"role",role);
+    }
+    @Transactional
+    public List<Map<String,Object>> adminInvitations(long org,long actor,int page,int size) {
+        lockOrg(org); OrganizationAdminPolicy.requireOwner(db,org,actor);
+        if(page<0||page>10000||size<1||size>100)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        return db.queryForList("""
+            select id,email,created_at,expires_at,accepted_by,accepted_at,revoked_at,status
+            from organization_admin_invitation_states where organization_id=? order by id desc limit ? offset ?
+            """,org,size,(long)page*size);
+    }
+    @Transactional
+    public Map<String,Object> revokeAdminInvitation(long org,long actor,long invitation) {
+        lockOrg(org); OrganizationAdminPolicy.requireOwner(db,org,actor);
+        if(invitation<=0)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        var rows=db.queryForList("select id,accepted_at from invitations where id=? and organization_id=? and role='ADMIN' and revoked_at is null and (accepted_at is not null or expires_at>now()) for update",invitation,org);
+        if(rows.size()!=1)throw conflict();
+        String before=rows.getFirst().get("accepted_at")==null?"INVITED":"PENDING_ACTIVATION";
+        if(db.update("update invitations set revoked_at=now() where id=? and organization_id=? and role='ADMIN' and revoked_at is null",invitation,org)!=1)throw conflict();
+        audit(org,actor,"ADMIN_INVITATION_REVOKE",Long.toString(invitation),before,"REVOKED");
+        return Map.of("id",Long.toString(invitation),"status","REVOKED");
     }
     @Transactional
     public Map<String,Object> changeRole(long org,long actor,long target,String role) {
