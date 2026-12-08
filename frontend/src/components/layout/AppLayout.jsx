@@ -139,9 +139,9 @@ function LayoutContent() {
           </div>
         </header>
         <main className="fixops-page mx-auto max-w-[1480px] px-5 py-10 lg:px-11">
-          <ToastProvider key={String(user?.id ?? "none") + ":" + `${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}>
+          <ToastProvider key={`${user?.id ?? "none"}:${user?.accountType ?? "PERSONAL"}:${user?.occupancyVersion ?? "none"}:` + ":" + `${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}>
             <Outlet
-              key={`${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}
+              key={`${user?.id ?? "none"}:${user?.accountType ?? "PERSONAL"}:${user?.occupancyVersion ?? "none"}:${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}
             />
           </ToastProvider>
         </main>

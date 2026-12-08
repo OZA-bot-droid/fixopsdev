@@ -546,14 +546,16 @@ export function retryLogout() {
 }
 
 function handleAuthMessage(event) {
-  const { type, sessionId, memberId, timestamp } = event.data ?? {};
+  const { type, sessionId, memberId, timestamp, accountType, occupancyVersion } = event.data ?? {};
   if (!Number.isFinite(timestamp) || timestamp < lastLocalMutation) return;
   const restoring = state.status === "restoring";
   const matchingSid = Boolean(sessionId && state.sessionId === sessionId);
   const matchingMember =
     memberId != null &&
     state.user?.id != null &&
-    String(state.user.id) === String(memberId);
+    String(state.user.id) === String(memberId) &&
+    (state.user.accountType ?? "PERSONAL") === (accountType ?? "PERSONAL") &&
+    String(state.user.occupancyVersion ?? null) === String(occupancyVersion ?? null);
   if (
     type === AUTH_EVENT.LOGIN &&
     ((state.sessionId && !matchingSid) ||
