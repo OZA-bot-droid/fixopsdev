@@ -139,6 +139,9 @@ public class AuthService {
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN"));
             AuthSession session = authSessions.lockById(sid)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_SESSION"));
+            // Household refresh remains disabled; reject before rotating credentials.
+            if (session.occupancyVersion != null)
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_SESSION");
             // 세션을 먼저 잠그고 실제 토큰 엔티티를 조회한다.
             RefreshSession token = sessions.findByTokenHash(hash)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN"));

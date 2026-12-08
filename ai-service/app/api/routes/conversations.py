@@ -149,7 +149,10 @@ async def create_conversation(
                 title=body.title,
             )
 
-    return await run_in_threadpool(create)
+    result = await run_in_threadpool(create)
+    if user.account_type == "HOUSEHOLD":
+        await authorize_household_chat(user=user, complex_id=body.complex_id, access_token=access_token)
+    return result
 
 
 @router.get(
@@ -177,7 +180,10 @@ async def list_conversations(
                 complex_id=complex_id,
             )
 
-    return await run_in_threadpool(fetch)
+    result = await run_in_threadpool(fetch)
+    if user.account_type == "HOUSEHOLD":
+        await authorize_household_chat(user=user, complex_id=complex_id, access_token=access_token)
+    return result
 
 
 @router.get(
@@ -253,7 +259,10 @@ async def get_conversation_detail(
                 "messages": safe_messages,
             }
 
-    return await run_in_threadpool(fetch_detail)
+    result = await run_in_threadpool(fetch_detail)
+    if user.account_type == "HOUSEHOLD":
+        await authorize_household_chat(user=user, complex_id=conversation["complex_id"], access_token=access_token)
+    return result
 
 
 @router.patch(
@@ -319,6 +328,8 @@ async def rename_conversation(
             detail="Conversation not found",
         )
 
+    if user.account_type == "HOUSEHOLD":
+        await authorize_household_chat(user=user, complex_id=conversation["complex_id"], access_token=access_token)
     return updated
 
 
@@ -445,8 +456,12 @@ async def start_conversation_stream(
             request_key=idempotency_key, on_event=on_event,
         )
 
+    async def before_delivery():
+        await authorize_household_chat(user=user, complex_id=body.complex_id, access_token=access_token)
+
     return StreamingResponse(
-        stream_agent_response(execute),
+        stream_agent_response(execute, before_delivery=before_delivery) if user.account_type == "HOUSEHOLD"
+        else stream_agent_response(execute),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
@@ -482,8 +497,12 @@ async def send_message_stream(
             request_key=idempotency_key, on_event=on_event,
         )
 
+    async def before_delivery():
+        await authorize_household_chat(user=user, complex_id=conversation["complex_id"], access_token=access_token)
+
     return StreamingResponse(
-        stream_agent_response(execute),
+        stream_agent_response(execute, before_delivery=before_delivery) if user.account_type == "HOUSEHOLD"
+        else stream_agent_response(execute),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
