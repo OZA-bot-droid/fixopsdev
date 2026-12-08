@@ -449,3 +449,51 @@ BEGIN
     IF EXISTS(SELECT 1 FROM organization_member_permissions) THEN RAISE EXCEPTION 'Effective permissions must remain empty'; END IF;
     RAISE NOTICE 'PASS: administrator permission catalog and preparation scope';
 END $$;
+
+-- Phase 6.7.5e-1: SQL mirror of AdminPermissionPolicy.CHECK.
+CREATE FUNCTION pg_temp.check_admin_permission(p_code text,p_complex bigint,p_org bigint,p_actor bigint) RETURNS boolean LANGUAGE sql AS $$
+select exists (
+          select 1 from organization_members om
+          join organizations o on o.id=om.organization_id and o.status='ACTIVE'
+          join members m on m.id=om.member_id and m.account_type='PERSONAL'
+            and m.email_verified and not m.platform_admin
+          join admin_permission_catalog p on p.code=p_code
+          cross join (select cast(p_complex as bigint) as complex_id) requested
+          where om.organization_id=p_org and om.member_id=p_actor and om.role='ADMIN' and om.status='ACTIVE'
+            and ((o.kind='FACTORY' and p.factory_allowed and requested.complex_id is null)
+              or (o.kind='BUILDING' and p.building_scope='ORG' and requested.complex_id is null)
+              or (o.kind='BUILDING' and p.building_scope='COMPLEX' and requested.complex_id is not null
+                and exists (select 1 from member_complex_access a
+                  join complex_managements cm on cm.organization_id=o.id and cm.complex_id=a.complex_id and cm.status='ACTIVE'
+                  join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                  where a.organization_member_id=om.id and a.complex_id=requested.complex_id
+                    and a.access_scope='ADMIN' and a.status='ACTIVE')))
+            and (exists (select 1 from organization_admin_owners own
+                  where own.organization_id=o.id and own.owner_member_id=om.member_id)
+              or exists (select 1 from organization_member_permissions g
+                  where g.organization_member_id=om.id and g.permission_code=p.code
+                    and g.complex_id is not distinct from requested.complex_id))
+        );
+$$;
+DO $$
+DECLARE
+  b_org bigint; b_owner bigint; b_complex bigint; b_tech bigint; f_org bigint; f_owner bigint;
+BEGIN
+  SELECT id,applicant_id INTO STRICT b_org,b_owner FROM organizations WHERE name='Fixture building';
+  SELECT complex_id INTO STRICT b_complex FROM household_accounts WHERE location_id=101001;
+  SELECT id INTO STRICT b_tech FROM members WHERE email='tech@example.invalid';
+  SELECT id,applicant_id INTO STRICT f_org,f_owner FROM organizations WHERE name='V28 approved fixture';
+  IF NOT pg_temp.check_admin_permission('ROSTER_READ',b_complex,b_org,b_owner) THEN RAISE EXCEPTION 'Owner valid complex denied'; END IF;
+  IF NOT pg_temp.check_admin_permission('STOCK_READ',NULL,b_org,b_owner) THEN RAISE EXCEPTION 'Owner organization permission denied'; END IF;
+  IF NOT pg_temp.check_admin_permission('ASSET_READ',NULL,f_org,f_owner) THEN RAISE EXCEPTION 'Factory owner denied'; END IF;
+  IF pg_temp.check_admin_permission('ROSTER_READ',NULL,b_org,b_owner)
+     OR pg_temp.check_admin_permission('STOCK_READ',b_complex,b_org,b_owner)
+     OR pg_temp.check_admin_permission('ROSTER_READ',b_complex,b_org,b_tech)
+     OR pg_temp.check_admin_permission('ASSET_READ',NULL,f_org,b_owner)
+     OR pg_temp.check_admin_permission('ROSTER_READ',NULL,f_org,f_owner)
+     OR pg_temp.check_admin_permission('UNKNOWN_CODE',NULL,b_org,b_owner) THEN
+     RAISE EXCEPTION 'Invalid administrative scope accepted';
+  END IF;
+  RAISE NOTICE 'PASS: live administrative permission predicate';
+END $$;
+DROP FUNCTION pg_temp.check_admin_permission(text,bigint,bigint,bigint);
