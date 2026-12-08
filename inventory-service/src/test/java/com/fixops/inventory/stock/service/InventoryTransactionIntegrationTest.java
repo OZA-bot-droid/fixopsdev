@@ -1,0 +1,142 @@
+package com.fixops.inventory.stock.service;
+
+import com.fixops.inventory.common.exception.DependencyUnavailableException;
+import com.fixops.inventory.common.exception.auth.OrgAccessDeniedException;
+import com.fixops.inventory.common.security.CurrentMember;
+import com.fixops.inventory.request.exception.PartRequestReceiptConflictException;
+import com.fixops.inventory.request.service.PartRequestService;
+import com.fixops.inventory.stock.client.WorkOrderClient;
+import com.fixops.inventory.stock.client.WorkOrderCaller;
+import com.fixops.inventory.stock.client.WorkOrderInfo;
+import com.fixops.inventory.stock.dto.*;
+import com.fixops.inventory.stock.exception.IdempotencyKeyReuseException;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import java.util.List;
+import java.util.Optional;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class InventoryTransactionIntegrationTest {
+    private static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
+    private static DriverManagerDataSource ds;
+    private JdbcTemplate db;
+    private StockService stock;
+    private PartRequestService requests;
+    private CompensationService compensation;
+    private WorkOrderClient workOrders;
+    private long part;
+    private static final long ORG=20L, ACTOR=5L;
+    private static final String BEARER="Bearer test";
+    private final CurrentMember technician = new CurrentMember(ACTOR,"TECHNICIAN",ORG,30L);
+
+    @BeforeAll static void startDatabase() {
+        postgres.start();
+        ds = new DriverManagerDataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword());
+        Flyway.configure().dataSource(ds).load().migrate();
+    }
+    @AfterAll static void stopDatabase() { postgres.stop(); }
+
+    @BeforeEach void reset() {
+        db=new JdbcTemplate(ds);
+        db.execute("TRUNCATE part, stock_balance, stock_movement, part_usage, part_request, part_request_image, part_image RESTART IDENTITY CASCADE");
+        var tx=new DataSourceTransactionManager(ds);
+        workOrders=mock(WorkOrderClient.class);
+        stock=new StockService(ds,tx,workOrders);
+        requests=new PartRequestService(ds,tx);
+        compensation=new CompensationService(ds,tx);
+        part=db.queryForObject("INSERT INTO part(organization_id,sku,name,safety_stock) VALUES (20,'SKU','Pump',2) RETURNING id",Long.class);
+        db.update("INSERT INTO stock_balance(part_id,quantity) VALUES (?,10)",part);
+    }
+
+    private long request(int quantity,String type,String status) {
+        return db.queryForObject("INSERT INTO part_request(organization_id,part_id,part_name,sku,quantity,request_type,status,safety_stock,requested_by) VALUES (20,?,'Pump','SKU',?,?,?,7,9) RETURNING id",Long.class,part,quantity,type,status);
+    }
+    private String requestStatus(long id) {
+        return db.queryForObject("SELECT status FROM part_request WHERE id=?",String.class,id);
+    }
+    private int balance() {
+        return db.queryForObject("SELECT quantity FROM stock_balance WHERE part_id=?",Integer.class,part);
+    }
+    private int movements() { return db.queryForObject("SELECT count(*) FROM stock_movement",Integer.class); }
+    private int usages() { return db.queryForObject("SELECT count(*) FROM part_usage",Integer.class); }
+    private int safety() { return db.queryForObject("SELECT safety_stock FROM part WHERE id=?",Integer.class,part); }
+
+    @Test void rejectedCompositeAuthorizationRollsBackApprovalAndPartChange() {
+        long id=request(0,"STOCK","REQUESTED");
+        assertThrows(OrgAccessDeniedException.class,()->requests.approve(ORG,ACTOR,id,()->{throw new OrgAccessDeniedException();}));
+        assertEquals("REQUESTED",requestStatus(id));
+        assertNull(db.queryForObject("SELECT decided_by FROM part_request WHERE id=?",Long.class,id));
+        assertEquals(2,safety());
+        assertEquals(10,balance());
+        assertEquals(0,movements());
+        requests.approve(ORG,ACTOR,id,()->{});
+        assertEquals("APPROVED",requestStatus(id));
+        assertEquals(7,safety());
+    }
+
+    @Test void unavailableAuthorizationRollsBackReactivation() {
+        db.update("UPDATE part SET status='INACTIVE' WHERE id=?",part);
+        long id=request(1,"REACTIVATE","REQUESTED");
+        assertThrows(DependencyUnavailableException.class,()->requests.approve(ORG,ACTOR,id,()->{throw new DependencyUnavailableException("member offline");}));
+        assertEquals("REQUESTED",requestStatus(id));
+        assertEquals("INACTIVE",db.queryForObject("SELECT status FROM part WHERE id=?",String.class,part));
+        assertEquals(0,movements());
+    }
+
+    @Test void ordinaryApprovalAndReceiptAreSeparateAndLinkedAtomically() {
+        long id=request(3,"STOCK","REQUESTED");
+        requests.approve(ORG,ACTOR,id,()->fail("ordinary approval must not require PART_WRITE"));
+        assertEquals(10,balance());
+        var payload=new ReceiptRequest(part,3,"receipt-key-1","delivery",id);
+        var first=stock.receive(ORG,ACTOR,payload);
+        assertFalse(first.replayed());
+        assertEquals(13,balance());
+        assertEquals(first.movementId(),db.queryForObject("SELECT received_movement_id FROM part_request WHERE id=?",Long.class,id));
+        assertTrue(stock.receive(ORG,ACTOR,payload).replayed());
+        assertThrows(OrgAccessDeniedException.class,()->stock.receive(ORG,6L,payload));
+        assertThrows(IdempotencyKeyReuseException.class,()->stock.receive(ORG,ACTOR,new ReceiptRequest(part,3,"receipt-key-1","different",id)));
+        assertThrows(IdempotencyKeyReuseException.class,()->stock.receive(ORG,ACTOR,new ReceiptRequest(part,3,"receipt-key-1","delivery",null)));
+        assertThrows(PartRequestReceiptConflictException.class,()->stock.receive(ORG,ACTOR,new ReceiptRequest(part,3,"receipt-key-2","delivery",id)));
+        assertEquals(13,balance());
+        assertEquals(1,movements());
+    }
+
+    @Test void workOrderFailureDoesNotMutateStockAndReplayRequiresOriginalActor() {
+        var payload=new UsageRequest(81L,part,2,"usage-key-1");
+        var caller=new WorkOrderCaller(BEARER,30L);
+        when(workOrders.findWorkOrder(ORG,81L,caller)).thenThrow(new DependencyUnavailableException("offline"));
+        assertThrows(DependencyUnavailableException.class,()->stock.use(technician,payload,BEARER));
+        assertEquals(10,balance());
+        assertEquals(0,movements());
+        assertEquals(0,usages());
+        doReturn(Optional.of(new WorkOrderInfo(81L,ORG,"IN_PROGRESS",ACTOR))).when(workOrders).findWorkOrder(ORG,81L,caller);
+        assertFalse(stock.use(technician,payload,BEARER).replayed());
+        org.mockito.Mockito.reset(workOrders);
+        assertTrue(stock.use(technician,payload,BEARER).replayed());
+        assertThrows(OrgAccessDeniedException.class,()->stock.use(new CurrentMember(6L,"TECHNICIAN",ORG,30L),payload,BEARER));
+        assertThrows(IdempotencyKeyReuseException.class,()->stock.use(technician,new UsageRequest(81L,part,3,"usage-key-1"),BEARER));
+        verifyNoInteractions(workOrders);
+        assertEquals(8,balance());
+        assertEquals(1,movements());
+        assertEquals(1,usages());
+    }
+
+    @Test void batchReplayChecksEveryActor() {
+        long second=db.queryForObject("INSERT INTO part(organization_id,sku,name) VALUES (20,'SKU2','Seal') RETURNING id",Long.class);
+        db.update("INSERT INTO stock_balance(part_id,quantity) VALUES (?,10)",second);
+        var payload=new UsageBatchRequest(81L,List.of(new UsageBatchItem(part,2),new UsageBatchItem(second,1)),"batch-key-1");
+        when(workOrders.findWorkOrder(ORG,81L,new WorkOrderCaller(BEARER,30L))).thenReturn(Optional.of(new WorkOrderInfo(81L,ORG,"ASSIGNED",ACTOR)));
+        assertFalse(stock.useBatch(technician,payload,BEARER).replayed());
+        assertTrue(stock.useBatch(technician,payload,BEARER).replayed());
+        assertThrows(OrgAccessDeniedException.class,()->stock.useBatch(new CurrentMember(6L,"ADMIN",ORG,30L),payload,BEARER));
+        assertEquals(8,balance());
+        assertEquals(9,db.queryForObject("SELECT quantity FROM stock_balance WHERE part_id=?",Integer.class,second));
+        assertEquals(2,movements());
+        assertEquals(2,usages());
+    }
+}
