@@ -31,6 +31,7 @@ def init():
         data={
             'POSTGRES_PASSWORD':secrets.token_hex(24),
             'REDIS_PASSWORD':secrets.token_hex(24),
+            'RABBITMQ_PASSWORD':secrets.token_hex(24),
             }
         for n in DBS:data[n.upper()+'_DB_PASSWORD']=secrets.token_hex(24)
         template=(ROOT/'.env.example').read_text(encoding='utf-8')
@@ -68,6 +69,18 @@ def env_for(service,integrate=False):
         env.update(REDIS_HOST=redis_host, REDIS_PORT=vals.get('REDIS_PORT','6379'),
             REDIS_PASSWORD=redis_password,
         )
+    if service in ('member','workorder'):
+        env['FIXOPS_MESSAGING_ENABLED']=vals.get('FIXOPS_MESSAGING_ENABLED','false')
+        env['FIXOPS_NOTIFICATION_CONSUMER_ENABLED']=vals.get('FIXOPS_NOTIFICATION_CONSUMER_ENABLED','false')
+        env['RABBITMQ_HOST']=vals.get('RABBITMQ_HOST','127.0.0.1')
+        env['RABBITMQ_PORT']=vals.get('RABBITMQ_PORT','5672')
+        env['RABBITMQ_USER']=vals.get('RABBITMQ_USER','fixops_local')
+        env['RABBITMQ_PASSWORD']=vals.get('RABBITMQ_PASSWORD','')
+        if env['FIXOPS_MESSAGING_ENABLED'].lower()=='true':
+            if len(env['RABBITMQ_PASSWORD'])<32 or env['RABBITMQ_USER']=='guest':
+                die('RabbitMQ 전용 계정 및 32자 이상 비밀번호를 설정하세요')
+        if vals.get('WORKORDER_NOTIFICATION_RELAY_ENABLED','false').lower()=='true':
+            die('기존 HTTP Relay는 제거되었습니다. 환경변수를 삭제하세요')
     if service == 'member':
         env['AUTH_COOKIE_SECURE'] = vals.get(
             'AUTH_COOKIE_SECURE',

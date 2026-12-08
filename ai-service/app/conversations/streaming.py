@@ -61,7 +61,7 @@ def event(name: str, data: dict) -> str:
     return f"event: {name}\ndata: {json.dumps(jsonable_encoder(data), ensure_ascii=False)}\n\n"
 
 
-async def stream_agent_response(execute) -> AsyncIterator[str]:
+async def stream_agent_response(execute, *, before_delivery=None) -> AsyncIterator[str]:
     queue = asyncio.Queue(maxsize=32)
     emitted = False
 
@@ -98,9 +98,21 @@ async def stream_agent_response(execute) -> AsyncIterator[str]:
             try:
                 name, data = await asyncio.wait_for(queue.get(), timeout=15)
             except TimeoutError:
+                if before_delivery is not None:
+                    try:
+                        await before_delivery()
+                    except Exception as exc:
+                        yield event("error", classify_stream_error(exc))
+                        break
                 yield ": heartbeat\n\n"
                 continue
 
+            if before_delivery is not None and name != "error":
+                try:
+                    await before_delivery()
+                except Exception as exc:
+                    yield event("error", classify_stream_error(exc))
+                    break
             yield event(name, data)
             if name in ("done", "error"):
                 break

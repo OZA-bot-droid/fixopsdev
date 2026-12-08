@@ -82,7 +82,11 @@ public class InventoryAuthorization {
 
     // Member 가 돌려주는 모양 {success, data:{...}}
     record Scope(Long organizationId, Long complexId) {}
-    record Decision(Long memberId, Long membershipId, Long organizationId, String role, Boolean allowed) {}
+    record Decision(Long memberId, Long membershipId, Long organizationId, String role, Boolean allowed, String accountType, Long occupancyVersion) {
+        Decision(Long memberId, Long membershipId, Long organizationId, String role, Boolean allowed) {
+            this(memberId,membershipId,organizationId,role,allowed,null,null);
+        }
+    }
     record Envelope(Boolean success, Decision data) {}
 
     private CurrentMember require(String bearer, Long organizationId, Long complexId, Set<String> roles) {
@@ -126,6 +130,7 @@ public class InventoryAuthorization {
         Decision d = response.data();
         // 허용됐는지, 요청한 조직과 같은 조직인지, 역할이 맞는지 직접 다시 본다 (Member 응답도 그대로 믿지 않는다)
         if (!Boolean.TRUE.equals(d.allowed()) || d.memberId() == null || d.memberId() <= 0
+                || (d.accountType()!=null && !"PERSONAL".equals(d.accountType())) || d.occupancyVersion()!=null
                 || !organizationId.equals(d.organizationId()) || d.role() == null || !roles.contains(d.role())) {
             throw new OrgAccessDeniedException();
         }

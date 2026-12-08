@@ -224,3 +224,38 @@ async def authorize_document_access(
         organization_id=user.organization_id,
         complex_id=complex_id,
     )
+
+
+async def authorize_household_chat(*, user: VerifiedUserContext, complex_id: int | None,
+                                  access_token: str) -> None:
+    """Live Member check for household chat only; never grants RAG or inventory."""
+    if (user.account_type != "HOUSEHOLD" or user.role != "USER"
+            or user.occupancy_version <= 0 or type(complex_id) is not int or complex_id <= 0):
+        raise HTTPException(status_code=403, detail="Household chat access denied")
+    if len(get_settings().ai_authz_key.encode("utf-8")) < 43:
+        raise HTTPException(status_code=503, detail="Authorization unavailable")
+    response = await _request_member_authorization(
+        access_token=access_token, organization_id=user.organization_id, complex_id=complex_id,
+    )
+    if response.status_code in (401, 403):
+        raise HTTPException(status_code=response.status_code, detail="Household chat access denied")
+    if response.status_code != 200:
+        raise HTTPException(status_code=503, detail="Authorization unavailable")
+    try:
+        result = response.json()
+        data = result["data"]
+        if (not isinstance(data, dict) or type(result["success"]) is not bool
+                or type(data["allowed"]) is not bool
+                or any(type(data[k]) is not int for k in
+                       ("memberId", "organizationId", "complexId", "occupancyVersion", "membershipId"))):
+            raise ValueError("Invalid response types")
+    except (ValueError, KeyError, TypeError, IndexError):
+        raise HTTPException(status_code=503, detail="Invalid authorization response")
+    if not (result["success"] and data["allowed"] and data["membershipId"] > 0
+            and data["memberId"] == user.member_id
+            and data["organizationId"] == user.organization_id
+            and data["complexId"] == complex_id
+            and data["occupancyVersion"] == user.occupancy_version
+            and data.get("accountType") == "HOUSEHOLD"
+            and data.get("organizationKind") == "BUILDING" and data.get("role") == "USER"):
+        raise HTTPException(status_code=403, detail="Household chat access denied")

@@ -15,7 +15,7 @@ public class NotificationService {
     private final JdbcTemplate db;
     private final ApplicationEventPublisher events;
     public NotificationService(JdbcTemplate db, ApplicationEventPublisher events) { this.db = db; this.events = events; }
-    private static final String SCOPE = "member_id=? AND organization_id=? AND complex_id IS NOT DISTINCT FROM CAST(? AS bigint)";
+    private static final String SCOPE = "member_id=? AND organization_id=? AND complex_id IS NOT DISTINCT FROM CAST(? AS bigint) AND occupancy_version IS NULL";
     public record Page(List<Map<String,Object>> items, String nextCursor) {}
     @Transactional(readOnly=true)
     public Page list(long member, long organization, Long complex, Long before, int size, boolean unread) {

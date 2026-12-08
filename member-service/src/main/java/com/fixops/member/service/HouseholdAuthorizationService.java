@@ -51,5 +51,28 @@ public class HouseholdAuthorizationService {
                 ||locationId==null||scope.locationId()!=locationId)throw denied();
         return scope;
     }
+    // Only WorkOrder may ask for a report target outside the household's own UNIT.
+    public Scope requireReportTarget(long memberId,UUID sid,long version,long organizationId,Long complexId,Long locationId,AssetUnitClient asset){
+        var scope=requireSession(memberId,sid,version);
+        if(scope.organizationId()!=organizationId||complexId==null||scope.complexId()!=complexId||locationId==null||locationId<=0)
+            throw denied();
+        var own=asset.reportTarget(organizationId,complexId,scope.locationId());
+        if(!"UNIT".equals(own.locationType()))throw denied();
+        var target=scope.locationId()==locationId?own:asset.reportTarget(organizationId,complexId,locationId);
+        if(!allowsReportTarget(scope.locationId(),locationId,target.locationType()))throw denied();
+        var latest=requireSession(memberId,sid,version);
+        if(!scope.equals(latest))throw denied();
+        return scope;
+    }
+    public Scope requireAiChat(long memberId,UUID sid,long version,long organizationId,Long complexId,AssetUnitClient asset){
+        var scope=requireSession(memberId,sid,version);
+        if(scope.organizationId()!=organizationId||complexId==null||scope.complexId()!=complexId)throw denied();
+        if(!"UNIT".equals(asset.reportTarget(organizationId,complexId,scope.locationId()).locationType()))throw denied();
+        if(!scope.equals(requireSession(memberId,sid,version)))throw denied();
+        return scope;
+    }
+    static boolean allowsReportTarget(long ownLocation,long targetLocation,String targetType){
+        return "UNIT".equals(targetType)&&ownLocation==targetLocation || "COMMON_AREA".equals(targetType)&&ownLocation!=targetLocation;
+    }
     static long n(Map<String,Object> row,String key){return ((Number)row.get(key)).longValue();}
 }

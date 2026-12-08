@@ -18,6 +18,8 @@ public class InternalAuthorizationController {
     private final JdbcTemplate db;
     @org.springframework.beans.factory.annotation.Autowired
     private com.fixops.member.service.HouseholdAuthorizationService households;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.fixops.member.service.AssetUnitClient assetUnits;
     private final Map<String,String> keys;
     public InternalAuthorizationController(JdbcTemplate db,
         @Value("${fixops.internal.asset-authz-key:}") String asset,
@@ -27,14 +29,21 @@ public class InternalAuthorizationController {
         this.db=db;this.keys=Map.of("asset",asset,"workorder",workorder,"inventory",inventory,"ai",ai);
     }
     private Map<String,Object> householdDecision(String service,long member,Scope scope,JwtAuthenticationToken token){
-        if(!Set.of("asset","workorder").contains(service))throw denied();
+        if(!Set.of("asset","workorder","ai").contains(service))throw denied();
         Object raw=token.getToken().getClaims().get("occupancy_version");
         if(!(raw instanceof Integer || raw instanceof Long))throw denied();
         long version=((Number)raw).longValue();
         UUID sid;
         try{sid=UUID.fromString(token.getToken().getClaimAsString("sid"));}catch(IllegalArgumentException|NullPointerException e){throw denied();}
-        var h=households.requireResource(member,sid,version,scope.organizationId(),scope.complexId(),scope.locationId());
-        return Api.ok(Map.of("memberId",member,"membershipId",h.membershipId(),"organizationId",h.organizationId(),"organizationKind","BUILDING","role","USER","allowed",true,"accountType","HOUSEHOLD","occupancyVersion",h.occupancyVersion(),"complexId",h.complexId(),"locationId",h.locationId()));
+        if("ai".equals(service)){
+            if(scope.locationId()!=null)throw denied();
+            var chat=households.requireAiChat(member,sid,version,scope.organizationId(),scope.complexId(),assetUnits);
+            return Api.ok(Map.of("memberId",member,"membershipId",chat.membershipId(),"organizationId",chat.organizationId(),"organizationKind","BUILDING","role","USER","allowed",true,"accountType","HOUSEHOLD","occupancyVersion",chat.occupancyVersion(),"complexId",chat.complexId()));
+        }
+        var h="workorder".equals(service)
+            ? households.requireReportTarget(member,sid,version,scope.organizationId(),scope.complexId(),scope.locationId(),assetUnits)
+            : households.requireResource(member,sid,version,scope.organizationId(),scope.complexId(),scope.locationId());
+        return Api.ok(Map.of("memberId",member,"membershipId",h.membershipId(),"organizationId",h.organizationId(),"organizationKind","BUILDING","role","USER","allowed",true,"accountType","HOUSEHOLD","occupancyVersion",h.occupancyVersion(),"complexId",h.complexId(),"locationId",scope.locationId()));
     }
     public record Scope(@NotNull @Positive Long organizationId,@Positive Long complexId,@Positive Long locationId){}
     private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
