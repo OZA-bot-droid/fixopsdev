@@ -34,8 +34,7 @@ public class ComplexService {
         var organization=orgs.findByIdForUpdate(org).orElseThrow(this::missing);
         if(!"BUILDING".equals(organization.kind))throw conflict();
         boolean applicant="PENDING_APPROVAL".equals(organization.status)&&organization.applicantId.equals(actor);
-        boolean admin="ACTIVE".equals(organization.status)&&exists("select exists(select 1 from organization_members where organization_id=? and member_id=? and role='ADMIN' and status='ACTIVE')",org,actor);
-        if(!applicant&&!admin)throw denied();
+        if(!applicant) AdminPermissionPolicy.requireOwner(db,org,actor);
         String normalized=code==null||code.isBlank()?null:code.trim().toUpperCase(Locale.ROOT);
         Long id;
         if(normalized!=null){
@@ -116,8 +115,28 @@ public class ComplexService {
         var organization=orgs.findById(org).orElseThrow(this::missing);
         if(!"BUILDING".equals(organization.kind))throw denied();
         boolean applicant="PENDING_APPROVAL".equals(organization.status)&&organization.applicantId.equals(actor);
-        boolean admin="ACTIVE".equals(organization.status)&&exists("select exists(select 1 from organization_members where organization_id=? and member_id=? and role='ADMIN' and status='ACTIVE')",org,actor);
-        if(!applicant&&!admin)throw denied();
+        boolean full=applicant;
+        if(!applicant){
+            if(!"ACTIVE".equals(organization.status)||!exists("""
+                select exists(select 1 from organization_members om join members u on u.id=om.member_id
+                  where om.organization_id=? and om.member_id=? and om.role='ADMIN' and om.status='ACTIVE'
+                    and u.account_type='PERSONAL' and u.email_verified and not u.platform_admin)
+                """,org,actor))throw denied();
+            full=OrganizationAdminPolicy.isOwner(db,org,actor);
+        }
+        if(!full)return db.queryForList("""
+            select m.id as management_id,c.id as complex_id,c.kapt_code,c.display_name,c.road_address,
+                   c.verification_status,m.status,null::varchar as review_reason,null::timestamptz as reviewed_at
+            from complex_managements m join apartment_complexes c on c.id=m.complex_id
+            join organization_members om on om.organization_id=m.organization_id and om.member_id=?
+              and om.role='ADMIN' and om.status='ACTIVE'
+            join members u on u.id=om.member_id and u.account_type='PERSONAL' and u.email_verified and not u.platform_admin
+            join organizations o on o.id=m.organization_id and o.status='ACTIVE' and o.kind='BUILDING'
+            join member_complex_access a on a.organization_member_id=om.id and a.complex_id=c.id
+              and a.access_scope='ADMIN' and a.status='ACTIVE'
+            where m.organization_id=? and m.status='ACTIVE' and c.verification_status='VERIFIED'
+            order by m.id desc limit ? offset ?
+            """,actor,org,size,(long)page*size);
         return db.queryForList("""
             select m.id as management_id,c.id as complex_id,c.kapt_code,c.display_name,c.road_address,
                    c.verification_status,m.status,m.review_reason,m.reviewed_at
@@ -132,7 +151,7 @@ public class ComplexService {
             select c.id,c.kapt_code,c.display_name,c.road_address,a.access_scope
             from member_complex_access a
             join organization_members om on om.id=a.organization_member_id
-            join members u on u.id=om.member_id and u.account_type='PERSONAL' and u.email_verified=true
+            join members u on u.id=om.member_id and u.account_type='PERSONAL' and u.email_verified=true and not u.platform_admin
             join organizations o on o.id=om.organization_id and o.kind='BUILDING'
             join apartment_complexes c on c.id=a.complex_id
             join complex_managements m on m.complex_id=c.id and m.organization_id=om.organization_id and m.status='ACTIVE'
