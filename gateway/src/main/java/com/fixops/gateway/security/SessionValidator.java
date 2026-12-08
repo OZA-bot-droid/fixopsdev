@@ -12,6 +12,8 @@ public class SessionValidator {
     public SessionValidator(ReactiveStringRedisTemplate redis) { this.redis = redis; }
 
     public Mono<Boolean> isActive(Jwt jwt) {
+        // Release gate: deny household tokens and malformed personal scope until rollout.
+        if(!"PERSONAL".equals(jwt.getClaims().getOrDefault("account_type","PERSONAL")) || jwt.hasClaim("occupancy_version")) return Mono.just(false);
         String sid = jwt.getClaimAsString("sid");
         if (sid == null || jwt.getSubject() == null) return Mono.just(false);
         try { UUID.fromString(sid); }

@@ -51,6 +51,16 @@ public class AssetController {
         return assets.list(organizationId, complexId);
     }
 
+    @GetMapping("/household-unit")
+    public List<ReportAssetOptionResponse> householdUnit(
+            @RequestHeader(value="Authorization",required=false) String bearer,
+            @RequestParam @Positive Long organizationId,
+            @RequestParam @Positive Long complexId,
+            @RequestParam @Positive Long locationId) {
+        authorization.requireHouseholdUnitRead(bearer,organizationId,complexId,locationId);
+        return assets.householdUnitAssets(organizationId,complexId,locationId);
+    }
+
     /** USER 신고 화면에 단지의 활성 공용설비만 제공한다. */
     @GetMapping("/report-options")
     public List<ReportAssetOptionResponse> reportOptions(

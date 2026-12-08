@@ -143,6 +143,10 @@ public final class ScheduleSpecifications {
 
     // USER 예약 목록의 연결 신고 소유권 확인
     public static Specification<MaintenanceSchedule> reportOwner(Long userId) {
+        return reportOwner(userId, null);
+    }
+
+    public static Specification<MaintenanceSchedule> reportOwner(Long userId, Long occupancyVersion) {
 
         return (root, query, cb) -> {
             Subquery<Long> subquery = query.subquery(Long.class);
@@ -158,6 +162,7 @@ public final class ScheduleSpecifications {
             subquery.select(report.<Long>get("id")).where(cb.equal(workOrder.get("id"), root.get("workOrderId")),
                                                           cb.equal(report.get("workOrderId"), workOrder.get("id")),
                                                           cb.equal(report.get("reportedBy"), userId),
+                                                          occupancyVersion == null ? cb.isNull(report.get("reporterOccupancyVersion")) : cb.equal(report.get("reporterOccupancyVersion"), occupancyVersion),
                                                           cb.equal(report.get("organizationId"), workOrder.get("organizationId")),
                                                           sameComplex,
                                                           cb.equal(report.get("locationId"), workOrder.get("locationId")));

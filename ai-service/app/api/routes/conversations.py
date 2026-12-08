@@ -50,6 +50,7 @@ def require_owned_conversation(
         conversation_id=conversation_id,
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
     )
 
     if conversation is None:
@@ -69,6 +70,9 @@ async def require_chat_scope(
     complex_id: int | None,
 ) -> None:
     """역할에 따라 AI 채팅 접근권한을 검증"""
+
+    if user.account_type == "HOUSEHOLD":
+        raise HTTPException(status_code=403, detail="Household AI access is not enabled")
 
     if user.role == "USER":
         # require_verified_user()에서 JWT와 조직 Membership 검증
@@ -139,6 +143,7 @@ async def create_conversation(
                 connection,
                 member_id=user.member_id,
                 organization_id=user.organization_id,
+                **user.occupancy_scope(),
                 complex_id=body.complex_id,
                 title=body.title,
             )
@@ -167,6 +172,7 @@ async def list_conversations(
                 connection,
                 member_id=user.member_id,
                 organization_id=user.organization_id,
+                **user.occupancy_scope(),
                 complex_id=complex_id,
             )
 
@@ -188,6 +194,7 @@ async def get_conversation_detail(
         conversation_id=conversation_id,
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
     )
 
     if conversation is None:
@@ -264,6 +271,7 @@ async def rename_conversation(
         conversation_id=conversation_id,
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
     )
 
     if conversation is None:
@@ -298,6 +306,7 @@ async def rename_conversation(
                 conversation_id=conversation_id,
                 member_id=user.member_id,
                 organization_id=user.organization_id,
+                **user.occupancy_scope(),
                 title=body.title,
             )
 
@@ -327,6 +336,7 @@ async def delete_conversation(
         conversation_id=conversation_id,
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
     )
 
     if conversation is None:
@@ -361,6 +371,7 @@ async def delete_conversation(
                 conversation_id=conversation_id,
                 member_id=user.member_id,
                 organization_id=user.organization_id,
+                **user.occupancy_scope(),
             )
 
     deleted = await run_in_threadpool(delete)
@@ -390,6 +401,7 @@ async def send_message(
         conversation_id=conversation_id,
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
     )
 
     if conversation is None:
@@ -452,6 +464,7 @@ async def send_message_stream(
         conversation_id=conversation_id,
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
     )
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
@@ -480,6 +493,7 @@ def load_owned_conversation(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
 ) -> dict | None:
     with connect_database() as connection:
         return repo.get_conversation(
@@ -487,4 +501,5 @@ def load_owned_conversation(
             conversation_id=conversation_id,
             member_id=member_id,
             organization_id=organization_id,
+            **({"occupancy_version": occupancy_version} if occupancy_version else {}),
         )

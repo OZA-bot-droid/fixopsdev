@@ -281,7 +281,7 @@ public class BookingAccessPolicy {
 
 
                 // 최초 신고자 본인인지 검증
-                requireReportOwner(workOrder, userId);
+                requireReportOwner(workOrder, decision);
             }
 
 
@@ -333,7 +333,7 @@ public class BookingAccessPolicy {
             // 일반 사용자는 본인 신고에 연결된 예약 조회
             case USER -> {
 
-                requireReportOwner(workOrder, userId);
+                requireReportOwner(workOrder, decision);
             }
         }
 
@@ -462,7 +462,7 @@ public class BookingAccessPolicy {
                     throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
                 }
 
-                requireReportOwner(workOrder, userId);
+                requireReportOwner(workOrder, decision);
             }
         }
     }
@@ -479,9 +479,15 @@ public class BookingAccessPolicy {
 
 
     // 연결된 신고의 실제 소유권 검증
-    private void requireReportOwner(WorkOrder workOrder, Long userId) {
+    private void requireReportOwner(WorkOrder workOrder, AuthorizationDecision decision) {
 
-        if (!isReportOwner(workOrder, userId)) {
+        boolean owns = reportRepository.findByWorkOrderId(workOrder.getId()).map(report ->
+            Objects.equals(report.getReportedBy(), decision.memberId())
+            && decision.ownsOccupancy(report.getReporterOccupancyVersion())
+            && Objects.equals(report.getOrganizationId(), workOrder.getOrganizationId())
+            && Objects.equals(report.getComplexId(), workOrder.getComplexId())
+            && Objects.equals(report.getLocationId(), workOrder.getLocationId())).orElse(false);
+        if (!owns) {
 
             throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         }

@@ -26,11 +26,12 @@ def _accessible(connection, sources, scope):
 
 def load_or_refresh_summary(*, conversation_id, member_id, organization_id,
                             complex_id, role, before_sequence, token_budget,
-                            model_name):
+                            model_name, occupancy_version=0):
     if before_sequence <= 1 or token_budget <= 0:
         return [], [], 0
     owner = dict(conversation_id=conversation_id, member_id=member_id,
-                 organization_id=organization_id)
+                 organization_id=organization_id,
+                 **({"occupancy_version": occupancy_version} if occupancy_version else {}))
     scope = dict(member_id=member_id, organization_id=organization_id,
                  complex_id=complex_id, role=role)
     with connect_database() as connection:
@@ -52,10 +53,10 @@ def load_or_refresh_summary(*, conversation_id, member_id, organization_id,
                 cursor.execute(
                     """SELECT m.role, m.content, m.sources, m.sequence_number
                        FROM ai_messages m JOIN ai_conversations c ON c.id = m.conversation_id
-                       WHERE c.id = %s AND c.member_id = %s AND c.organization_id = %s
+                       WHERE c.id = %s AND c.member_id = %s AND c.organization_id = %s AND c.occupancy_version = %s
                          AND m.sequence_number > %s AND m.sequence_number < %s
                        ORDER BY m.sequence_number LIMIT 20""",
-                    (conversation_id, member_id, organization_id, scan_after, before_sequence),
+                    (conversation_id, member_id, organization_id, occupancy_version, scan_after, before_sequence),
                 )
                 rows = cursor.fetchall()
             allowed = get_allowed_document_ids(

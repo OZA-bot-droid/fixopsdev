@@ -47,6 +47,13 @@ public class Report extends BaseEntity {
     @Column(name = "reported_by", nullable = false)
     private Long reportedBy;
 
+    @Column(name = "reporter_occupancy_version")
+    private Long reporterOccupancyVersion;
+
+    public void bindOccupancy(Long version) {
+        this.reporterOccupancyVersion = version;
+    }
+
     // 신고 처리 상태
     @Builder.Default
     @Enumerated(EnumType.STRING)

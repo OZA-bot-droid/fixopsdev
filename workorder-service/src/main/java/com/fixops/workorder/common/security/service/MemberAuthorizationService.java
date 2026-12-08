@@ -30,7 +30,8 @@ public class MemberAuthorizationService {
         AuthorizationDecision decision = authorizationClient.check(bearer, scope);
 
         // 허용된 조직 역할인지 확인
-        if (allowedRoles == null || !allowedRoles.contains(decision.role())) {
+        if (decision == null || !Boolean.TRUE.equals(decision.allowed()) || !decision.matchesResource(scope)
+                || allowedRoles == null || !allowedRoles.contains(decision.role())) {
 
             throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         }

@@ -69,6 +69,7 @@ def _load_conversation_context(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     role: str,
 ) -> tuple[dict | None, list[dict]]:
     """대화방 소유권과 이전 메시지를 조회한다."""
@@ -79,6 +80,7 @@ def _load_conversation_context(
             conversation_id=conversation_id,
             member_id=member_id,
             organization_id=organization_id,
+            **({"occupancy_version": occupancy_version} if occupancy_version else {}),
         )
 
         if conversation is None:
@@ -119,6 +121,7 @@ def _save_conversation_messages(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     message: str,
     answer: str,
     sources: list[dict],
@@ -134,6 +137,7 @@ def _save_conversation_messages(
             conversation_id=conversation_id,
             member_id=member_id,
             organization_id=organization_id,
+            **({"occupancy_version": occupancy_version} if occupancy_version else {}),
             message=message,
             answer=answer,
             sources=sources,
@@ -161,6 +165,7 @@ async def send_conversation_message(
         conversation_id=conversation_id,
         member_id=user.member_id,
         organization_id=user.organization_id,
+        **user.occupancy_scope(),
         role=user.role,
     )
 
@@ -185,6 +190,7 @@ async def send_conversation_message(
             claim_request,
             member_id=user.member_id,
             organization_id=user.organization_id,
+            **user.occupancy_scope(),
             operation="MESSAGE",
             request_key=request_key,
             payload_hash=payload_hash,
@@ -226,6 +232,7 @@ async def send_conversation_message(
 
     lease_task = asyncio.create_task(_maintain_request_lease(
         member_id=user.member_id, organization_id=user.organization_id,
+        **user.occupancy_scope(),
         operation="MESSAGE", request_key=request_key, owner_token=owner_token,
     ))
     # 요청 선점 이후에는 실행 실패를 정리
@@ -249,6 +256,7 @@ async def send_conversation_message(
         scope = dict(
             conversation_id=conversation_id, member_id=user.member_id,
             organization_id=user.organization_id, complex_id=conversation["complex_id"],
+            **user.occupancy_scope(),
             role=user.role, before_sequence=before_sequence,
         )
         if reserved_summary > 0:
@@ -372,6 +380,7 @@ async def send_conversation_message(
             conversation_id=conversation_id,
             member_id=user.member_id,
             organization_id=user.organization_id,
+            **user.occupancy_scope(),
             message=body.message,
             answer=answer,
             sources=sources,
@@ -402,6 +411,7 @@ async def send_conversation_message(
                     release_request,
                     member_id=user.member_id,
                     organization_id=user.organization_id,
+                    **user.occupancy_scope(),
                     operation="MESSAGE",
                     request_key=request_key,
                     owner_token=owner_token,
@@ -453,6 +463,7 @@ async def start_conversation_message(
             claim_request,
             member_id=user.member_id,
             organization_id=user.organization_id,
+            **user.occupancy_scope(),
             operation="START",
             request_key=request_key,
             payload_hash=payload_hash,
@@ -491,6 +502,7 @@ async def start_conversation_message(
 
     lease_task = asyncio.create_task(_maintain_request_lease(
         member_id=user.member_id, organization_id=user.organization_id,
+        **user.occupancy_scope(),
         operation="START", request_key=request_key, owner_token=owner_token,
     ))
     try:
@@ -528,6 +540,7 @@ async def start_conversation_message(
                     connection,
                     member_id=user.member_id,
                     organization_id=user.organization_id,
+                    **user.occupancy_scope(),
                     complex_id=body.complex_id,
                     message=body.message,
                     answer=answer,
@@ -554,6 +567,7 @@ async def start_conversation_message(
                     release_request,
                     member_id=user.member_id,
                     organization_id=user.organization_id,
+                    **user.occupancy_scope(),
                     operation="START",
                     request_key=request_key,
                     owner_token=owner_token,
@@ -599,6 +613,7 @@ def _load_older_history(
     conversation_id: UUID,
     member_id: int,
     organization_id: int,
+    occupancy_version: int = 0,
     complex_id: int | None,
     role: str,
     before_sequence: int,
@@ -614,6 +629,7 @@ def _load_older_history(
             conversation_id=conversation_id,
             member_id=member_id,
             organization_id=organization_id,
+            **({"occupancy_version": occupancy_version} if occupancy_version else {}),
             before_sequence=before_sequence,
             terms=terms,
             after_sequence=after_sequence,
@@ -630,13 +646,14 @@ def _load_older_history(
 
 
 def _load_summary_history(
-    *, conversation_id: UUID, member_id: int, organization_id: int,
+    *, conversation_id: UUID, member_id: int, organization_id: int, occupancy_version: int = 0,
     complex_id: int | None, role: str, before_sequence: int,
 ) -> list[dict]:
     with connect_database() as connection:
         messages = repo.get_older_summary_messages(
             connection, conversation_id=conversation_id,
             member_id=member_id, organization_id=organization_id,
+            **({"occupancy_version": occupancy_version} if occupancy_version else {}),
             before_sequence=before_sequence,
         )
         allowed = get_allowed_document_ids(

@@ -44,6 +44,16 @@ public class LocationController {
         return locations.list(organizationId, complexId);
     }
 
+    @GetMapping("/household-unit")
+    public LocationResponse householdUnit(
+            @RequestHeader(value="Authorization",required=false) String bearer,
+            @RequestParam @Positive Long organizationId,
+            @RequestParam @Positive Long complexId,
+            @RequestParam @Positive Long locationId) {
+        authorization.requireHouseholdUnitRead(bearer,organizationId,complexId,locationId);
+        return locations.householdUnit(organizationId,complexId,locationId);
+    }
+
     @PostMapping
     public ResponseEntity<LocationResponse> create(
             @RequestHeader(value = "Authorization", required = false) String bearer,

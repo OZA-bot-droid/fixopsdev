@@ -26,7 +26,8 @@ final class MemberSessionFilter extends OncePerRequestFilter {
             try {
                 UUID sid = UUID.fromString(auth.getToken().getClaimAsString("sid"));
                 Long memberId = Long.valueOf(auth.getToken().getSubject());
-                active = sessions.isActive(sid, memberId);
+                Object type=auth.getToken().getClaims().getOrDefault("account_type","PERSONAL");
+                active = "PERSONAL".equals(type) && !auth.getToken().hasClaim("occupancy_version") && sessions.isActive(sid, memberId);
             } catch (IllegalArgumentException | NullPointerException invalidClaim) {
                 active = false;
             } catch (DataAccessException ex) {

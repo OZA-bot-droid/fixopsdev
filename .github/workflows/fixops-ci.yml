@@ -83,3 +83,6 @@ jobs:
           else
             uv run --locked python -c "from app.server import mcp; assert mcp is not None; from app.health_app import app; assert app is not None"
           fi
+      - name: AI occupancy security unit tests
+        if: matrix.service == 'ai-service'
+        run: uv run --locked pytest -q tests/unit/auth/test_household_occupancy_context.py tests/unit/auth/test_member_jwt_auth.py
