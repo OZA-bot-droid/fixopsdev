@@ -134,3 +134,30 @@ def test_common_delegation_is_immutable_and_excludes_service_key():
     assert "sample" not in repr(delegated)
     with pytest.raises(FrozenInstanceError):
         delegated.organization_id = 8
+
+
+@pytest.mark.parametrize("status", [301,302,307,308,500,503])
+def test_non_success_body_never_authorizes(monkeypatch,status):
+    monkeypatch.setenv("MCP_SERVICE_KEY",KEY)
+    payload={"success":True,"data":{"content":[],"page":0,"size":10,"totalElements":0}}
+    with patch.object(inventory.httpx,"get",return_value=httpx.Response(status,json=payload)) as get:
+        result=inventory.search_parts("Bolt",ctx=context(headers()))
+    assert result["error"]["code"]=="DEPENDENCY_UNAVAILABLE"
+    assert get.call_count==1
+    assert get.call_args.kwargs["follow_redirects"] is False
+
+def test_scope_override_never_reaches_downstream(monkeypatch):
+    monkeypatch.setenv("MCP_SERVICE_KEY",KEY)
+    with patch.object(inventory.httpx,"get") as get:
+        result=inventory._call("search_parts","/inventory/parts",{"complexId":99},ctx=context(headers(complex_id="")),response_model=inventory.PartPageResponse)
+    assert result["error"]["code"]=="INVALID_INPUT"
+    get.assert_not_called()
+
+@pytest.mark.parametrize("changes", [{"status":"INACTIVE"},{"quantity":5}])
+def test_invalid_low_stock_result(monkeypatch,changes):
+    monkeypatch.setenv("MCP_SERVICE_KEY",KEY)
+    row={"id":1,"sku":"A","name":"Bolt","quantity":2,"unit":"EA","safetyStock":5,"status":"ACTIVE"} | changes
+    payload={"success":True,"data":{"content":[row],"page":0,"size":10,"totalElements":1}}
+    with patch.object(inventory.httpx,"get",return_value=httpx.Response(200,json=payload)):
+        result=inventory.get_low_stock_parts(ctx=context(headers()))
+    assert result["error"]["code"]=="DEPENDENCY_UNAVAILABLE"

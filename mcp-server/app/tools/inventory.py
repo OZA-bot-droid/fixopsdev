@@ -135,6 +135,13 @@ def _call(tool_name: str, path: str, params: dict[str, Any] | None, *, ctx: Cont
     if delegated is None:
         return _error(tool_name, "UNAUTHENTICATED", retryable=False, trace_id=None)
     headers, scope_params = delegated
+    allowed_params = {
+        "get_part_stock": set(),
+        "get_low_stock_parts": {"lowStockOnly", "size", "sort"},
+        "search_parts": {"q", "size"},
+    }
+    if tool_name not in allowed_params or not set(params or {}).issubset(allowed_params[tool_name]):
+        return _error(tool_name, "INVALID_INPUT", False, None)
     request_params = {**(params or {}), **scope_params}
     try:
         res = httpx.get(
@@ -153,10 +160,19 @@ def _call(tool_name: str, path: str, params: dict[str, Any] | None, *, ctx: Cont
             data = response_model.model_validate(body.get("data")).model_dump()
         except ValidationError:
             return _error(tool_name, "DEPENDENCY_UNAVAILABLE", False, None)
+        if "content" in data:
+            items = data["content"]
+            if (len(items) > min(request_params.get("size", MAX_ITEMS), MAX_ITEMS)
+                    or data["page"] != 0 or data["totalElements"] < len(items)
+                    or len({item["id"] for item in items}) != len(items)
+                    or any(item["status"] != "ACTIVE" for item in items)
+                    or (tool_name == "get_low_stock_parts" and
+                        any(item["quantity"] >= item["safetyStock"] for item in items))):
+                return _error(tool_name, "DEPENDENCY_UNAVAILABLE", False, None)
         return {"ok": True, "data": data, "body": body}
 
     code, retryable = _ERROR_MAP.get(res.status_code, ("DEPENDENCY_UNAVAILABLE", res.status_code >= 500))
-    return _error(tool_name, code, retryable=retryable, trace_id=body.get("traceId"))
+    return _error(tool_name, code, retryable=retryable, trace_id=None)
 
 
 def _ok(data: dict[str, Any], resource_id: str, body: dict[str, Any]) -> dict[str, Any]:
