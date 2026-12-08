@@ -8,8 +8,9 @@ import { recoverEmptyPage } from "../../components/ui/pagination.mjs";
 import api, { unwrap } from "../../api/client";
 import { explainError } from "../../api/errors";
 import { Alert, Button, Card, Field, Modal } from "../../components/ui";
-const base="/resident-enrollments/management", SIZE=20;
+const SIZE=20;
 export default function ResidentExitPanel({organizationId,complexId}){
+  const base=`/complexes/${complexId}/roster-entries`;
   const { notify } = useToast();
   const [query,setQuery]=useState(""),[search,setSearch]=useState({q:"",page:0,revision:0});
   const [rawResult,setResult]=useState({items:[],loading:true,error:""});
@@ -19,11 +20,11 @@ export default function ResidentExitPanel({organizationId,complexId}){
   const pending=useRef(false),mounted=useRef(false);
   const outcome=useMutationOutcome();
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
-  useEffect(()=>{const c=new AbortController();setResult({request:search,organizationId,complexId,items:[],loading:true,error:""});api.get(base,{params:{organizationId,complexId,q:search.q,page:search.page,size:SIZE},signal:c.signal}).then(unwrap).then(items=>{if(!Array.isArray(items))throw new Error("INVALID_RESPONSE");if(!c.signal.aborted){const back=recoverEmptyPage(search.page,items,search.recovered?0:1);if(back!==null){setSearch(s=>s===search?{...s,page:back,recovered:true}:s);return;}setResult({request:search,organizationId,complexId,items,loading:false,error:""});}}).catch(e=>{if(!c.signal.aborted)setResult({request:search,organizationId,complexId,items:[],loading:false,error:explainError(e)});});return()=>c.abort();},[organizationId,complexId,search]);
+  useEffect(()=>{const c=new AbortController();setResult({request:search,organizationId,complexId,items:[],loading:true,error:""});api.get(base,{params:{organizationId,q:search.q,page:search.page,size:SIZE},signal:c.signal}).then(unwrap).then(items=>{if(!Array.isArray(items))throw new Error("INVALID_RESPONSE");if(!c.signal.aborted){const back=recoverEmptyPage(search.page,items,search.recovered?0:1);if(back!==null){setSearch(s=>s===search?{...s,page:back,recovered:true}:s);return;}setResult({request:search,organizationId,complexId,items,loading:false,error:""});}}).catch(e=>{if(!c.signal.aborted)setResult({request:search,organizationId,complexId,items:[],loading:false,error:explainError(e)});});return()=>c.abort();},[base,organizationId,complexId,search]);
   function open(item){if(pending.current||outcome.isBlocked()||result.loading)return;setSelected({item});setConfirmed(false);setError("");setNotice("");}
   function close(){if(!pending.current){setSelected(null);setConfirmed(false);setError("");}}
   function refresh(){setSearch(s=>({...s,revision:s.revision+1,recovered:false}));}
-  async function decide(){if(!selected||!confirmed||pending.current||outcome.isBlocked())return;pending.current=true;setBusy(true);setError("");try{const data=unwrap(await api.patch(`${base}/${selected.item.id}`,{organizationId,complexId,expectedConnectionId:selected.item.connection_id??null,action:"MOVE_OUT",confirmed:true}));if(data?.linked!==false||data.status!=="MOVED_OUT")throw new Error("INVALID_RESPONSE");if(mounted.current){setSelected(null);setConfirmed(false);setNotice("명부 퇴거 처리했습니다. 세대 계정의 퇴거 여부는 별도로 확인하세요."); notify("입주민 관리 작업이 완료되었습니다.", { tone: "success", announce: false });refresh();}}catch(e){if(mounted.current){if(mutationOutcomeUnknown(e)){outcome.markUnknown();setSelected(null);setConfirmed(false);refresh();}else setError(explainError(e));}}finally{pending.current=false;if(mounted.current)setBusy(false);}}
+  async function decide(){if(!selected||!confirmed||pending.current||outcome.isBlocked())return;pending.current=true;setBusy(true);setError("");try{const data=unwrap(await api.patch(`${base}/${selected.item.id}/move-out`,{organizationId,expectedConnectionId:selected.item.connection_id??null,confirmed:true}));if(data?.linked!==false||data.status!=="MOVED_OUT")throw new Error("INVALID_RESPONSE");if(mounted.current){setSelected(null);setConfirmed(false);setNotice("명부 퇴거 처리했습니다. 세대 계정의 퇴거 여부는 별도로 확인하세요."); notify("입주민 관리 작업이 완료되었습니다.", { tone: "success", announce: false });refresh();}}catch(e){if(mounted.current){if(mutationOutcomeUnknown(e)){outcome.markUnknown();setSelected(null);setConfirmed(false);refresh();}else setError(explainError(e));}}finally{pending.current=false;if(mounted.current)setBusy(false);}}
   return <Card className="grid gap-4 p-6">
     <h2 className="font-bold">활성 입주자 명부 조회·퇴거</h2>
     <Alert>퇴거는 명부의 입주 상태를 변경합니다. 세대 계정의 퇴거 및 비밀번호 초기화는 세대 계정 관리에서 별도로 처리하세요.</Alert>
