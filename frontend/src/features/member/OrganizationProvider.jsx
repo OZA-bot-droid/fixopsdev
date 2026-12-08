@@ -67,28 +67,13 @@ function ComplexScope({ active, userId, children, ...organization }) {
 }
 
 function OrganizationScope({ user, userId, children }) {
-  const [selectedId, setSelectedId] = useState(() => readPreference(userId, "organization"));
   const memberships = (Array.isArray(user?.memberships) ? user.memberships : [])
     .filter(m => validId(m?.organizationId) && validId(m?.membershipId) && roles.has(m.role)
       && (m.status == null || m.status === "ACTIVE") && (m.organizationStatus == null || m.organizationStatus === "ACTIVE"));
-  const active = resolveSelection(selectedId, memberships, "organizationId");
-  const known = Array.isArray(user?.memberships);
-  useEffect(() => {
-    if (!validId(userId) || !known) return;
-    if (selectedId && !active) {
-      setSelectedId("");
-      writePreference(userId, "organization", null, "");
-    } else if (selectedId == null && active) {
-      setSelectedId(String(active.organizationId));
-      writePreference(userId, "organization", null, active.organizationId);
-    }
-  }, [userId, known, selectedId, active]);
+  // A single active organization is authoritative; inconsistent scopes fail closed.
+  const active = memberships.length === 1 ? memberships[0] : null;
   function selectOrganization(id) {
-    const value = String(id ?? "");
-    if (!validId(userId) || (value && !memberships.some(m => String(m.organizationId) === value))) return false;
-    setSelectedId(value);
-    writePreference(userId, "organization", null, value);
-    return true;
+    return active != null && String(id) === String(active.organizationId);
   }
   return <ComplexScope key={`${active?.organizationId ?? "none"}:${active?.membershipId ?? "none"}:${active?.role ?? "none"}:${active?.organizationKind ?? "none"}`}
     userId={userId} active={active} memberships={memberships} activeOrganizationId={active?.organizationId ?? null}

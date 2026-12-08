@@ -18,12 +18,15 @@ const user = (...roles) => ({
   emailVerified: true,
   memberships: roles.map((role) => ({ role })),
 });
-test("only verified unaffiliated members or existing organization admins may apply", () => {
+test("only verified unaffiliated members may apply", () => {
   assert.equal(canApplyOrganization(user()), true);
   assert.equal(canApplyOrganization(user("USER")), false);
   assert.equal(canApplyOrganization(user("TECHNICIAN")), false);
   assert.equal(canApplyOrganization(user("USER", "TECHNICIAN")), false);
-  assert.equal(canApplyOrganization(user("USER", "ADMIN")), true);
+  assert.equal(canApplyOrganization(user("USER", "ADMIN")), false);
+  assert.equal(canApplyOrganization(user("ADMIN")), false);
+  assert.equal(canJoinOrganization(user("ADMIN")), false);
+  assert.equal(canJoinOrganization(user("USER")), false);
   assert.equal(canApplyOrganization({ ...user(), platformAdmin: true }), false);
   assert.equal(
     canApplyOrganization({ ...user(), emailVerified: false }),
@@ -37,7 +40,7 @@ test("onboarding intent is a closed allowlist, not an open redirect or role gran
   assert.equal(onboardingQuery("resident"), "?onboarding=resident");
   assert.equal(
     onboardingDestination(user("USER"), "organization"),
-    "/organizations/join",
+    "/member",
   );
   assert.equal(
     onboardingDestination(user(), "organization"),
@@ -49,7 +52,7 @@ test("onboarding intent is a closed allowlist, not an open redirect or role gran
   );
   assert.equal(
     onboardingDestination(user("TECHNICIAN"), "invitation"),
-    "/organizations/join",
+    "/member",
   );
   assert.equal(onboardingDestination(user(), "https://example.com"), "/member");
 });

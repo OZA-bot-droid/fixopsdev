@@ -33,7 +33,12 @@ public class MembershipService {
         return o;
     }
     private boolean verified(long member) {
-        return members.findById(member).map(m->m.emailVerified).orElse(false);
+        return members.findById(member).map(m->m.emailVerified && !m.platformAdmin).orElse(false);
+    }
+    private void requireUnaffiliated(long member) {
+        db.queryForList("select id from members where id=? for update",member);
+        if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_members where member_id=? and status='ACTIVE')",Boolean.class,member))
+            || Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organizations where applicant_id=? and status='PENDING_APPROVAL')",Boolean.class,member))) throw conflict();
     }
     private boolean active(long org,long member) {
         return Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_members where organization_id=? and member_id=? and status='ACTIVE')",Boolean.class,org,member));
@@ -72,14 +77,8 @@ public class MembershipService {
     }
     @Transactional
     public Map<String,Object> request(long org,long actor) {
-        lockOrg(org);
-        if (!verified(actor)) throw denied();
-        if (active(org,actor)) throw conflict();
-        var existing=db.queryForList("select id,status from join_requests where organization_id=? and member_id=? and status='PENDING_APPROVAL'",org,actor);
-        if (!existing.isEmpty()) return existing.getFirst();
-        Long id=db.queryForObject("insert into join_requests(organization_id,member_id,status) values (?,?,'PENDING_APPROVAL') returning id",Long.class,org,actor);
-        audit(org,actor,"JOIN_REQUEST",id.toString(),null,"PENDING_APPROVAL");
-        return Map.of("id",id,"status","PENDING_APPROVAL");
+        // New membership is invitation-only; retain the endpoint for API compatibility.
+        throw denied();
     }
     @Transactional
     public List<Map<String,Object>> pending(long org,long actor,int page,int size) {
@@ -103,7 +102,7 @@ public class MembershipService {
         var row=rows.getFirst();
         if (!"PENDING_APPROVAL".equals(row.get("status"))) throw conflict();
         long target=((Number)row.get("member_id")).longValue();
-        if (approve) { if (!verified(target)||active(org,target)) throw conflict(); grant(org,target,"USER"); }
+        if (approve) throw denied(); // Legacy requests may be rejected, not approved.
         String next=approve?"APPROVED":"REJECTED";
         db.update("update join_requests set status=?,reviewed_by=?,reviewed_at=now() where id=?",next,actor,request);
         audit(org,actor,"JOIN_DECISION",Long.toString(target),"PENDING_APPROVAL",next);
@@ -111,12 +110,14 @@ public class MembershipService {
         return Map.of("id",request,"status",next);
     }
     private void grant(long org,long member,String role) {
+        requireUnaffiliated(member);
         db.update("insert into organization_members(organization_id,member_id,role,status) values (?,?,?,'ACTIVE') on conflict (organization_id,member_id) do update set role=excluded.role,status='ACTIVE'",org,member,role);
     }
     @Transactional
     public Map<String,Object> invite(long org,long actor,String email,String role) {
         lockOrg(org); admin(org,actor);
         if (!Set.of("USER","TECHNICIAN").contains(role)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from members m where lower(m.email)=? and (m.platform_admin or exists(select 1 from organization_members om where om.member_id=m.id and om.status='ACTIVE') or exists(select 1 from organizations o where o.applicant_id=m.id and o.status='PENDING_APPROVAL')))",Boolean.class,email.trim().toLowerCase(Locale.ROOT))))throw conflict();
         byte[] bytes=new byte[32]; random.nextBytes(bytes);
         String token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         Long id=db.queryForObject("insert into invitations(organization_id,email,token_hash,role,created_by,expires_at) values (?,?,?,?,?,now()+interval '24 hours') returning id",Long.class,org,email.trim().toLowerCase(Locale.ROOT),hash(token),role,actor);
@@ -126,7 +127,7 @@ public class MembershipService {
     @Transactional
     public Map<String,Object> accept(long actor,String token) {
         var member=members.findById(actor).orElseThrow(this::denied);
-        if (!member.emailVerified) throw denied();
+        if (!member.emailVerified || member.platformAdmin) throw denied();
         String digest=hash(token);
         var candidates=db.queryForList("select organization_id from invitations where token_hash=?",digest);
         if(candidates.isEmpty()) throw missing();
@@ -147,6 +148,7 @@ public class MembershipService {
     @Transactional
     public Map<String,Object> changeRole(long org,long actor,long target,String role) {
         lockOrg(org); admin(org,actor);
+        if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from household_accounts where member_id=? and organization_id=?)",Boolean.class,target,org)))throw denied();
         if (!Set.of("ADMIN","TECHNICIAN","USER").contains(role)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         var rows=db.queryForList("select role from organization_members where organization_id=? and member_id=? and status='ACTIVE' for update",org,target);
         if(rows.isEmpty()) throw missing();
@@ -164,6 +166,7 @@ public class MembershipService {
     public Map<String,Object> deactivate(long org,long actor,long target) {
         lockOrg(org);
         if(actor!=target)admin(org,actor);
+        if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from household_accounts where member_id=? and organization_id=?)",Boolean.class,target,org)))throw denied();
         var rows=db.queryForList("select role,status from organization_members where organization_id=? and member_id=? for update",org,target);
         if(rows.isEmpty())throw missing();
         var row=rows.getFirst();

@@ -22,6 +22,7 @@ import AppLayout from "../components/layout/AppLayout";
 import {
   LoginPage,
   SignupPage,
+  HouseholdActivationPage,
   PasswordResetPage,
   EmailFindPage,
   MemberHome,
@@ -135,6 +136,7 @@ export default function App() {
             <Route path="/" element={<Navigate to="/member" replace />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/signup" element={<SignupPage />} />
+            <Route path="/household/activate" element={<HouseholdActivationPage />} />
             <Route path="/forgot-password" element={<PasswordResetPage />} />
             <Route path="/forgot-email" element={<EmailFindPage />} />
             <Route

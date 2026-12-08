@@ -3,6 +3,7 @@ import { useAuth } from "./AuthProvider";
 import { useOrganization } from "./OrganizationProvider";
 import * as api from "./organizationApi";
 import MemberDetailModal from "./MemberDetailModal";
+import HouseholdAccountsPanel from "./HouseholdAccountsPanel";
 import { explainError, errorCode } from "../../api/errors";
 import {
   Alert,
@@ -63,7 +64,7 @@ function Pager({ data, busy }) {
 }
 export default function MemberManagementPage() {
   const { user, clearAuth } = useAuth();
-  const { activeOrganizationId: orgId, activeOrganizationName } =
+  const { activeOrganizationId: orgId, activeOrganizationName, activeOrganizationKind, activeComplexId } =
     useOrganization();
   const [revision, setRevision] = useState(0);
   const [draftQuery, setDraftQuery] = useState("");
@@ -173,6 +174,7 @@ export default function MemberManagementPage() {
       />
       {notice && <Alert tone="success">{notice}</Alert>}
       <div className="grid gap-6">
+        {activeOrganizationKind === "BUILDING" && activeComplexId != null && <HouseholdAccountsPanel key={`${orgId}:${activeComplexId}`} orgId={orgId} complexId={activeComplexId} />}
         <Card className="grid gap-4 p-6">
           <div className="flex items-center justify-between">
             <h2 className="font-bold">가입 승인 대기</h2>
