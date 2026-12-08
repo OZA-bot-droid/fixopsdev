@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   canApplyOrganization,
   canJoinOrganization,
-  canEnrollResident,
   eligibleBuildingOrganizations,
   canSeeNavigation,
   canUseOrganizationFeature,
@@ -37,7 +36,9 @@ test("onboarding intent is a closed allowlist, not an open redirect or role gran
   assert.equal(onboardingIntent("?onboarding=invitation"), "invitation");
   assert.equal(onboardingIntent("?onboarding=https://example.com"), "");
   assert.equal(onboardingIntent("?onboarding=constructor"), "");
-  assert.equal(onboardingQuery("resident"), "?onboarding=resident");
+  assert.equal(onboardingQuery("resident"), "");
+  assert.equal(onboardingIntent("?onboarding=resident"), "");
+  assert.equal(onboardingDestination(user(), "resident"), "/member");
   assert.equal(
     onboardingDestination(user("USER"), "organization"),
     "/member",
@@ -66,7 +67,6 @@ test("unknown claims and platform accounts fail closed", () => {
   ]) {
     assert.equal(canApplyOrganization(u), false);
     assert.equal(canJoinOrganization(u), false);
-    assert.equal(canEnrollResident(u), false);
   }
 });
 test("building applicant exception is account bound", () => {
@@ -115,7 +115,7 @@ test("sidebar and scoped permissions match roles and organization kinds", () => 
     );
     assert.equal(
       canSeeNavigation(u, { url: "/residents/enroll", resident: true }, s, []),
-      role === "USER",
+      false,
     );
     assert.equal(
       canUseOrganizationFeature(u, s, { roles: ["ADMIN"], buildingOnly: true }),

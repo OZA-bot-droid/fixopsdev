@@ -34,8 +34,8 @@ export default function OrganizationJoinPage() {
         {error && <Alert tone="error">{error}</Alert>}
         <Button type="submit" disabled={busy || !token.trim()}>초대 수락</Button>
       </form>
-      <p className="text-xs text-fixops-muted">입주민은 주민 등록 화면에서 기존 등록 절차를 이용하세요. 세대 계정 활성화는 후속 단계에서 제공됩니다.</p>
-      <LinkButton to="/residents/enroll">입주민 등록</LinkButton>
+      <p className="text-xs text-fixops-muted">아파트 입주민은 관리사무소에서 세대 계정을 발급받아 활성화하세요.</p>
+      <LinkButton to="/household/activate">세대 계정 활성화</LinkButton>
     </Card>
   </>;
 }

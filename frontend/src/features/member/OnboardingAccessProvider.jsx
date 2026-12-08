@@ -7,13 +7,11 @@ import {
   isHousehold,
   eligibleBuildingOrganizations,
 } from "./onboardingPolicy";
-import { useLegacyResidentPolicy } from "./useLegacyResidentPolicy";
 import { explainError } from "../../api/errors";
 const Context = createContext(null);
 export function OnboardingAccessProvider({ children }) {
   const { user } = useAuth();
   const { pathname, search } = useLocation();
-  const residentPolicy = useLegacyResidentPolicy(!isHousehold(user) && verifiedRoles(user) !== null && user?.id != null ? `personal:${user.id}` : null);
   const [revision, setRevision] = useState(0),
     [result, setResult] = useState(null);
   const key =
@@ -41,7 +39,6 @@ export function OnboardingAccessProvider({ children }) {
     <Context.Provider
       value={{
         applications,
-        residentPolicy,
         eligible: eligibleBuildingOrganizations(user, applications),
         loading: Boolean(key && !current),
         error: current?.error ?? "",

@@ -11,9 +11,6 @@ import HouseholdManagementPage from "../features/member/HouseholdManagementPage"
 import AuditLogPage from "../features/member/AuditLogPage";
 import LocationManagementPage from "../features/asset/LocationManagementPage";
 import InventoryPage from "../features/inventory/InventoryPage";
-import ResidentEnrollmentPage from "../features/member/ResidentEnrollmentPage";
-import ResidentRegistrationCodePage from "../features/member/ResidentRegistrationCodePage";
-import ResidentReviewPage from "../features/member/ResidentReviewPage";
 import RosterManagementPage from "../features/member/RosterManagementPage";
 import ComplexRegistrationPage from "../features/member/ComplexRegistrationPage";
 import ComplexManagementPage from "../features/member/ComplexManagementPage";
@@ -183,12 +180,6 @@ export default function App() {
                     element={<OrganizationJoinPage />}
                   />
                 </Route>
-                <Route element={<OnboardingGuard feature="resident" />}>
-                  <Route
-                    path="/residents/enroll"
-                    element={<ResidentEnrollmentPage />}
-                  />
-                </Route>
                 <Route element={<OnboardingGuard feature="building" />}>
                   <Route
                     path="/complexes/register"
@@ -210,14 +201,6 @@ export default function App() {
                   />
                   <Route path="/households/manage" element={<HouseholdManagementPage />} />
                   <Route path="/roster" element={<RosterManagementPage />} />
-                  <Route
-                    path="/residents/registration-codes"
-                    element={<ResidentRegistrationCodePage />}
-                  />
-                  <Route
-                    path="/residents/review"
-                    element={<ResidentReviewPage />}
-                  />
                 </Route>
                 <Route element={<RoleGuard roles={["ADMIN"]} />}>
                   <Route

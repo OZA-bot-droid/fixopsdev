@@ -1,12 +1,10 @@
 import LinkButton from "../../components/ui/LinkButton";
-import { useOnboardingAccess } from "./OnboardingAccessProvider";
 import { isHousehold } from "./onboardingPolicy";
 import { useAuth } from "./AuthProvider";
 import { useOrganization } from "./OrganizationProvider";
 import {
   canApplyOrganization,
   canJoinOrganization,
-  canEnrollResident,
 } from "./onboardingPolicy";
 import { Card } from "../../components/ui";
 import { PageHeader } from "../../components/layout/AppLayout";
@@ -29,7 +27,6 @@ function ActionCard({ title, description, to, label }) {
 }
 export default function MemberDashboardPage() {
   const { user } = useAuth();
-  const { residentPolicy } = useOnboardingAccess();
   const scope = useOrganization();
   const memberships = Array.isArray(user?.memberships) ? user.memberships : [];
   const platform = user?.platformAdmin === true;
@@ -52,7 +49,7 @@ export default function MemberDashboardPage() {
     : !verified
       ? "이메일 인증 후 조직 이용을 진행할 수 있습니다."
       : !memberships.length
-        ? "관리자 초대를 수락하거나 조직 개설을 진행하세요. 입주민은 등록 정책을 확인해 주세요."
+        ? "관리자 초대를 수락하거나 조직 개설을 진행하세요. 아파트 입주민은 관리사무소에서 세대 계정을 발급받으세요."
         : !active
           ? "관리자에게 소속 상태를 확인해 주세요."
           : "선택한 조직의 권한에 맞는 업무를 이용하세요.";
@@ -113,18 +110,6 @@ export default function MemberDashboardPage() {
             label="초대 수락"
           />
         )}
-        {canEnrollResident(user) && residentPolicy.allowed && (
-          <ActionCard
-            title="주민 등록·세대 연결"
-            description="거주 단지를 선택하고 등록 코드로 인증하거나 신청 내역을 확인합니다."
-            to="/residents/enroll"
-            label="주민 등록 및 내역"
-          />
-        )}
-        {canEnrollResident(user) && !residentPolicy.allowed && (
-          <ActionCard title="입주민 이용 안내" description={residentPolicy.loading || residentPolicy.error ? "등록 정책 확인이 필요합니다. 기존 신청 내역을 확인하거나 관리사무소에 문의하세요." : "신규 세대 계정은 관리사무소에서 발급합니다. 기존 신청 내역은 계속 확인할 수 있습니다."} to="/member/applications" label="기존 신청 내역" />
-        )}
-        {canEnrollResident(user) && residentPolicy.error && <div><button type="button" className="text-sm underline" onClick={residentPolicy.retry}>등록 정책 다시 확인</button></div>}
         {canApplyOrganization(user) && (
           <ActionCard
             title="서비스 도입"
@@ -149,12 +134,6 @@ export default function MemberDashboardPage() {
           scope.activeComplexId != null && (
             <>
               <ActionCard title="세대 계정 관리" description="세대 계정 발급 및 활성화 정보를 관리합니다." to="/households/manage" label="세대 계정 관리" />
-              <ActionCard
-                title="기존 주민 등록 심사"
-                description="선택된 단지의 주민 등록 신청을 확인합니다."
-                to="/residents/review"
-                label="주민 등록 심사"
-              />
               <ActionCard
                 title="입주자 명부"
                 description="선택된 단지의 명부 업로드 및 검증을 진행합니다."

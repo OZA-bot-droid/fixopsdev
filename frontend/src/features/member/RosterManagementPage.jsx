@@ -1,4 +1,5 @@
 import ManualResidentEntry from "./ManualResidentEntry";
+import ResidentExitPanel from "./ResidentExitPanel";
 import LinkButton from "../../components/ui/LinkButton";
 import { useEffect, useRef, useState } from "react";
 import { useOrganization } from "./OrganizationProvider";
@@ -486,10 +487,11 @@ export default function RosterManagementPage() {
         <>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <p className="font-semibold">{complex.display_name}</p>
-            <div className="flex flex-wrap gap-2"><LinkButton to="/households/manage" variant="primary">세대 계정 관리</LinkButton><LinkButton to="/residents/registration-codes" variant="secondary">기존 등록 코드 관리</LinkButton></div>
+            <div className="flex flex-wrap gap-2"><LinkButton to="/households/manage" variant="primary">세대 계정 관리</LinkButton></div>
           </div>
-          <Alert>세대 계정 발급에 XLSX 명부는 필요하지 않습니다. 이 명부는 기존 개인 입주민 등록 및 관리 자료용입니다. 명부의 퇴거 표시는 기존 개인 입주민 연결에만 영향을 주며, 세대 계정의 퇴거는 세대 계정 관리에서 별도로 초기화해야 합니다.</Alert>
+          <Alert>세대 계정 발급에 XLSX 명부는 필수가 아닙니다. 명부는 입주민 정보 관리 자료이며, 정보 등록만으로 인증이나 계정 활성화가 완료되지 않습니다. 명부 퇴거와 세대 계정 초기화는 현재 별도 처리됩니다.</Alert>
           <ManualResidentEntry key={activeOrganizationId + ":" + activeComplexId} organizationId={activeOrganizationId} complexId={activeComplexId} />
+          <ResidentExitPanel key={`roster:${activeOrganizationId}:${activeComplexId}`} organizationId={activeOrganizationId} complexId={activeComplexId} />
           <RosterImport
             key={activeOrganizationId + ":" + activeComplexId}
             complexId={activeComplexId}

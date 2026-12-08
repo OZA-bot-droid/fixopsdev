@@ -4,7 +4,6 @@ import { useOnboardingAccess } from "../../features/member/OnboardingAccessProvi
 import {
   canApplyOrganization,
   canJoinOrganization,
-  canEnrollResident,
 } from "../../features/member/onboardingPolicy";
 import { Alert, Button, Card } from "../ui";
 export default function OnboardingGuard({ feature }) {
@@ -30,9 +29,7 @@ export default function OnboardingGuard({ feature }) {
         ? canApplyOrganization(user)
         : feature === "join"
           ? canJoinOrganization(user)
-          : feature === "resident"
-            ? canEnrollResident(user)
-            : false;
+          : false;
   return allowed ? (
     <Outlet />
   ) : (
