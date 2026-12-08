@@ -1,6 +1,7 @@
-import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "../features/member/AuthProvider";
 import { OrganizationProvider } from "../features/member/OrganizationProvider";
+import { isHousehold, householdScope } from "../features/member/onboardingPolicy";
 import RoleGuard from "../components/guards/RoleGuard";
 import OnboardingGuard from "../components/guards/OnboardingGuard";
 import MyApplicationsPage from "../features/member/MyApplicationsPage";
@@ -101,7 +102,13 @@ function AuthLifecycleGate({ children }) {
 
 function Protected({ children, platform = false, verified = false }) {
   const { user, loggedIn } = useAuth();
+  const { pathname } = useLocation();
   if (!loggedIn || !user) return <Navigate to="/login" replace />;
+  if (isHousehold(user)) {
+    if (platform || !householdScope(user)) return <div role="alert" className="p-8">세대 계정 권한을 확인할 수 없습니다. 관리사무소에 문의해 주세요.</div>;
+    if (!["/member","/workorder","/booking"].includes(pathname.replace(/\/+$/, "") || "/")) return <Navigate to="/member" replace />;
+    return children;
+  }
   if (platform && !user.platformAdmin) return <Navigate to="/member" replace />;
   if (verified && user.emailVerified !== true)
     return <Navigate to="/email-verification" replace />;
