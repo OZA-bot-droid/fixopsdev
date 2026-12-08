@@ -16,12 +16,12 @@ public class HouseholdProfileReadService {
         this.db=db;this.accounts=accounts;this.crypto=crypto;
     }
     public record Result(String memberId,String occupancyVersion,String profileSource,String maskedName,String maskedContact) {}
-    // Separate read entry point for future granular permissions. Scope currently requires ADMIN.
+    // Masked profile read requires its own effective permission.
     @Transactional
     public Result read(long actor,long org,long complex,long member,String expectedVersion){
         if(actor<=0||org<=0||complex<=0||member<=0)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         long version=HouseholdOccupancyProfileService.decimal(expectedVersion,false);
-        accounts.scope(actor,org,complex);
+        accounts.scope(actor,org,complex,"HOUSEHOLD_PROFILE_READ");
         var rows=db.queryForList("""
             select h.occupancy_version,coalesce(p.profile_source,'NONE') as profile_source,
                    p.name_ciphertext,p.contact_ciphertext

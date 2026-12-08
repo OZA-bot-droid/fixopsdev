@@ -41,6 +41,12 @@ public class HouseholdAccountService {
             and cm.status='ACTIVE' and c.verification_status='VERIFIED')
             """,actor,org,complex))throw denied();
     }
+    // Granular scope for migrated endpoints. Legacy issuance/reset callers are migrated in e-3.
+    void scope(long actor,long org,long complex,String... permissions){
+        db.queryForList("select id from organizations where id=? for update",org);
+        db.queryForList("select id from apartment_complexes where id=? for update",complex);
+        AdminPermissionPolicy.require(db,org,actor,complex,permissions);
+    }
     private String secret(){byte[] b=new byte[32];random.nextBytes(b);return Base64.getUrlEncoder().withoutPadding().encodeToString(b);}
     static String digest(String code){
         try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(code.getBytes(StandardCharsets.UTF_8)));}

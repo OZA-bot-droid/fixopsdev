@@ -29,7 +29,7 @@ class ManualRosterServiceTest {
         when(db.queryForList(contains("select organization_id from complex_managements"), eq(20L)))
             .thenReturn(List.of(Map.of("organization_id", 10L)));
         when(db.queryForObject(contains("from complex_managements m"), eq(Boolean.class), eq(10L), eq(20L))).thenReturn(true);
-        when(db.queryForObject(contains("from organization_members om"), eq(Boolean.class), eq(1L), eq(10L), eq(20L))).thenReturn(admin);
+        when(db.queryForObject(eq(AdminPermissionPolicy.CHECK), eq(Boolean.class), eq("ROSTER_WRITE"), eq(20L), eq(10L), eq(1L))).thenReturn(admin);
     }
 
     @Test void invalidScopeIdIsRejectedBeforeDatabaseAccess() {

@@ -22,14 +22,13 @@ public class RosterService {
     private ResponseStatusException conflict(){return new ResponseStatusException(HttpStatus.CONFLICT,"ROSTER_IMPORT_CONFLICT");}
     private ResponseStatusException invalid(){return new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"ROSTER_VALIDATION_FAILED");}
     private long number(Map<String,Object> row,String key){return ((Number)row.get(key)).longValue();}
-    private long scope(long actor,long complex){
+    private long scope(long actor,long complex,String... permissions){
         var owners=db.queryForList("select organization_id from complex_managements where complex_id=? and status='ACTIVE'",complex);
-        if(owners.isEmpty())throw denied();
+        if(owners.size()!=1)throw denied();
         long org=number(owners.getFirst(),"organization_id");
         db.queryForList("select id from organizations where id=? for update",org);
         db.queryForList("select id from apartment_complexes where id=? for update",complex);
-        boolean allowed=Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organizations o join complex_managements m on m.organization_id=o.id and m.status='ACTIVE' join apartment_complexes c on c.id=m.complex_id and c.verification_status='VERIFIED' join organization_members om on om.organization_id=o.id join member_complex_access a on a.organization_member_id=om.id and a.complex_id=c.id where o.id=? and o.status='ACTIVE' and c.id=? and om.member_id=? and om.role='ADMIN' and om.status='ACTIVE' and a.access_scope='ADMIN' and a.status='ACTIVE')",Boolean.class,org,complex,actor));
-        if(!allowed)throw denied();
+        AdminPermissionPolicy.require(db,org,actor,complex,permissions);
         return org;
     }
     private String sha(byte[] bytes){
@@ -38,7 +37,7 @@ public class RosterService {
     }
     @Transactional
     public Map<String,Object> upload(long actor,long complex,String mode,MultipartFile file){
-        long org=scope(actor,complex);
+        long org=scope(actor,complex,"ROSTER_WRITE","ROSTER_READ");
         if(!Set.of("PARTIAL","FULL").contains(mode))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         crypto.requireConfigured();
         var parsed=workbook.parse(file);
@@ -74,12 +73,12 @@ public class RosterService {
     }
     @Transactional
     public Map<String,Object> preview(long actor,long complex,long job,int page,int size){
-        long org=scope(actor,complex);
+        long org=scope(actor,complex,"ROSTER_READ");
         return previewInternal(org,complex,job,page,size);
     }
     @Transactional
     public Map<String,Object> errors(long actor,long complex,long job,int page,int size){
-        long org=scope(actor,complex);
+        long org=scope(actor,complex,"ROSTER_READ");
         var result=previewInternal(org,complex,job,0,1);
         if(!"INVALID".equals(result.get("status")))
             throw new ResponseStatusException(HttpStatus.CONFLICT,"INVALID_STATE_TRANSITION");
@@ -126,7 +125,7 @@ public class RosterService {
     }
     @Transactional
     public Map<String,Object> commit(long actor,long complex,long job,boolean acknowledgeMissing){
-        long org=scope(actor,complex);
+        long org=scope(actor,complex,"ROSTER_WRITE");
         var jobs=db.queryForList("select j.id,j.roster_id,j.base_version,j.status,j.mode from roster_import_jobs j join resident_rosters r on r.id=j.roster_id where j.id=? and j.organization_id=? and r.organization_id=? and r.complex_id=? for update of j",job,org,org,complex);
         if(jobs.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");
         var j=jobs.getFirst();

@@ -48,12 +48,7 @@ public class ManualRosterService {
             where m.organization_id=? and m.complex_id=? and m.status='ACTIVE'
             and o.kind='BUILDING' and o.status='ACTIVE' and c.verification_status='VERIFIED')
             """, org, complex)) throw fail(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND");
-        if (!exists("""
-            select exists(select 1 from organization_members om
-            join member_complex_access a on a.organization_member_id=om.id
-            where om.member_id=? and om.organization_id=? and om.role='ADMIN'
-            and om.status='ACTIVE' and a.complex_id=? and a.access_scope='ADMIN' and a.status='ACTIVE')
-            """, actor, org, complex)) throw fail(HttpStatus.FORBIDDEN, "ORG_ACCESS_DENIED");
+        AdminPermissionPolicy.require(db,org,actor,complex,"ROSTER_WRITE");
         return org;
     }
 

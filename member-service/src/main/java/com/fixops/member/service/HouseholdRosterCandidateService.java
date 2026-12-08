@@ -33,7 +33,7 @@ public class HouseholdRosterCandidateService {
     public Result find(long actor,long org,long complex,long member){
         if(actor<=0||org<=0||complex<=0||member<=0)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
-        accounts.scope(actor,org,complex);
+        accounts.scope(actor,org,complex,"ROSTER_READ");
         var households=db.queryForList("""
             select h.location_id,h.building_no,h.unit_no,h.occupancy_status,h.occupancy_version
             from household_accounts h

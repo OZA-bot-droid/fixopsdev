@@ -35,7 +35,7 @@ public class HouseholdProfileLinkService {
     public Map<String,Object> link(long actor,long org,long complex,long member,Request r){
         if(actor<=0||org<=0||complex<=0||member<=0)throw invalid();
         validate(r);
-        accounts.scope(actor,org,complex);
+        accounts.scope(actor,org,complex,"ROSTER_READ","HOUSEHOLD_PROFILE_WRITE");
         if(db.queryForList("""
             select m.id from members m join household_accounts h on h.member_id=m.id
             where m.id=? and h.organization_id=? and h.complex_id=? and m.account_type='HOUSEHOLD'
