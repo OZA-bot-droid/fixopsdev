@@ -25,6 +25,7 @@ from app.conversations.access import (
     message_is_accessible,
     mask_inaccessible_messages,
     referenced_document_ids,
+    resolve_workorder_access,
 )
 from app.conversations.service import (
     send_conversation_message,
@@ -269,29 +270,28 @@ async def get_conversation_detail(
                 inventory_allowed=inventory_allowed, asset_allowed=asset_allowed,
             )
 
-            safe_messages = mask_inaccessible_messages(
-                messages,
-                allowed_ids,
-            )
+            return {**current, "messages": messages}, allowed_ids
 
-            return {
-                **current,
-                "messages": safe_messages,
-            }
-
-    result = await run_in_threadpool(fetch_detail)
+    result, allowed_ids = await run_in_threadpool(fetch_detail)
     if asset_allowed and not await effective_asset_access(user, conversation["complex_id"], access_token):
         asset_allowed = False
-        result = await run_in_threadpool(fetch_detail)
+        result, allowed_ids = await run_in_threadpool(fetch_detail)
     if inventory_allowed and not await effective_inventory_access(user, conversation["complex_id"], access_token):
         inventory_allowed = False
-        result = await run_in_threadpool(fetch_detail)
+        result, allowed_ids = await run_in_threadpool(fetch_detail)
     if document_role == 'ADMIN' and await effective_document_role(user, conversation['complex_id'], access_token) != 'ADMIN':
         document_role = 'USER'
-        result = await run_in_threadpool(fetch_detail)
+        result, allowed_ids = await run_in_threadpool(fetch_detail)
     if user.account_type == "HOUSEHOLD" or user.role == "ADMIN":
         await require_chat_scope(user=user, complex_id=conversation["complex_id"], access_token=access_token)
-    return result
+    decision = await resolve_workorder_access(
+        user, conversation["complex_id"], access_token,
+        [source for message in result["messages"] if message["role"] == "assistant"
+         for source in (message.get("sources") if isinstance(message.get("sources"), list) else [])],
+    )
+    return {**result, "messages": mask_inaccessible_messages(
+        result["messages"], allowed_ids, workorder_access=decision,
+    )}
 
 
 @router.patch(
@@ -474,6 +474,7 @@ async def require_stream_document_access(user, complex_id, access_token, sources
     await require_inventory_sources(user, complex_id, access_token, sources)
     await require_asset_sources(user, complex_id, access_token, sources)
     await require_document_sources(user, complex_id, access_token, sources)
+    decision = await resolve_workorder_access(user, complex_id, access_token, sources)
     def check_acl():
         message = {"role": "assistant", "sources": sources}
         with connect_database() as connection:
@@ -484,7 +485,7 @@ async def require_stream_document_access(user, complex_id, access_token, sources
             )
         allowed.add(_INVENTORY_READ)
         allowed.add(_ASSET_READ)
-        return message_is_accessible(message, allowed)
+        return message_is_accessible(message, allowed, workorder_access=decision)
     if not await run_in_threadpool(check_acl):
         raise HTTPException(status_code=403, detail="Document access changed")
 
@@ -519,8 +520,7 @@ async def start_conversation_stream(
         await require_stream_document_access(user, body.complex_id, access_token, dependencies)
 
     return StreamingResponse(
-        stream_agent_response(execute, before_delivery=before_delivery, buffer_events=True) if user.account_type == "HOUSEHOLD" or user.role in ("ADMIN", "TECHNICIAN")
-        else stream_agent_response(execute),
+        stream_agent_response(execute, before_delivery=before_delivery, buffer_events=True),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
@@ -567,8 +567,7 @@ async def send_message_stream(
         await require_stream_document_access(user, conversation["complex_id"], access_token, dependencies)
 
     return StreamingResponse(
-        stream_agent_response(execute, before_delivery=before_delivery, buffer_events=True) if user.account_type == "HOUSEHOLD" or user.role in ("ADMIN", "TECHNICIAN")
-        else stream_agent_response(execute),
+        stream_agent_response(execute, before_delivery=before_delivery, buffer_events=True),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )

@@ -417,7 +417,7 @@ def mask_inaccessible_messages(
         else:
             # Internal access metadata must not reach the public RagSource schema.
             item["sources"] = [source for source in item.get("sources", [])
-                               if source.get("kind") not in ("document_listing", "inventory_read", "asset_read", *_WORKORDER_KINDS)]
+                               if source.get("kind") not in ("document_listing", "inventory_read", "asset_read", *_WORKORDER_KINDS)] if item["role"] == "assistant" else []
 
         result.append(item)
 

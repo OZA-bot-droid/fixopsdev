@@ -62,3 +62,21 @@ async def test_revocation_between_delta_and_done():
     assert any("verified" in e for e in events)
     assert not any("unverified" in e or "event: done" in e for e in events)
     assert any("ACCESS_DENIED" in e for e in events)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,code", [(403, "ACCESS_DENIED"), (503, "DEPENDENCY_UNAVAILABLE")])
+async def test_workorder_stream_denial_before_delta(monkeypatch, status, code):
+    from app.integrations import workorder_authorization
+    tech = VerifiedUserContext(member_id=1, organization_id=2, role="TECHNICIAN")
+    marker = {"kind": "workorder_item_read", "work_order_ids": [81]}
+    check = AsyncMock(side_effect=HTTPException(status))
+    monkeypatch.setattr(workorder_authorization, "authorize_workorder_items", check)
+    async def execute(on_event):
+        await on_event("delta", {"text": "raw private"})
+        return {"assistant_message": {"content": "saved private", "sources": []}}
+    async def before():
+        await routes.require_stream_document_access(tech, 3, "fixture", [marker])
+    events = [e async for e in stream_agent_response(execute, before_delivery=before, buffer_events=True)]
+    assert any(code in e for e in events)
+    assert not any("private" in e or "event: delta" in e or "event: done" in e for e in events)

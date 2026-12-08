@@ -326,3 +326,19 @@ def test_revoked_summary_invalidated_outside_db(monkeypatch):
     assert delete.call_args.kwargs["expected_version"] == 2
     assert delete.call_args.kwargs["expected_generation"] == "fixture"
     llm.assert_not_called()
+
+
+def test_workorder_public_projection_and_replay():
+    markers = [item_marker([81]), {"kind": "workorder_read"}]
+    message = {"role": "assistant", "content": "private", "sources": markers}
+    response = {"assistant_message": message}
+    scope = dict(member_id=1, organization_id=2, complex_id=3, role="ADMIN")
+    allowed = access.WorkOrderAccess(True, frozenset({81}))
+    for decision in (None, access.WorkOrderAccess(True), access.WorkOrderAccess(False, frozenset({81}))):
+        result = access.mask_cached_response(response, None, **scope, workorder_access=decision)
+        assert result["assistant_message"]["content"] == access.REVOKED_MESSAGE
+        assert result["assistant_message"]["sources"] == []
+    result = access.mask_cached_response(response, None, **scope, workorder_access=allowed)
+    assert result["assistant_message"]["content"] == "private"
+    assert result["assistant_message"]["sources"] == []
+    assert message["sources"] == markers

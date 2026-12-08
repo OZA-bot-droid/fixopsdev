@@ -259,6 +259,8 @@ async def send_conversation_message(
         cached_role = await effective_document_role(user, conversation["complex_id"], access_token)
         cached_inventory = await effective_cached_inventory_access(user, conversation["complex_id"], access_token, previous_result)
         cached_asset = await effective_cached_asset_access(user, conversation["complex_id"], access_token, previous_result)
+        cached_sources = previous_result.get("assistant_message", {}).get("sources", [])
+        cached_workorder = await resolve_workorder_access(user, conversation["complex_id"], access_token, cached_sources)
         def sanitize_cached():
             with connect_database() as connection:
                 return mask_cached_response(
@@ -269,6 +271,7 @@ async def send_conversation_message(
                     complex_id=conversation["complex_id"],
                     role=cached_role,
                     inventory_allowed=cached_inventory, asset_allowed=cached_asset,
+                    workorder_access=cached_workorder,
                 )
 
         result = await run_in_threadpool(sanitize_cached)
@@ -281,8 +284,11 @@ async def send_conversation_message(
         if cached_role == "ADMIN":
             await require_document_sources(user, conversation["complex_id"], access_token, previous_result.get("assistant_message", {}).get("sources", []))
         await _recheck_chat_permission(user, conversation["complex_id"], access_token)
+        if has_workorder_dependency(cached_sources):
+            cached_workorder = await resolve_workorder_access(user, conversation["complex_id"], access_token, cached_sources)
+            result = await run_in_threadpool(sanitize_cached)
         if on_document_sources is not None:
-            on_document_sources(previous_result.get("assistant_message", {}).get("sources", []))
+            on_document_sources(cached_sources)
         return result
 
     if owner_token is None:
@@ -495,6 +501,16 @@ async def send_conversation_message(
         await require_document_sources(user, conversation["complex_id"], access_token, sources)
         await require_workorder_sources(user, conversation["complex_id"], access_token, sources)
         await _recheck_chat_permission(user, conversation["complex_id"], access_token)
+        if has_workorder_dependency(sources):
+            decision = await resolve_workorder_access(user, conversation["complex_id"], access_token, sources)
+            if not workorder_sources_accessible(sources, decision):
+                raise HTTPException(403, "WorkOrder access denied")
+            result = await run_in_threadpool(
+                _sanitize_response, response, member_id=user.member_id,
+                organization_id=user.organization_id, complex_id=conversation["complex_id"],
+                role=user.role, inventory_allowed=True, asset_allowed=True,
+                workorder_access=decision,
+            )
         if on_document_sources is not None:
             on_document_sources(sources)
         return result
@@ -583,6 +599,8 @@ async def start_conversation_message(
         cached_role = await effective_document_role(user, body.complex_id, access_token)
         cached_inventory = await effective_cached_inventory_access(user, body.complex_id, access_token, previous_result)
         cached_asset = await effective_cached_asset_access(user, body.complex_id, access_token, previous_result)
+        cached_sources = previous_result.get("assistant_message", {}).get("sources", [])
+        cached_workorder = await resolve_workorder_access(user, body.complex_id, access_token, cached_sources)
         def sanitize_cached():
             with connect_database() as connection:
                 return mask_cached_response(
@@ -593,6 +611,7 @@ async def start_conversation_message(
                     complex_id=body.complex_id,
                     role=cached_role,
                     inventory_allowed=cached_inventory, asset_allowed=cached_asset,
+                    workorder_access=cached_workorder,
                 )
 
         result = await run_in_threadpool(sanitize_cached)
@@ -605,8 +624,11 @@ async def start_conversation_message(
         if cached_role == "ADMIN":
             await require_document_sources(user, body.complex_id, access_token, previous_result.get("assistant_message", {}).get("sources", []))
         await _recheck_chat_permission(user, body.complex_id, access_token)
+        if has_workorder_dependency(cached_sources):
+            cached_workorder = await resolve_workorder_access(user, body.complex_id, access_token, cached_sources)
+            result = await run_in_threadpool(sanitize_cached)
         if on_document_sources is not None:
-            on_document_sources(previous_result.get("assistant_message", {}).get("sources", []))
+            on_document_sources(cached_sources)
         return result
 
     if owner_token is None:
@@ -685,6 +707,16 @@ async def start_conversation_message(
         await require_asset_sources(user, body.complex_id, access_token, sources)
         await require_document_sources(user, body.complex_id, access_token, sources)
         await _recheck_chat_permission(user, body.complex_id, access_token)
+        if has_workorder_dependency(sources):
+            decision = await resolve_workorder_access(user, body.complex_id, access_token, sources)
+            if not workorder_sources_accessible(sources, decision):
+                raise HTTPException(403, "WorkOrder access denied")
+            result = await run_in_threadpool(
+                _sanitize_response, response, member_id=user.member_id,
+                organization_id=user.organization_id, complex_id=body.complex_id,
+                role=user.role, inventory_allowed=True, asset_allowed=True,
+                workorder_access=decision,
+            )
         if on_document_sources is not None:
             on_document_sources(sources)
         return result
@@ -727,6 +759,7 @@ def _sanitize_response(
     role: str,
     inventory_allowed: bool = False,
     asset_allowed: bool = False,
+    workorder_access=None,
 ) -> dict:
     """응답 반환 직전 현재 문서 ACL을 다시 적용한다."""
     with connect_database() as connection:
@@ -738,6 +771,7 @@ def _sanitize_response(
             complex_id=complex_id,
             role=role,
             inventory_allowed=inventory_allowed, asset_allowed=asset_allowed,
+            workorder_access=workorder_access,
         )
 
 
