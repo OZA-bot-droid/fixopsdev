@@ -69,6 +69,13 @@ export const nav = [
     buildingOnly: true,
   },
   {
+    name: "세대 계정 관리",
+    url: "/households/manage",
+    icon: "key",
+    roles: ["ADMIN"],
+    buildingOnly: true,
+  },
+  {
     name: "입주자 명부",
     url: "/roster",
     icon: "notebook",
@@ -109,6 +116,7 @@ export const navigationGroups = [
   {
     title: "입주자 관리",
     urls: [
+      "/households/manage",
       "/residents/enroll",
       "/roster",
       "/residents/registration-codes",

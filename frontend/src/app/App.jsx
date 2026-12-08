@@ -7,6 +7,7 @@ import OnboardingGuard from "../components/guards/OnboardingGuard";
 import MyApplicationsPage from "../features/member/MyApplicationsPage";
 import OrganizationJoinPage from "../features/member/OrganizationJoinPage";
 import MemberManagementPage from "../features/member/MemberManagementPage";
+import HouseholdManagementPage from "../features/member/HouseholdManagementPage";
 import AuditLogPage from "../features/member/AuditLogPage";
 import LocationManagementPage from "../features/asset/LocationManagementPage";
 import InventoryPage from "../features/inventory/InventoryPage";
@@ -207,6 +208,7 @@ export default function App() {
                     path="/complexes/access"
                     element={<ComplexAccessPage />}
                   />
+                  <Route path="/households/manage" element={<HouseholdManagementPage />} />
                   <Route path="/roster" element={<RosterManagementPage />} />
                   <Route
                     path="/residents/registration-codes"
