@@ -37,11 +37,16 @@ public class ResidentEnrollmentController {
     }
     @GetMapping("/verification-methods")
     public ResponseEntity<Map<String,Object>> methods(){
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(service.verificationMethods()));
+        var methods=new java.util.LinkedHashMap<String,Object>(service.verificationMethods());
+        methods.put("legacyEnrollmentEnabled",!householdAuthEnabled);
+        methods.put("householdAuthEnabled",householdAuthEnabled);
+        if(householdAuthEnabled)methods.put("smsEnabled",false);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(methods));
     }
     @GetMapping("/complexes")
     public ResponseEntity<Map<String,Object>> complexes(@RequestParam(defaultValue="") String q,
             @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,JwtAuthenticationToken token){
+        requireLegacyEnrollment();
         page(page,size);
         if(q.length()>200)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(service.enrollable(actor(token),q.trim(),page,size)));

@@ -17,9 +17,23 @@ import { PageHeader } from "../../components/layout/AppLayout";
 
 const SIZE = 20;
 export default function ResidentEnrollmentPage() {
-  return <><Alert>신규 세대 계정은 관리사무소에서 발급합니다. <Link className="font-semibold underline" to="/household/activate">세대 계정 활성화</Link>를 이용하세요. 아래는 전환 전 기존 개인 계정 등록 방식입니다.</Alert><LegacyEnrollment /></>;
+  const [policy,setPolicy]=useState(null);
+  const [policyError,setPolicyError]=useState("");
+  const [retry,setRetry]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setPolicy(null);setPolicyError("");
+    getResidentVerificationMethods(controller.signal).then(data=>{
+      if(typeof data?.legacyEnrollmentEnabled!=="boolean")throw new Error("INVALID_RESPONSE");
+      if(!controller.signal.aborted)setPolicy(data);
+    }).catch(e=>{if(!controller.signal.aborted)setPolicyError(explainError(e));});
+    return ()=>controller.abort();
+  },[retry]);
+  return <><Alert>신규 세대 계정은 관리사무소에서 발급합니다. <Link className="font-semibold underline" to="/household/activate">세대 계정 활성화</Link>를 이용하세요.</Alert>
+    {policyError?<><Alert tone="error">{policyError}</Alert><Button onClick={()=>setRetry(x=>x+1)}>다시 확인</Button></>:!policy?<p role="status">등록 정책 확인 중…</p>:policy.legacyEnrollmentEnabled?<LegacyEnrollment policy={policy}/>:<Card className="grid gap-3 p-6"><p>기존 개인 입주민 신규 등록은 종료되었습니다.</p><Link className="font-semibold text-fixops-primary" to="/member/applications">기존 신청 내역 확인</Link></Card>}
+  </>;
 }
-function LegacyEnrollment() {
+function LegacyEnrollment({policy}) {
   const { clearAuth } = useAuth();
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState({ q: "", page: 0 });
@@ -31,8 +45,8 @@ function LegacyEnrollment() {
   const [challenge, setChallenge] = useState(null);
   const [code, setCode] = useState("");
   const [method, setMethod] = useState("REGISTRATION_CODE");
-  const [smsEnabled, setSmsEnabled] = useState(false);
-  const [methodsError, setMethodsError] = useState(false);
+  const smsEnabled=policy.smsEnabled===true;
+  const methodsError=false;
   const [registrationCode, setRegistrationCode] = useState("");
   const [now, setNow] = useState(Date.now);
   const [lastIssued, setLastIssued] = useState(0);
@@ -53,21 +67,6 @@ function LegacyEnrollment() {
     return () => {
       mounted.current = false;
     };
-  }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    getResidentVerificationMethods(controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted)
-          setSmsEnabled(data?.smsEnabled === true);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setSmsEnabled(false);
-          setMethodsError(true);
-        }
-      });
-    return () => controller.abort();
   }, []);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
