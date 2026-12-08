@@ -4,7 +4,7 @@ Usage: python scripts/dev.py init|doctor|db-up|db-down|db-check|env <service>|ru
 """
 from __future__ import annotations
 import argparse, os, pathlib, re, secrets, shutil, subprocess, sys
-from inventory_credentials import RECIPIENTS, MANAGED, validate, scoped_environment, compose_mapping_errors
+from inventory_credentials import RECIPIENTS, SCOPED_RECIPIENTS, MANAGED, validate, scoped_environment, compose_mapping_errors
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 DBS={'member':'member_db','asset':'asset_db','workorder':'workorder_db','inventory':'inventory_db','ai':'ai_db'}
 ROLES={n:f'{n}_app' for n in DBS}
@@ -35,7 +35,7 @@ def init():
             'RABBITMQ_PASSWORD':secrets.token_hex(24),
             }
         for n in DBS:data[n.upper()+'_DB_PASSWORD']=secrets.token_hex(24)
-        for key in RECIPIENTS:data[key]=secrets.token_urlsafe(32)
+        for key in SCOPED_RECIPIENTS:data[key]=secrets.token_urlsafe(32)
         template=(ROOT/'.env.example').read_text(encoding='utf-8')
         for k,v in data.items(): template=re.sub(rf'(?m)^{k}=.*$',f'{k}={v}',template)
         CRED.write_text(template,encoding='utf-8')

@@ -6,8 +6,12 @@ RECIPIENTS = {
     "WORKORDER_AUTHZ_KEY": frozenset(("member", "workorder")),
     "INVENTORY_WORKORDER_SERVICE_KEY": frozenset(("inventory", "workorder")),
 }
+OPTIONAL_RECIPIENTS = {
+    "AI_WORKORDER_READ_KEY": frozenset(("ai", "workorder")),
+}
+SCOPED_RECIPIENTS = {**RECIPIENTS, **OPTIONAL_RECIPIENTS}
 MANAGED = {
-    **RECIPIENTS,
+    **SCOPED_RECIPIENTS,
     "ASSET_AUTHZ_KEY": frozenset(("member", "asset")),
     "AI_AUTHZ_KEY": frozenset(("member", "ai")),
     "ASSET_PROVISION_KEY": frozenset(("member", "asset")),
@@ -24,12 +28,12 @@ def validate(values, required=RECIPIENTS):
             if key in required:
                 errors.append(key + ": missing")
             continue
-        if key in required and (len(value) < 43 or value.startswith("REPLACE_")
+        if (key in required or key in OPTIONAL_RECIPIENTS) and (len(value) < 43 or value.startswith("REPLACE_")
                                 or not re.fullmatch(r"[A-Za-z0-9_+/=-]+", value)):
             errors.append(key + ": invalid credential format (minimum 43 characters)")
-        if value in seen and (key in RECIPIENTS or seen[value] in RECIPIENTS):
+        if value in seen and (key in SCOPED_RECIPIENTS or seen[value] in SCOPED_RECIPIENTS):
             errors.append(key + ": duplicates " + seen[value])
-        if value not in seen or key in RECIPIENTS:
+        if value not in seen or key in SCOPED_RECIPIENTS:
             seen[value] = key
     return errors
 
@@ -44,7 +48,7 @@ def compose_mapping_errors(source):
     # Contract checker for the canonical mapping-style compose.yml.
     service = None
     in_services = False
-    found = {key: set() for key in RECIPIENTS}
+    found = {key: set() for key in SCOPED_RECIPIENTS}
     errors = []
     for line in source.splitlines():
         if re.match(r"^\S", line):
@@ -55,12 +59,12 @@ def compose_mapping_errors(source):
         match = re.match(r"^  ([\w-]+):\s*$", line)
         if match:
             service = match.group(1)
-        for key in RECIPIENTS:
+        for key in SCOPED_RECIPIENTS:
             if re.match(r"^\s+"+key+r"\s*:",line):
                 found[key].add(service)
                 if not re.search(r"\$\{"+key+r"(?::[-?][^}]*)?\}",line):
                     errors.append(key+": incorrect Compose source")
-    for key, expected in RECIPIENTS.items():
+    for key, expected in SCOPED_RECIPIENTS.items():
         if found[key] != expected:
             errors.append(key+": unexpected Compose recipients")
     return errors

@@ -166,6 +166,7 @@ services:
       WORKORDER_GRPC_HOST: 0.0.0.0
       WORKORDER_GRPC_PORT: 9093
       WORKORDER_GRPC_SERVICE_KEY: ${WORKORDER_GRPC_SERVICE_KEY:-}
+      AI_WORKORDER_READ_KEY: ${AI_WORKORDER_READ_KEY:-}
       INVENTORY_WORKORDER_SERVICE_KEY: ${INVENTORY_WORKORDER_SERVICE_KEY:-}
     depends_on:
       postgres: { condition: service_healthy }
@@ -210,6 +211,7 @@ services:
       MCP_SERVER_URL: http://mcp:8090/mcp
       MEMBER_SERVICE_URL: http://member:8081
       AI_AUTHZ_KEY: ${AI_AUTHZ_KEY:?required}
+      AI_WORKORDER_READ_KEY: ${AI_WORKORDER_READ_KEY:-}
       JWT_PUBLIC_KEY_PATH: /app/keys/public_key.pem
       JWT_ISSUER: fixops-auth
       JWT_AUDIENCE: fixops-api

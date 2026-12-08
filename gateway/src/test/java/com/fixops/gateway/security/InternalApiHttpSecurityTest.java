@@ -48,7 +48,8 @@ class InternalApiHttpSecurityTest {
     private static final List<String> PATHS=List.of("/internal","/internal/",
             "/internal/work-orders/81/inventory-check","/internal/authorization/inventory-operation/check",
             "/api/internal","/api/internal/","/api/internal/work-orders/81/inventory-check",
-            "/api/internal/authorization/inventory-operation/check");
+            "/api/internal/authorization/inventory-operation/check",
+            "/internal/work-orders/read-check","/api/internal/work-orders/read-check");
 
     @Test void anonymousInternalRequestsNeverReachHandler() {
         for(String path:PATHS)
