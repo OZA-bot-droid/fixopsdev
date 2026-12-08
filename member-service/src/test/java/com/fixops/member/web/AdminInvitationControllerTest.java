@@ -17,7 +17,7 @@ class AdminInvitationControllerTest {
     private final MembershipController controller=new MembershipController(service,mailer,limiter);
     private JwtAuthenticationToken jwt(){return new JwtAuthenticationToken(Jwt.withTokenValue("fixture").header("alg","RS256").subject("1").claim("account_type","PERSONAL").build());}
     @Test void invitationResponseReportsSmtpSubmissionWithoutClaimingDelivery(){
-        when(service.invite(20L,1L,"a@example.invalid","ADMIN")).thenReturn(Map.of("id",40L,"token","fixture","role","ADMIN","expiresIn",86400));
+        when(service.invite(20L,1L,"a@example.invalid","ADMIN",java.util.List.of())).thenReturn(Map.of("id",40L,"token","fixture","role","ADMIN","expiresIn",86400));
         when(mailer.send("a@example.invalid","fixture")).thenReturn(true);
         var response=controller.invite(20L,new MembershipController.Invite("a@example.invalid","ADMIN"),jwt());
         assertEquals(201,response.getStatusCode().value());

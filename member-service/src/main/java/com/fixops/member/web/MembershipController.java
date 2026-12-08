@@ -24,7 +24,10 @@ public class MembershipController {
         if(page<0||size<1||size>100) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
     }
     public record Decision(@NotNull Boolean approve) {}
-    public record Invite(@NotBlank @Email @Size(max=255) String email,@NotBlank String role) {}
+    public record Invite(@NotBlank @Email @Size(max=255) String email,@NotBlank String role,@Size(max=100) java.util.List<@NotNull @Positive Long> complexIds) {
+        public Invite(String email,String role){this(email,role,null);}
+    }
+    public record ScopeChange(@NotBlank String expectedScopeVersion,@NotNull @Size(max=100) java.util.List<@NotNull @Positive Long> complexIds) {}
     public record Accept(@NotBlank @Size(max=128) String token) { @Override public String toString(){return "Accept[redacted]";} }
     public record Role(@NotBlank String role) {}
 
@@ -57,7 +60,7 @@ public class MembershipController {
         long caller=actor(token);
         boolean admin="ADMIN".equals(req.role());
         if(admin)limiter.check("admin-invitation-issue",Long.toString(caller),10,60);
-        var result=service.invite(id,caller,req.email(),req.role());
+        var result=service.invite(id,caller,req.email(),req.role(),req.complexIds()==null?java.util.List.of():req.complexIds());
         if(admin){
             // Service transaction already committed. Delivery failure does not undo invitation.
             var response=new java.util.LinkedHashMap<String,Object>(result);
@@ -83,6 +86,16 @@ public class MembershipController {
         long caller=actor(token);
         limiter.check("admin-invitation-revoke",Long.toString(caller),10,60);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(service.revokeAdminInvitation(id,caller,invitation)));
+    }
+    @GetMapping("/organizations/{id}/admin-invitations/{invitation}/scope")
+    public ResponseEntity<Map<String,Object>> adminScope(@PathVariable long id,@PathVariable long invitation,JwtAuthenticationToken token){
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(service.adminInvitationScope(id,actor(token),invitation)));
+    }
+    @PatchMapping("/organizations/{id}/admin-invitations/{invitation}/scope")
+    public ResponseEntity<Map<String,Object>> changeAdminScope(@PathVariable long id,@PathVariable long invitation,@Valid @RequestBody ScopeChange req,JwtAuthenticationToken token){
+        long caller=actor(token);
+        limiter.check("admin-invitation-scope",Long.toString(caller),10,60);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(service.replaceAdminInvitationScope(id,caller,invitation,req.expectedScopeVersion(),req.complexIds())));
     }
     @GetMapping("/organizations/{id}/members")
     public Map<String,Object> members(@PathVariable long id,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,

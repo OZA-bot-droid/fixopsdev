@@ -348,3 +348,37 @@ BEGIN
         RAISE EXCEPTION 'Expired invitation state missing'; END IF;
     RAISE NOTICE 'PASS: administrator invitation preparation and fail-closed activation';
 END $$;
+
+-- V30: proposed scope is restricted to active verified complexes of the issuing owner.
+DO $$
+DECLARE
+  v_org bigint; v_owner bigint; v_complex bigint; v_other bigint; v_invite bigint; v_tech bigint;
+BEGIN
+  SELECT id INTO STRICT v_org FROM organizations WHERE name='Fixture building';
+  SELECT id INTO STRICT v_owner FROM members WHERE email='admin@example.invalid';
+  SELECT id INTO STRICT v_complex FROM apartment_complexes WHERE display_name='Fixture complex';
+  SELECT id INTO STRICT v_other FROM apartment_complexes WHERE display_name='V27 other complex';
+  INSERT INTO invitations(organization_id,email,token_hash,role,created_by,expires_at)
+    VALUES(v_org,'v30-admin@example.invalid','v30-admin-token','ADMIN',v_owner,now()+interval '24 hours') RETURNING id INTO v_invite;
+  INSERT INTO admin_invitation_complex_scopes VALUES(v_invite,v_complex);
+  BEGIN
+    INSERT INTO admin_invitation_complex_scopes VALUES(v_invite,v_other);
+    RAISE EXCEPTION 'Unmanaged complex accepted';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN
+    INSERT INTO admin_invitation_complex_scopes VALUES(v_invite,v_complex);
+    RAISE EXCEPTION 'Duplicate complex accepted';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+  INSERT INTO invitations(organization_id,email,token_hash,role,created_by,expires_at)
+    VALUES(v_org,'v30-tech@example.invalid','v30-tech-token','TECHNICIAN',v_owner,now()+interval '24 hours') RETURNING id INTO v_tech;
+  BEGIN
+    INSERT INTO admin_invitation_complex_scopes VALUES(v_tech,v_complex);
+    RAISE EXCEPTION 'Non-admin invitation scope accepted';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  UPDATE invitations SET revoked_at=now() WHERE id=v_invite;
+  BEGIN
+    UPDATE admin_invitation_complex_scopes SET complex_id=v_complex WHERE invitation_id=v_invite;
+    RAISE EXCEPTION 'Revoked invitation scope accepted';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  RAISE NOTICE 'PASS: administrator invitation scope preparation';
+END $$;

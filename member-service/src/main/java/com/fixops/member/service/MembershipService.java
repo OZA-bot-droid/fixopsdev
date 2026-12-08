@@ -128,6 +128,10 @@ public class MembershipService {
     }
     @Transactional
     public Map<String,Object> invite(long org,long actor,String email,String role) {
+        return invite(org,actor,email,role,List.of());
+    }
+    @Transactional
+    public Map<String,Object> invite(long org,long actor,String email,String role,List<Long> complexIds) {
         var organization=lockOrg(org); admin(org,actor);
         if (role==null || !Set.of("USER","TECHNICIAN","ADMIN").contains(role)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         requirePersonalRole(organization,role);
@@ -139,9 +143,15 @@ public class MembershipService {
             if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from invitations where organization_id=? and lower(email)=? and role='ADMIN' and revoked_at is null)",Boolean.class,org,email)))throw conflict();
         }
         if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from members m where lower(m.email)=? and (m.platform_admin or exists(select 1 from organization_members om where om.member_id=m.id and om.status='ACTIVE') or exists(select 1 from organizations o where o.applicant_id=m.id and o.status='PENDING_APPROVAL')))",Boolean.class,email.trim().toLowerCase(Locale.ROOT))))throw conflict();
+        List<Long> scope=List.of();
+        if("ADMIN".equals(role)){
+            scope=AdminInvitationScopePolicy.normalize(organization.kind,complexIds);
+            AdminInvitationScopePolicy.validate(db,org,actor,scope);
+        }else if(complexIds==null||!complexIds.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         byte[] bytes=new byte[32]; random.nextBytes(bytes);
         String token=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         Long id=db.queryForObject("insert into invitations(organization_id,email,token_hash,role,created_by,expires_at) values (?,?,?,?,?,now()+interval '24 hours') returning id",Long.class,org,email.trim().toLowerCase(Locale.ROOT),hash(token),role,actor);
+        if("ADMIN".equals(role))AdminInvitationScopePolicy.replace(db,id,scope);
         audit(org,actor,"ADMIN".equals(role)?"ADMIN_INVITATION_CREATE":"INVITATION_CREATE",id.toString(),null,role);
         return Map.of("id",id,"token",token,"expiresIn",86400,"role",role);
     }
@@ -167,6 +177,8 @@ public class MembershipService {
             requireUnaffiliated(actor);
             if(!Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from members where id=? and account_type='PERSONAL' and email_verified and not platform_admin and lower(email)=lower(?))",Boolean.class,actor,row.get("email"))))throw denied();
             if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from invitations where role='ADMIN' and accepted_by=? and accepted_at is not null and revoked_at is null)",Boolean.class,actor)))throw conflict();
+            var scope=AdminInvitationScopePolicy.normalize(organization.kind,AdminInvitationScopePolicy.load(db,((Number)row.get("id")).longValue()));
+            AdminInvitationScopePolicy.validate(db,org,((Number)row.get("created_by")).longValue(),scope);
             if(db.update("update invitations set accepted_at=now(),accepted_by=? where id=? and accepted_at is null and revoked_at is null and expires_at>now()",actor,row.get("id"))!=1)throw conflict();
             audit(org,actor,"ADMIN_INVITATION_ACCEPT",row.get("id").toString(),"INVITED","PENDING_ACTIVATION");
             // No organization_members write, complex grant, JWT/session elevation or role change.
@@ -183,8 +195,10 @@ public class MembershipService {
         lockOrg(org); OrganizationAdminPolicy.requireOwner(db,org,actor);
         if(page<0||page>10000||size<1||size>100)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         return db.queryForList("""
-            select id,email,created_at,expires_at,accepted_by,accepted_at,revoked_at,status
-            from organization_admin_invitation_states where organization_id=? order by id desc limit ? offset ?
+            select v.id,v.email,v.created_at,v.expires_at,v.accepted_by,v.accepted_at,v.revoked_at,v.status,
+                   i.scope_version::text as scope_version
+            from organization_admin_invitation_states v join invitations i on i.id=v.id
+            where v.organization_id=? order by v.id desc limit ? offset ?
             """,org,size,(long)page*size);
     }
     @Transactional
@@ -197,6 +211,30 @@ public class MembershipService {
         if(db.update("update invitations set revoked_at=now() where id=? and organization_id=? and role='ADMIN' and revoked_at is null",invitation,org)!=1)throw conflict();
         audit(org,actor,"ADMIN_INVITATION_REVOKE",Long.toString(invitation),before,"REVOKED");
         return Map.of("id",Long.toString(invitation),"status","REVOKED");
+    }
+    @Transactional
+    public Map<String,Object> adminInvitationScope(long org,long actor,long invitation){
+        lockOrg(org); OrganizationAdminPolicy.requireOwner(db,org,actor);
+        var rows=db.queryForList("select scope_version from invitations where id=? and organization_id=? and role='ADMIN'",invitation,org);
+        if(rows.size()!=1)throw missing();
+        return Map.of("id",Long.toString(invitation),"scopeVersion",rows.getFirst().get("scope_version").toString(),
+            "complexIds",AdminInvitationScopePolicy.load(db,invitation).stream().map(String::valueOf).toList());
+    }
+    @Transactional
+    public Map<String,Object> replaceAdminInvitationScope(long org,long actor,long invitation,String expectedVersion,List<Long> complexIds){
+        var organization=lockOrg(org); OrganizationAdminPolicy.requireOwner(db,org,actor);
+        long expected=HouseholdOccupancyProfileService.decimal(expectedVersion,true);
+        var rows=db.queryForList("select scope_version,created_by from invitations where id=? and organization_id=? and role='ADMIN' and revoked_at is null and (accepted_at is not null or expires_at>now()) for update",invitation,org);
+        if(rows.size()!=1)throw conflict();
+        var row=rows.getFirst();
+        long current=((Number)row.get("scope_version")).longValue();
+        if(current!=expected||current==Long.MAX_VALUE||((Number)row.get("created_by")).longValue()!=actor)throw conflict();
+        var scope=AdminInvitationScopePolicy.normalize(organization.kind,complexIds);
+        AdminInvitationScopePolicy.validate(db,org,actor,scope);
+        AdminInvitationScopePolicy.replace(db,invitation,scope);
+        if(db.update("update invitations set scope_version=scope_version+1 where id=? and scope_version=?",invitation,current)!=1)throw conflict();
+        audit(org,actor,"ADMIN_INVITATION_SCOPE_CHANGE",Long.toString(invitation),Long.toString(current),Long.toString(current+1));
+        return Map.of("id",Long.toString(invitation),"scopeVersion",Long.toString(current+1),"complexIds",scope.stream().map(String::valueOf).toList());
     }
     @Transactional
     public Map<String,Object> changeRole(long org,long actor,long target,String role) {

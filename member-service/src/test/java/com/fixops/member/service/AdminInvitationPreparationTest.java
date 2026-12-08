@@ -21,7 +21,7 @@ class AdminInvitationPreparationTest {
     private static final long ORG=20L, OWNER=1L, TARGET=2L, INVITE=40L;
     private static final String EMAIL="target@example.invalid", TOKEN="fixture-token";
     private void org(){
-        var o=new Organization(OWNER,"Fixture","BUILDING");o.id=ORG;o.status="ACTIVE";
+        var o=new Organization(OWNER,"Fixture","FACTORY");o.id=ORG;o.status="ACTIVE";
         when(orgs.findByIdForUpdate(ORG)).thenReturn(Optional.of(o));
     }
     private void owner(){

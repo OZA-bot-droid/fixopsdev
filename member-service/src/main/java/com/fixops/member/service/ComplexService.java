@@ -102,7 +102,7 @@ public class ComplexService {
             if("ACTIVE".equals(organization.status) && !exists("select exists(select 1 from organization_members where organization_id=? and role='ADMIN' and status='ACTIVE')",org))throw conflict();
             db.update("update apartment_complexes set verification_status='VERIFIED' where id=?",complex);
             db.update("update complex_managements set status='ACTIVE',started_at=now(),reviewed_by=?,review_reason=?,reviewed_at=now(),address_collision_confirmed=? where id=?",actor,reason.trim(),collision&&confirmDistinctAddress,management);
-            db.update("insert into member_complex_access(organization_member_id,complex_id,access_scope,status) select id,?,'ADMIN','ACTIVE' from organization_members where organization_id=? and role='ADMIN' and status='ACTIVE' on conflict(organization_member_id,complex_id) do update set access_scope='ADMIN',status='ACTIVE'",complex,org);
+            db.update("insert into member_complex_access(organization_member_id,complex_id,access_scope,status) select om.id,?,'ADMIN','ACTIVE' from organization_members om join organization_admin_owners own on own.organization_id=om.organization_id and own.owner_member_id=om.member_id where om.organization_id=? and om.role='ADMIN' and om.status='ACTIVE' on conflict(organization_member_id,complex_id) do update set access_scope='ADMIN',status='ACTIVE'",complex,org);
         }else{
             db.update("update complex_managements set status='REJECTED',reviewed_by=?,review_reason=?,reviewed_at=now() where id=?",actor,reason.trim(),management);
         }
@@ -191,6 +191,11 @@ public class ComplexService {
         if(rows.isEmpty())throw missing();
         var row=rows.getFirst();
         String role=(String)row.get("role");
+        // ADMIN scope changes are owner-only; delegated activation is still blocked by V28.
+        if("ADMIN".equals(role)){
+            OrganizationAdminPolicy.requireOwner(db,org,actor);
+            if(!grant&&OrganizationAdminPolicy.isOwner(db,org,target))throw conflict();
+        }
         // Only personal staff may receive or lose these grants; household lifecycle owns household access.
         if(!Set.of("ADMIN","TECHNICIAN").contains(role))throw denied();
         if(!grant&&"ADMIN".equals(role)&&db.queryForObject("select count(*) from member_complex_access a join organization_members om on om.id=a.organization_member_id where a.complex_id=? and a.status='ACTIVE' and a.access_scope='ADMIN' and om.organization_id=? and om.role='ADMIN' and om.status='ACTIVE'",Long.class,complex,org)<=1)throw conflict();
