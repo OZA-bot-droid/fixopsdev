@@ -1,5 +1,5 @@
 ALTER TABLE verification_challenges DROP CONSTRAINT verification_challenges_purpose_check;
-ALTER TABLE verification_challenges ADD CONSTRAINT verification_challenges_purpose_check CHECK (purpose IN ('EMAIL','RESIDENT','PASSWORD_RESET','MEMBER_PHONE','MEMBER_PHONE_DEMO'));
+ALTER TABLE verification_challenges ADD CONSTRAINT verification_challenges_purpose_check CHECK (purpose IN ('EMAIL','PASSWORD_RESET','MEMBER_PHONE','MEMBER_PHONE_DEMO'));
 CREATE TABLE member_phone_contacts (
  member_id BIGINT PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
  phone_lookup_hmac VARCHAR(64) NOT NULL,

@@ -23,16 +23,10 @@ JOIN organization_members om ON om.id=n.recipient_membership_id AND om.status='A
 JOIN organizations o ON o.id=om.organization_id AND o.status='ACTIVE'
 JOIN members m ON m.id=om.member_id AND m.email_verified=true
 WHERE (o.kind='FACTORY' AND n.complex_id IS NULL)
-OR (o.kind='BUILDING' AND n.complex_id IS NOT NULL AND EXISTS (
+OR (o.kind='BUILDING' AND om.role IN ('ADMIN','TECHNICIAN') AND n.complex_id IS NOT NULL AND EXISTS (
  SELECT 1 FROM member_complex_access a
  JOIN complex_managements cm ON cm.complex_id=a.complex_id AND cm.organization_id=om.organization_id AND cm.status='ACTIVE'
  JOIN apartment_complexes c ON c.id=a.complex_id AND c.verification_status='VERIFIED'
  WHERE a.organization_member_id=om.id AND a.complex_id=n.complex_id AND a.status='ACTIVE'
- AND a.access_scope=CASE WHEN om.role='USER' THEN 'RESIDENT' ELSE om.role END
-) AND (om.role<>'USER' OR EXISTS (
- SELECT 1 FROM resident_units u JOIN roster_entries e ON e.id=u.roster_entry_id
- JOIN resident_rosters r ON r.id=e.roster_id
- WHERE u.organization_member_id=om.id AND u.complex_id=n.complex_id AND u.location_id=n.location_id
- AND u.status='ACTIVE' AND e.status='ACTIVE' AND r.status='ACTIVE'
- AND r.organization_id=om.organization_id AND r.complex_id=n.complex_id
-)));
+ AND a.access_scope=om.role
+));
