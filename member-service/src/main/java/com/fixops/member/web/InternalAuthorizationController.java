@@ -34,7 +34,7 @@ public class InternalAuthorizationController {
         UUID sid;
         try{sid=UUID.fromString(token.getToken().getClaimAsString("sid"));}catch(IllegalArgumentException|NullPointerException e){throw denied();}
         var h=households.requireResource(member,sid,version,scope.organizationId(),scope.complexId(),scope.locationId());
-        return Api.ok(Map.of("memberId",member,"membershipId",h.membershipId(),"organizationId",h.organizationId(),"organizationKind","BUILDING","role","USER","allowed",true,"accountType","HOUSEHOLD","occupancyVersion",h.occupancyVersion()));
+        return Api.ok(Map.of("memberId",member,"membershipId",h.membershipId(),"organizationId",h.organizationId(),"organizationKind","BUILDING","role","USER","allowed",true,"accountType","HOUSEHOLD","occupancyVersion",h.occupancyVersion(),"complexId",h.complexId(),"locationId",h.locationId()));
     }
     public record Scope(@NotNull @Positive Long organizationId,@Positive Long complexId,@Positive Long locationId){}
     private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
