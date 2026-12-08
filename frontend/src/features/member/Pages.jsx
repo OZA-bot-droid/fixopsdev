@@ -73,6 +73,8 @@ function AuthShell({ title, description, children }) {
 export function LoginPage() {
   const { signIn, loggedIn, loading, signingIn, user } = useAuth();
   const intent = onboardingIntent(useLocation().search);
+  const [mode, setMode] = useState("personal");
+  const [loginId, setLoginId] = useState("");
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
     [error, setError] = useState(""),
@@ -109,7 +111,7 @@ export function LoginPage() {
           setError("");
 
           try {
-            await signIn(email, password);
+            await signIn(mode === "household" ? {loginId: loginId.trim().toLowerCase()} : email, password);
           } catch (e) {
             setError(explain(e));
           } finally {
@@ -117,7 +119,10 @@ export function LoginPage() {
           }
         }}
       >
-        <Field
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label="로그인 유형">
+          {["personal","household"].map(value => <Button key={value} type="button" variant={mode===value?"primary":"secondary"} aria-pressed={mode===value} disabled={submitting||signingIn} onClick={()=>{setMode(value);setPassword("");setError("");}}>{value==="personal"?"개인 계정":"세대 계정"}</Button>)}
+        </div>
+        {mode === "household" ? <Field label="세대 로그인 ID" type="text" autoComplete="username" placeholder="hh-xxxxxxxx" required maxLength={100} value={loginId} onChange={e=>setLoginId(e.target.value)} /> : <Field
           label="이메일 주소"
           type="email"
           autoComplete="email"
@@ -125,7 +130,7 @@ export function LoginPage() {
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-        />
+        />}
         <Field
           label="비밀번호"
           type="password"
@@ -144,6 +149,7 @@ export function LoginPage() {
           >
             {submitting || signingIn ? "로그인 중…" : "로그인"}
           </Button>
+          {mode === "personal" ? <>
           <p className="text-center text-[13px]">
             계정이 없으신가요?{" "}
             <Link
@@ -160,6 +166,7 @@ export function LoginPage() {
             비밀번호를 잊으셨나요?
           </Link>
           <Link to="/forgot-email" className="text-center text-xs text-fixops-muted">이메일을 잊으셨나요?</Link>
+          </> : <p className="text-center text-xs text-fixops-muted">세대 ID 또는 비밀번호는 관리사무소에 문의해 주세요.</p>}
           <Link to="/household/activate" className="text-center text-sm text-fixops-primary">세대 계정 활성화</Link>
         </div>
       </form>
