@@ -1,0 +1,41 @@
+// IDs and versions are exact decimal strings; never coerce API IDs to Number.
+const idPattern = /^[1-9][0-9]{0,18}$/;
+const versionPattern = /^(0|[1-9][0-9]{0,18})$/;
+const maxLong = 9223372036854775807n;
+function decimal(value, pattern) {
+  return typeof value === 'string' && pattern.test(value) && BigInt(value) <= maxLong;
+}
+export function householdId(value) {
+  const id = typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : value;
+  if (!decimal(id, idPattern)) throw new Error('INVALID_RESPONSE');
+  return id;
+}
+export function parseRosterCandidates(data, expectedMemberId) {
+  const fail = () => { throw new Error('INVALID_RESPONSE'); };
+  if (!data || data.memberId !== householdId(expectedMemberId) ||
+      !['VACANT', 'PENDING_ACTIVATION', 'ACTIVE'].includes(data.occupancyStatus) ||
+      !decimal(data.occupancyVersion, versionPattern) ||
+      (data.rosterVersion !== null && !decimal(data.rosterVersion, versionPattern)) ||
+      !Array.isArray(data.candidates) || data.candidates.length > 100 ||
+      data.candidateCount !== data.candidates.length) fail();
+  const count = data.candidates.length;
+  if (data.matchType !== (count === 0 ? 'NONE' : count === 1 ? 'SINGLE' : 'MULTIPLE') ||
+      (count > 0 && data.rosterVersion === null)) fail();
+  const seen = new Set();
+  const candidates = data.candidates.map(c => {
+    if (!c || !decimal(c.rosterEntryId, idPattern) || seen.has(c.rosterEntryId) ||
+        typeof c.name !== 'string' || !c.name.trim() || c.name.length > 100 ||
+        typeof c.maskedContact !== 'string' || !/^\*\*\*-\*\*\*\*-\d{4}$/.test(c.maskedContact)) fail();
+    seen.add(c.rosterEntryId);
+    return { rosterEntryId: c.rosterEntryId, name: c.name, maskedContact: c.maskedContact };
+  });
+  return { memberId: data.memberId, occupancyStatus: data.occupancyStatus,
+    occupancyVersion: data.occupancyVersion, rosterVersion: data.rosterVersion,
+    matchType: data.matchType, candidateCount: count, candidates };
+}
+export function initialRosterSelection(result) {
+  return result.matchType === 'SINGLE' ? result.candidates[0].rosterEntryId : '';
+}
+export function selectedRosterCandidate(result, id) {
+  return result?.candidates.find(c => c.rosterEntryId === id) ?? null;
+}
