@@ -250,6 +250,8 @@ public class InternalAuthorizationController {
             case "WORKORDER_READ","WORKORDER_ADMIN_READ" -> List.of("WORKORDER_READ");
             case "WORKORDER_CREATE" -> List.of("WORKORDER_WRITE");
             case "WORKORDER_CREATE_FROM_REPORT" -> List.of("WORKORDER_WRITE","REPORT_MANAGE");
+            case "WORKORDER_START", "WORKORDER_ADMIN_STATUS" -> List.of("WORKORDER_WRITE");
+            case "WORKORDER_COMPLETE" -> List.of("WORKORDER_APPROVE");
             default -> throw denied();
         };
         var result=new LinkedHashMap<String,Object>();
@@ -259,7 +261,7 @@ public class InternalAuthorizationController {
             // Preserve existing technician create/self-assignment and assigned-work reads.
             // The technician query is a positive, live role+scope decision, not a retry after an ADMIN denial.
             List<Map<String,Object>> technicians=List.of();
-            if(Set.of("WORKORDER_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT").contains(operation)){
+            if(Set.of("WORKORDER_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT","WORKORDER_START","WORKORDER_COMPLETE").contains(operation)){
                 technicians=db.queryForList("""
                     select om.id,o.kind from organization_members om
                     join organizations o on o.id=om.organization_id and o.status='ACTIVE'

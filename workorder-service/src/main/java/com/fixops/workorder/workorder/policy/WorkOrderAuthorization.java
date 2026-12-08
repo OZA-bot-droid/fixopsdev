@@ -89,21 +89,19 @@ public class WorkOrderAuthorization {
     // 작업 상태 변경 권한
     public AuthorizationDecision requireStatusChange(String bearer, WorkOrder workOrder, WorkOrderStatus nextStatus) {
 
-        AuthorizationDecision decision = requireRead(bearer, workOrder);
-
-
-        if (decision.role() == MemberRole.ADMIN) {
-
-            return decision;
-        }
-
-
-        if (decision.role() == MemberRole.TECHNICIAN && (nextStatus == WorkOrderStatus.IN_PROGRESS || nextStatus == WorkOrderStatus.COMPLETED)) {
-
-            return decision;
-        }
-
-
+        if(nextStatus==null)throw new BusinessException(ErrorCode.INVALID_INPUT);
+        String operation=switch(nextStatus){
+            case IN_PROGRESS -> "WORKORDER_START";
+            case COMPLETED -> "WORKORDER_COMPLETE";
+            case CANCELLED, REJECTED -> "WORKORDER_ADMIN_STATUS";
+            default -> throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        };
+        AuthorizationDecision decision=authorizationService.requireWorkOrderOperation(bearer,
+            workOrder.getOrganizationId(),workOrder.getComplexId(),operation);
+        if(decision!=null && decision.role()==MemberRole.ADMIN)return decision;
+        if(decision!=null && decision.role()==MemberRole.TECHNICIAN
+            && (nextStatus==WorkOrderStatus.IN_PROGRESS||nextStatus==WorkOrderStatus.COMPLETED)
+            && decision.memberId()!=null && Objects.equals(workOrder.getAssignedTo(),decision.memberId()))return decision;
         throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
     }
 

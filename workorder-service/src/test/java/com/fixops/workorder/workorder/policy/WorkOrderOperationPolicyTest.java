@@ -33,13 +33,31 @@ class WorkOrderOperationPolicyTest {
         when(member.requireWorkOrderOperation("token",20L,30L,"WORKORDER_ADMIN_READ")).thenReturn(tech());
         assertThrows(BusinessException.class,()->policy.requireAdminRead("token",20L,30L));
     }
-    @Test void statusChangeStillUsesLegacyStaffCheck(){
+    @Test void statusChangeUsesOperationAndAssignedTechnician(){
         when(order.getOrganizationId()).thenReturn(20L);
         when(order.getComplexId()).thenReturn(30L);
         when(order.getAssignedTo()).thenReturn(5L);
-        when(member.requireStaff("token",20L,30L)).thenReturn(tech());
+        when(member.requireWorkOrderOperation("token",20L,30L,"WORKORDER_START")).thenReturn(tech());
         assertEquals(5L,policy.requireStatusChange("token",order,WorkOrderStatus.IN_PROGRESS).memberId());
-        verify(member).requireStaff("token",20L,30L);
+        verify(member).requireWorkOrderOperation("token",20L,30L,"WORKORDER_START");
         verifyNoMoreInteractions(member);
+    }
+    @Test void completionRequiresAssignedTechnician(){
+        when(order.getOrganizationId()).thenReturn(20L);
+        when(order.getComplexId()).thenReturn(30L);
+        when(order.getAssignedTo()).thenReturn(8L,5L);
+        when(member.requireWorkOrderOperation("token",20L,30L,"WORKORDER_COMPLETE")).thenReturn(tech());
+        assertThrows(BusinessException.class,()->policy.requireStatusChange("token",order,WorkOrderStatus.COMPLETED));
+        assertEquals(5L,policy.requireStatusChange("token",order,WorkOrderStatus.COMPLETED).memberId());
+    }
+    @Test void technicianCannotCancelEvenIfClientReturnsOne(){
+        when(order.getOrganizationId()).thenReturn(20L);
+        when(order.getComplexId()).thenReturn(30L);
+        when(member.requireWorkOrderOperation("token",20L,30L,"WORKORDER_ADMIN_STATUS")).thenReturn(tech());
+        assertThrows(BusinessException.class,()->policy.requireStatusChange("token",order,WorkOrderStatus.CANCELLED));
+    }
+    @Test void assignmentCannotBePerformedThroughStatus(){
+        assertThrows(BusinessException.class,()->policy.requireStatusChange("token",order,WorkOrderStatus.ASSIGNED));
+        verifyNoInteractions(member);
     }
 }
