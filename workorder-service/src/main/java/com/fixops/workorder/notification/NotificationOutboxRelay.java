@@ -36,7 +36,7 @@ public class NotificationOutboxRelay {
         // Bounded batch, personal only while household notification production is gated.
         var events=db.query("""
             select * from notification_event_outbox
-            where delivered_at is null and reporter_occupancy_version is null and next_attempt_at<=now()
+            where delivered_at is null and published_at is null and reporter_occupancy_version is null and next_attempt_at<=now()
             order by occurred_at,event_id limit 10
             """,(rs,i)->new Event(rs.getObject("event_id",UUID.class),rs.getLong("report_id"),
                 rs.getObject("work_order_id",Long.class),rs.getLong("organization_id"),
@@ -47,7 +47,7 @@ public class NotificationOutboxRelay {
             // Lease via atomic update, network call outside DB transaction; replay safe at receiver.
             int claimed=db.update("""
                 update notification_event_outbox set next_attempt_at=now()+interval '60 seconds', attempt_count=attempt_count+1
-                where event_id=? and delivered_at is null and next_attempt_at<=now()
+                where event_id=? and delivered_at is null and published_at is null and next_attempt_at<=now()
                 """,e.eventId());
             if(claimed==0)continue;
             try{
