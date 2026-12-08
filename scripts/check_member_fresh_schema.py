@@ -21,14 +21,28 @@ def main():
     args = parser.parse_args()
     files = sorted(MIGRATIONS.glob('V*__*.sql'), key=lambda p: int(p.name.split('__')[0][1:]))
     versions = [int(p.name.split('__')[0][1:]) for p in files]
-    if versions != list(range(1, 27)):
-        raise SystemExit(f'Expected Phase 6.6e-3 versions 1..26; found {versions}')
+    if not versions or versions[-1] < 26 or versions != list(range(1, versions[-1] + 1)):
+        raise SystemExit(f'Expected contiguous migration versions starting at 1, including 1..26; found {versions}')
     for p in files:
         if LEGACY.search(p.read_text(encoding='utf-8-sig')):
             raise SystemExit(f'Legacy table reference: {p}')
     for p in (ROOT / 'member-service/src/main/java').rglob('*.java'):
         if LEGACY.search(p.read_text(encoding='utf-8-sig')):
             raise SystemExit(f'Legacy table reference: {p}')
+    # Inspect executable configuration and production sources, not historical docs/tests.
+    retired = re.compile(r'\b(?:FIXOPS_HOUSEHOLD_AUTH_ENABLED|householdAuthEnabled|HOUSEHOLD_ADMISSION_ENABLED|HOUSEHOLD_AUTHORIZATION_ENABLED|setHouseholdEnabled|LEGACY_RESIDENT_ENROLLMENT_DISABLED)\b')
+    config = [ROOT / '.env.example', ROOT / 'compose.yml', ROOT / 'scripts/dev.py']
+    sources = []
+    for service in ('gateway', 'member-service', 'asset-service', 'workorder-service', 'inventory-service'):
+        sources.extend((ROOT / service / 'src/main').rglob('*.java'))
+        sources.extend((ROOT / service / 'src/main/resources').rglob('*.yml'))
+    for service in ('ai-service', 'mcp-server'):
+        sources.extend((ROOT / service / 'app').rglob('*.py'))
+    for pattern in ('*.js', '*.jsx', '*.mjs', '*.ts', '*.tsx'):
+        sources.extend(p for p in (ROOT / 'frontend/src').rglob(pattern) if '.test.' not in p.name and '.spec.' not in p.name)
+    for p in config + sources:
+        if retired.search(p.read_text(encoding='utf-8-sig')):
+            raise SystemExit(f'Retired authentication reference: {p}')
     print('PASS: migration numbering and runtime legacy references', flush=True)
     if args.static_only:
         return

@@ -2,7 +2,6 @@ import { fallbackErrorMessage } from "./errorFeedback.mjs";
 const messages = {
   EMAIL_VERIFICATION_REQUIRED: "이메일 인증을 먼저 완료해 주세요.",
   INVALID_CREDENTIALS: "이메일 또는 세대 로그인 ID와 비밀번호를 확인해 주세요.",
-  LEGACY_RESIDENT_ENROLLMENT_DISABLED: "기존 개인 입주민 신규 등록이 종료되었습니다. 관리사무소에서 세대 계정을 발급받아 주세요.",
   EMAIL_ALREADY_EXISTS: "이미 등록된 이메일입니다.",
   INVALID_INPUT: "입력값을 확인해 주세요.",
   RATE_LIMITED: "요청 횟수 제한에 도달했습니다. 잠시 후 다시 시도해 주세요.",
