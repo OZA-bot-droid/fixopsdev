@@ -40,6 +40,8 @@ public class AuthService {
     private int accessMinutes;
     @Value("${fixops.jwt.refresh-days:7}")
     private int refreshDays;
+    @Value("${FIXOPS_HOUSEHOLD_AUTH_ENABLED:false}")
+    private boolean householdAuthEnabled;
 
     public AuthService(MemberRepository members, OrganizationMemberRepository memberships,
                        RefreshSessionRepository sessions, AuthSessionRepository authSessions,
@@ -66,9 +68,8 @@ public class AuthService {
     // Household identifier is accepted by the API, but session issuance stays fail closed
     // until every service validates the current occupancy and stale sessions are tested.
     public TokenResult loginHousehold(String loginId,String password,String userAgent) {
-        // Public release remains disabled. Credential preparation is used only by the
-        // future occupancy-bound issuance transaction, never as a public success response.
-        throw invalidHouseholdCredentials();
+        if(!householdAuthEnabled)throw invalidHouseholdCredentials();
+        return prepareHouseholdSession(loginId,password,userAgent);
     }
 
     private static ResponseStatusException invalidHouseholdCredentials(){
@@ -236,6 +237,11 @@ public class AuthService {
     // 의도적으로 @Transactional을 붙이지 않는다.
     // 재사용 탐지 시 DB 회수를 커밋하고 난 뒤 401을 반환해야 한다.
     public TokenResult refresh(String raw, UUID expectedSid, Long expectedMemberId) {
+        if(householdAuthEnabled){
+            boolean household=txTemplate.execute(status->sessions.findSessionIdByTokenHash(sha(raw))
+                .flatMap(authSessions::findOccupancyVersion).isPresent());
+            if(household)return refreshHousehold(raw,expectedSid,expectedMemberId);
+        }
         if ((expectedSid == null) != (expectedMemberId == null))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "INVALID_INPUT");
         String hash = sha(raw);
@@ -277,6 +283,25 @@ public class AuthService {
         if (result == null)
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "REFRESH_TOKEN_REUSED");
         return result;
+    }
+
+    @Transactional
+    public Map<String,Object> currentHousehold(long memberId,UUID sid,long version){
+        if(!householdAuthEnabled)throw invalidHouseholdCredentials();
+        var scope=householdAuthorization.requireSession(memberId,sid,version);
+        var member=members.findById(memberId).orElseThrow(AuthService::invalidHouseholdCredentials);
+        return householdMemberView(member,memberships.findActiveScopes(memberId),scope);
+    }
+
+    @Transactional
+    public void logoutHousehold(Long memberId,UUID sid,long version,String raw){
+        if(!householdAuthEnabled)throw invalidHouseholdCredentials();
+        members.lockById(memberId).orElseThrow(AuthService::invalidHouseholdCredentials);
+        AuthSession session=authSessions.lockById(sid).orElseThrow(AuthService::invalidHouseholdCredentials);
+        householdAuthorization.requireSession(memberId,sid,version);
+        if(!Objects.equals(session.occupancyVersion,version))throw invalidHouseholdCredentials();
+        requireMatchingCookie(session,memberId,sid,raw);
+        revokeSession(session);
     }
 
     @Transactional

@@ -16,7 +16,8 @@ import java.util.*;
 @RequestMapping("/internal/authorization")
 public class InternalAuthorizationController {
     private final JdbcTemplate db;
-    private static final boolean HOUSEHOLD_AUTHORIZATION_ENABLED=false;
+    @org.springframework.beans.factory.annotation.Value("${FIXOPS_HOUSEHOLD_AUTH_ENABLED:false}")
+    private boolean HOUSEHOLD_AUTHORIZATION_ENABLED=false;
     @org.springframework.beans.factory.annotation.Autowired
     private com.fixops.member.service.HouseholdAuthorizationService households;
     @org.springframework.beans.factory.annotation.Autowired

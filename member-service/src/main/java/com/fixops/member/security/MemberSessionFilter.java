@@ -19,12 +19,14 @@ import java.util.UUID;
 // Gateway 우회 호출에도 Redis SID 검증을 유지한다.
 final class MemberSessionFilter extends OncePerRequestFilter {
     private final AuthSessionCache sessions;
-    private static final boolean HOUSEHOLD_ADMISSION_ENABLED=false;
+    private boolean HOUSEHOLD_ADMISSION_ENABLED=false;
     private final HouseholdAuthorizationService households;
     MemberSessionFilter(AuthSessionCache sessions) { this(sessions,null); }
     MemberSessionFilter(AuthSessionCache sessions,HouseholdAuthorizationService households) {
         this.sessions=sessions;this.households=households;
     }
+
+    void setHouseholdEnabled(boolean enabled){this.HOUSEHOLD_ADMISSION_ENABLED=enabled;}
 
     // Internal validation only. The public filter continues rejecting all household JWTs.
     boolean isHouseholdActive(Jwt jwt){

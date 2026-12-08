@@ -15,7 +15,8 @@ public class SessionAuthorizationManager implements ReactiveAuthorizationManager
     static final String SESSION_ERROR = SessionAuthorizationManager.class.getName() + ".error";
     private final SessionValidator sessions;
     // Release gate remains closed until authentication endpoints and downstream checks are verified.
-    private static final boolean HOUSEHOLD_ADMISSION_ENABLED=false;
+    @org.springframework.beans.factory.annotation.Value("${FIXOPS_HOUSEHOLD_AUTH_ENABLED:false}")
+    private boolean HOUSEHOLD_ADMISSION_ENABLED=false;
     public SessionAuthorizationManager(SessionValidator sessions) { this.sessions = sessions; }
 
     @Override
