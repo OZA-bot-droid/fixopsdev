@@ -17,6 +17,7 @@ from app.conversations.access import (
     effective_document_role,
     require_document_sources,
     require_inventory_sources,
+    effective_inventory_access,
     _INVENTORY_READ,
     message_is_accessible,
     mask_inaccessible_messages,
@@ -230,6 +231,7 @@ async def get_conversation_detail(
     )
 
     document_role = await effective_document_role(user, conversation['complex_id'], access_token)
+    inventory_allowed = await effective_inventory_access(user, conversation['complex_id'], access_token)
     # 3. 메시지 및 문서 ACL 조회
     def fetch_detail():
         with connect_database() as connection:
@@ -260,6 +262,7 @@ async def get_conversation_detail(
                 organization_id=user.organization_id,
                 complex_id=current["complex_id"],
                 role=document_role,
+                inventory_allowed=inventory_allowed,
             )
 
             safe_messages = mask_inaccessible_messages(
@@ -273,6 +276,9 @@ async def get_conversation_detail(
             }
 
     result = await run_in_threadpool(fetch_detail)
+    if inventory_allowed and not await effective_inventory_access(user, conversation["complex_id"], access_token):
+        inventory_allowed = False
+        result = await run_in_threadpool(fetch_detail)
     if document_role == 'ADMIN' and await effective_document_role(user, conversation['complex_id'], access_token) != 'ADMIN':
         document_role = 'USER'
         result = await run_in_threadpool(fetch_detail)

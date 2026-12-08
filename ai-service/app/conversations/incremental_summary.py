@@ -26,14 +26,14 @@ def _accessible(connection, sources, scope):
 
 def load_or_refresh_summary(*, conversation_id, member_id, organization_id,
                             complex_id, role, before_sequence, token_budget,
-                            model_name, occupancy_version=0):
+                            model_name, occupancy_version=0, inventory_allowed=False):
     if before_sequence <= 1 or token_budget <= 0:
         return [], [], 0
     owner = dict(conversation_id=conversation_id, member_id=member_id,
                  organization_id=organization_id,
                  **({"occupancy_version": occupancy_version} if occupancy_version else {}))
     scope = dict(member_id=member_id, organization_id=organization_id,
-                 complex_id=complex_id, role=role)
+                 complex_id=complex_id, role=role, inventory_allowed=inventory_allowed)
     with connect_database() as connection:
         state = repo.get_summary(connection, **owner)
         if state and not _accessible(connection, state["sources"], scope):

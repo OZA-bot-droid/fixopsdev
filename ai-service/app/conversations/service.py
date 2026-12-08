@@ -17,6 +17,7 @@ from app.conversations.access import (
     effective_document_role,
     require_document_sources,
     require_inventory_sources,
+    effective_inventory_access,
     get_allowed_document_ids,
     mask_cached_response,
     referenced_document_ids,
@@ -83,6 +84,7 @@ def _load_conversation_context(
     organization_id: int,
     occupancy_version: int = 0,
     role: str,
+    inventory_allowed: bool = False,
 ) -> tuple[dict | None, list[dict]]:
     """대화방 소유권과 이전 메시지를 조회한다."""
 
@@ -116,6 +118,7 @@ def _load_conversation_context(
             organization_id=organization_id,
             complex_id=conversation["complex_id"],
             role=role,
+            inventory_allowed=inventory_allowed,
         )
 
         # 권한이 회수된 문서의 과거 대화 쌍 제거
@@ -190,8 +193,15 @@ async def send_conversation_message(
 
     await _recheck_chat_permission(user, conversation["complex_id"], access_token)
     document_role = await effective_document_role(user, conversation["complex_id"], access_token)
-    if document_role == "USER" and user.role == "ADMIN":
-        previous_messages = filter_history_messages(previous_messages, set())
+    inventory_allowed = await effective_inventory_access(user, conversation["complex_id"], access_token)
+    checked_conversation, previous_messages = await run_in_threadpool(
+        _load_conversation_context, conversation_id=conversation_id,
+        member_id=user.member_id, organization_id=user.organization_id,
+        **user.occupancy_scope(), role=document_role, inventory_allowed=inventory_allowed,
+    )
+    if checked_conversation is None or checked_conversation["complex_id"] != conversation["complex_id"]:
+        raise HTTPException(status_code=409, detail="Conversation scope changed")
+    conversation = checked_conversation
 
     # 2. 요청 내용의 해시 계산
     payload_hash = request_hash(
@@ -230,6 +240,7 @@ async def send_conversation_message(
     # 동일 요청이 이미 완료되었다면 LLM을 실행하지 않음
     if previous_result is not None:
         cached_role = await effective_document_role(user, conversation["complex_id"], access_token)
+        cached_inventory = await effective_inventory_access(user, conversation["complex_id"], access_token)
         def sanitize_cached():
             with connect_database() as connection:
                 return mask_cached_response(
@@ -239,9 +250,16 @@ async def send_conversation_message(
                     organization_id=user.organization_id,
                     complex_id=conversation["complex_id"],
                     role=cached_role,
+                    inventory_allowed=cached_inventory,
                 )
 
         result = await run_in_threadpool(sanitize_cached)
+        if cached_inventory and not await effective_inventory_access(user, conversation["complex_id"], access_token):
+            cached_inventory = False
+            result = await run_in_threadpool(sanitize_cached)
+        if cached_inventory and not await effective_inventory_access(user, body.complex_id, access_token):
+            cached_inventory = False
+            result = await run_in_threadpool(sanitize_cached)
         if cached_role == "ADMIN":
             await require_document_sources(user, conversation["complex_id"], access_token, previous_result.get("assistant_message", {}).get("sources", []))
         await _recheck_chat_permission(user, conversation["complex_id"], access_token)
@@ -283,6 +301,7 @@ async def send_conversation_message(
             organization_id=user.organization_id, complex_id=conversation["complex_id"],
             **user.occupancy_scope(),
             role=document_role, before_sequence=before_sequence,
+            inventory_allowed=inventory_allowed,
         )
         if reserved_summary > 0:
             try:
@@ -523,6 +542,7 @@ async def start_conversation_message(
 
     if previous_result is not None:
         cached_role = await effective_document_role(user, body.complex_id, access_token)
+        cached_inventory = await effective_inventory_access(user, body.complex_id, access_token)
         def sanitize_cached():
             with connect_database() as connection:
                 return mask_cached_response(
@@ -532,6 +552,7 @@ async def start_conversation_message(
                     organization_id=user.organization_id,
                     complex_id=body.complex_id,
                     role=cached_role,
+                    inventory_allowed=cached_inventory,
                 )
 
         result = await run_in_threadpool(sanitize_cached)
@@ -680,6 +701,7 @@ def _load_older_history(
     before_sequence: int,
     query: str,
     after_sequence: int = 0,
+    inventory_allowed: bool = False,
 ) -> list[dict]:
     terms = history_search_terms(query)
     if before_sequence <= 1 or not terms:
@@ -702,6 +724,7 @@ def _load_older_history(
             organization_id=organization_id,
             complex_id=complex_id,
             role=role,
+            inventory_allowed=inventory_allowed,
         )
         return filter_history_messages(messages, allowed)
 
@@ -709,6 +732,7 @@ def _load_older_history(
 def _load_summary_history(
     *, conversation_id: UUID, member_id: int, organization_id: int, occupancy_version: int = 0,
     complex_id: int | None, role: str, before_sequence: int,
+    inventory_allowed: bool = False,
 ) -> list[dict]:
     with connect_database() as connection:
         messages = repo.get_older_summary_messages(
@@ -720,6 +744,6 @@ def _load_summary_history(
         allowed = get_allowed_document_ids(
             connection, document_ids=referenced_document_ids(messages),
             member_id=member_id, organization_id=organization_id,
-            complex_id=complex_id, role=role,
+            complex_id=complex_id, role=role, inventory_allowed=inventory_allowed,
         )
         return filter_history_messages(messages, allowed)

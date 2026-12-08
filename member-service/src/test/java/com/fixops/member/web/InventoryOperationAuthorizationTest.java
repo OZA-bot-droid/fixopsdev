@@ -68,4 +68,27 @@ class InventoryOperationAuthorizationTest {
             new InternalAuthorizationController.InventoryOperationScope(20L,null,"PART_READ"),actor));
         verifyNoInteractions(db);
     }
+
+    @Test void aiCanOnlyRecheckPartReadUsingItsOwnKey(){
+        String aiKey="a".repeat(48);
+        var ai=new InternalAuthorizationController(db,"","",key,aiKey);
+        when(db.queryForList(contains("with requested as"),eq("PART_READ"),isNull(),eq(20L),eq(5L)))
+            .thenReturn(List.of(Map.of("membership_id",6L,"kind","FACTORY","is_owner",false)));
+        var scope=new InternalAuthorizationController.InventoryOperationScope(20L,null,"PART_READ");
+        assertDoesNotThrow(()->ai.checkInventoryOperation("ai",aiKey,scope,actor));
+        assertThrows(ResponseStatusException.class,()->ai.checkInventoryOperation("ai",key,scope,actor));
+        for(String op:List.of("PART_WRITE","STOCK_READ","STOCK_WRITE","STOCK_USAGE","PART_REQUEST_APPROVE"))
+            assertThrows(ResponseStatusException.class,()->ai.checkInventoryOperation("ai",aiKey,
+                new InternalAuthorizationController.InventoryOperationScope(20L,null,op),actor));
+    }
+    @Test void aiTechnicianReadUsesLiveScope(){
+        String aiKey="a".repeat(48);
+        var ai=new InternalAuthorizationController(db,"","",key,aiKey);
+        when(db.queryForList(contains("om.role='TECHNICIAN'"),eq(20L),eq(5L),eq(30L),eq(30L)))
+            .thenReturn(List.of(Map.of("id",6L,"kind","BUILDING")));
+        assertDoesNotThrow(()->ai.checkInventoryOperation("ai",aiKey,
+            new InternalAuthorizationController.InventoryOperationScope(20L,30L,"PART_READ"),actor));
+        assertThrows(ResponseStatusException.class,()->ai.checkInventoryOperation("ai",aiKey,
+            new InternalAuthorizationController.InventoryOperationScope(20L,31L,"PART_READ"),actor));
+    }
 }

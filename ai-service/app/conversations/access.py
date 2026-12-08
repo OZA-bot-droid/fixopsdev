@@ -55,18 +55,21 @@ def get_allowed_document_ids(
     organization_id: int,
     complex_id: int | None,
     role: str,
+    inventory_allowed: bool = False,
 ) -> set[int]:
     """현재 조직·단지와 공개 범위 및 Grant를 검증한다."""
 
     if role not in ("ADMIN", "TECHNICIAN", "USER"):
         raise ValueError("Invalid document access role")
 
+    inventory = {_INVENTORY_READ} if inventory_allowed and _INVENTORY_READ in document_ids else set()
     if role == "USER" or not document_ids:
-        return set()
+        return inventory
 
     capabilities = ({_DOCUMENT_LISTING_ADMIN}
                     if role == "ADMIN" and _DOCUMENT_LISTING_ADMIN in document_ids
                     else set())
+    capabilities |= inventory
     document_ids = {i for i in document_ids if i > 0}
     if not document_ids:
         return capabilities
@@ -286,3 +289,17 @@ async def require_inventory_sources(user, complex_id, access_token, sources):
     if any(isinstance(source, dict) and source.get("kind") == "inventory_read" for source in sources):
         from app.api.dependencies.authorization import authorize_inventory_read
         await authorize_inventory_read(user=user, complex_id=complex_id, access_token=access_token)
+
+
+async def effective_inventory_access(user, complex_id, access_token):
+    if user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
+        return False
+    from fastapi import HTTPException
+    from app.api.dependencies.authorization import authorize_inventory_read
+    try:
+        await authorize_inventory_read(user=user, complex_id=complex_id, access_token=access_token)
+    except HTTPException as exc:
+        if exc.status_code == 403:
+            return False
+        raise
+    return True

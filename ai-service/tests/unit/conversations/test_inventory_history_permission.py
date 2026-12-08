@@ -32,3 +32,21 @@ async def test_inventory_marker_requires_only_inventory_permission(monkeypatch):
         await require_inventory_sources(USER,3,"fixture",[MARKER])
     assert exc.value.status_code==403
     check.assert_awaited_once_with(user=USER,complex_id=3,access_token="fixture")
+
+
+@pytest.mark.asyncio
+async def test_live_inventory_capability_independent_of_document_role(monkeypatch):
+    from app.conversations.access import effective_inventory_access, get_allowed_document_ids
+    check=AsyncMock(return_value=None)
+    monkeypatch.setattr(authorization,"authorize_inventory_read",check)
+    assert await effective_inventory_access(USER,3,"fixture") is True
+    message={"role":"assistant","content":"stock","sources":[MARKER]}
+    allowed=get_allowed_document_ids(None, document_ids={_INVENTORY_READ},
+        member_id=1,organization_id=2,complex_id=3,role="USER",inventory_allowed=True)
+    assert message_is_accessible(message,allowed)
+    check.side_effect=HTTPException(status_code=403)
+    assert await effective_inventory_access(USER,3,"fixture") is False
+    check.side_effect=HTTPException(status_code=503)
+    with pytest.raises(HTTPException) as exc:
+        await effective_inventory_access(USER,3,"fixture")
+    assert exc.value.status_code==503
