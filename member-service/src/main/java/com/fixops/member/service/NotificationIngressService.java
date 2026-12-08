@@ -13,17 +13,24 @@ public class NotificationIngressService {
     private final JdbcTemplate db;
     private final ApplicationEventPublisher signals;
     public NotificationIngressService(JdbcTemplate db,ApplicationEventPublisher signals){this.db=db;this.signals=signals;}
-    public record Event(@NotNull UUID eventId,@NotNull @Positive Long reportId,@Positive Long workOrderId,
+    public record Event(@NotNull UUID eventId,@Positive Long reportId,@Positive Long workOrderId,
         @NotNull @Positive Long organizationId,@Positive Long complexId,@NotNull @Positive Long locationId,
         @NotNull @Positive Long reporterMemberId,@Positive Long reporterOccupancyVersion,
         @NotNull @Pattern(regexp="WORK_ORDER_REPORTED|WORK_ORDER_ASSIGNED|WORK_ORDER_COMPLETED") String eventType,
-        @NotNull Instant occurredAt, Long assignmentHistoryId, Long assignedTechnicianId){
+        @NotNull Instant occurredAt, Long assignmentHistoryId, Long assignedTechnicianId, Long reporterHomeLocationId){
+        public Event(UUID eventId,Long reportId,Long workOrderId,Long organizationId,Long complexId,Long locationId,Long reporterMemberId,Long reporterOccupancyVersion,String eventType,Instant occurredAt,Long assignmentHistoryId,Long assignedTechnicianId){
+            this(eventId,reportId,workOrderId,organizationId,complexId,locationId,reporterMemberId,reporterOccupancyVersion,eventType,occurredAt,assignmentHistoryId,assignedTechnicianId,null);
+        }
         public Event(UUID eventId,Long reportId,Long workOrderId,Long organizationId,Long complexId,Long locationId,Long reporterMemberId,Long reporterOccupancyVersion,String eventType,Instant occurredAt){
             this(eventId,reportId,workOrderId,organizationId,complexId,locationId,reporterMemberId,reporterOccupancyVersion,eventType,occurredAt,null,null);
         }
     }
     @Transactional
     public String receiveBroker(Event e){
+        if(e.reporterOccupancyVersion()!=null){
+            if(e.reporterOccupancyVersion()<=0||e.reporterHomeLocationId()==null||e.reporterHomeLocationId()<=0||e.complexId()==null)
+                throw new IllegalArgumentException("Invalid household scope");
+        }else if(e.reporterHomeLocationId()!=null)throw new IllegalArgumentException("Unexpected home scope");
         if(e.assignmentHistoryId()!=null)return receiveAssignment(e);
         return e.reporterOccupancyVersion()==null ? receivePersonal(e) : receiveHousehold(e);
     }
@@ -75,12 +82,12 @@ public class NotificationIngressService {
             join apartment_complexes c on c.id=h.complex_id and c.verification_status='VERIFIED'
             where h.member_id=? and h.organization_id=? and h.complex_id=? and h.location_id=?
               and h.occupancy_status='ACTIVE' and h.occupancy_version=?
-            """,e.reporterMemberId(),e.organizationId(),e.complexId(),e.locationId(),e.reporterOccupancyVersion());
+            """,e.reporterMemberId(),e.organizationId(),e.complexId(),e.reporterHomeLocationId(),e.reporterOccupancyVersion());
         for(var r:recipients){
             db.update("""
-                insert into member_notifications(event_id,recipient_membership_id,recipient_role,complex_id,location_id,event_type,resource_id,occupancy_version)
-                values (?,?,'USER',?,?,?,?,?) on conflict(event_id,recipient_membership_id) do nothing
-                """,e.eventId(),r.get("id"),e.complexId(),e.locationId(),e.eventType(),e.reportId(),e.reporterOccupancyVersion());
+                insert into member_notifications(event_id,recipient_membership_id,recipient_role,complex_id,location_id,event_type,resource_id,occupancy_version,recipient_home_location_id)
+                values (?,?,'USER',?,?,?,?,?,?) on conflict(event_id,recipient_membership_id) do nothing
+                """,e.eventId(),r.get("id"),e.complexId(),e.locationId(),e.eventType(),e.reportId(),e.reporterOccupancyVersion(),e.reporterHomeLocationId());
             // No member-only Pub/Sub signal for household until the versioned wait path exists.
         }
         notifyAdministrators(e);
