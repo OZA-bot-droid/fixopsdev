@@ -1,8 +1,8 @@
--- Run ONLY against a disposable database after applying V1..V27 or later.
+-- Run ONLY against a disposable database after applying V1..V28 or later.
 DO $$
 #variable_conflict use_variable
 DECLARE
-  admin_id bigint; tech_id bigint; personal_id bigint; factory_id bigint; hh_id bigint;
+  admin_id bigint; tech_id bigint; personal_id bigint; factory_id bigint; factory_admin_id bigint; hh_id bigint;
   org_id bigint; factory_org bigint; complex_id bigint;
   admin_membership bigint; tech_membership bigint; personal_membership bigint;
   factory_membership bigint; hh_membership bigint; roster_id bigint;
@@ -11,19 +11,21 @@ BEGIN
   FOREACH t IN ARRAY ARRAY['resident_units','resident_enrollments','resident_registration_codes','resident_registration_attempts','direct_resident_applications'] LOOP
     IF to_regclass('public.' || t) IS NOT NULL THEN RAISE EXCEPTION 'Legacy relation exists: %',t; END IF;
   END LOOP;
-  FOREACH t IN ARRAY ARRAY['resident_rosters','roster_entries','roster_import_jobs','roster_staging_rows','household_accounts','household_occupancies','household_occupancy_profiles','household_activation_codes','auth_sessions','verification_challenges','member_phone_contacts','email_find_challenges','member_notifications','notification_event_receipts','visible_member_notifications','visible_member_notifications_personal'] LOOP
+  FOREACH t IN ARRAY ARRAY['organization_admin_owners','organization_admin_authorities','resident_rosters','roster_entries','roster_import_jobs','roster_staging_rows','household_accounts','household_occupancies','household_occupancy_profiles','household_activation_codes','auth_sessions','verification_challenges','member_phone_contacts','email_find_challenges','member_notifications','notification_event_receipts','visible_member_notifications','visible_member_notifications_personal'] LOOP
     IF to_regclass('public.' || t) IS NULL THEN RAISE EXCEPTION 'Required relation missing: %',t; END IF;
   END LOOP;
   INSERT INTO members(email,password_hash,display_name,email_verified) VALUES ('admin@example.invalid','fixture','Admin',true) RETURNING id INTO admin_id;
   INSERT INTO members(email,password_hash,display_name,email_verified) VALUES ('tech@example.invalid','fixture','Tech',true) RETURNING id INTO tech_id;
   INSERT INTO members(email,password_hash,display_name,email_verified) VALUES ('personal@example.invalid','fixture','Personal',true) RETURNING id INTO personal_id;
   INSERT INTO members(email,password_hash,display_name,email_verified) VALUES ('factory@example.invalid','fixture','Factory',true) RETURNING id INTO factory_id;
+  INSERT INTO members(email,password_hash,display_name,email_verified) VALUES ('factory-admin@example.invalid','fixture','Factory admin',true) RETURNING id INTO factory_admin_id;
   INSERT INTO members(email,password_hash,display_name,account_type,login_id,must_change_password) VALUES (NULL,'fixture','101 / 1001','HOUSEHOLD','hh-test-101',true) RETURNING id INTO hh_id;
   INSERT INTO organizations(applicant_id,name,kind,status) VALUES (admin_id,'Fixture building','BUILDING','ACTIVE') RETURNING id INTO org_id;
-  INSERT INTO organizations(applicant_id,name,kind,status) VALUES (factory_id,'Fixture factory','FACTORY','ACTIVE') RETURNING id INTO factory_org;
+  INSERT INTO organizations(applicant_id,name,kind,status) VALUES (factory_admin_id,'Fixture factory','FACTORY','ACTIVE') RETURNING id INTO factory_org;
   INSERT INTO organization_members(organization_id,member_id,role) VALUES (org_id,admin_id,'ADMIN') RETURNING id INTO admin_membership;
   INSERT INTO organization_members(organization_id,member_id,role) VALUES (org_id,tech_id,'TECHNICIAN') RETURNING id INTO tech_membership;
   INSERT INTO organization_members(organization_id,member_id,role) VALUES (org_id,personal_id,'USER') RETURNING id INTO personal_membership;
+  INSERT INTO organization_members(organization_id,member_id,role) VALUES (factory_org,factory_admin_id,'ADMIN');
   INSERT INTO organization_members(organization_id,member_id,role) VALUES (factory_org,factory_id,'USER') RETURNING id INTO factory_membership;
   INSERT INTO organization_members(organization_id,member_id,role) VALUES (org_id,hh_id,'USER') RETURNING id INTO hh_membership;
   INSERT INTO apartment_complexes(display_name,road_address,verification_status) VALUES ('Fixture complex','Fixture address','VERIFIED') RETURNING id INTO complex_id;
@@ -233,4 +235,76 @@ BEGIN
   IF EXISTS(SELECT 1 FROM household_occupancy_profiles WHERE member_id=v_member) THEN
     RAISE EXCEPTION 'Next occupancy inherited converted profile'; END IF;
   RAISE NOTICE 'PASS: manual conversion, SQL rollback, immutable metadata and purge';
+END $$;
+
+-- V28: owner bootstrap, permanent current owner protection, fail-closed delegation.
+DO $$
+DECLARE
+    v_org bigint; v_owner bigint; v_tech bigint; v_factory bigint; v_factory_owner bigint;
+    v_pending bigint; v_unverified bigint; v_new_org bigint; v_new_owner bigint;
+BEGIN
+    SELECT id INTO STRICT v_org FROM organizations WHERE name='Fixture building';
+    SELECT id INTO STRICT v_owner FROM members WHERE email='admin@example.invalid';
+    SELECT id INTO STRICT v_tech FROM members WHERE email='tech@example.invalid';
+    SELECT id INTO STRICT v_factory FROM organizations WHERE name='Fixture factory';
+    SELECT id INTO STRICT v_factory_owner FROM members WHERE email='factory-admin@example.invalid';
+    IF NOT EXISTS (SELECT 1 FROM organization_admin_authorities WHERE organization_id=v_org AND member_id=v_owner AND admin_kind='OWNER' AND membership_status='ACTIVE')
+       OR NOT EXISTS (SELECT 1 FROM organization_admin_owners WHERE organization_id=v_factory AND owner_member_id=v_factory_owner) THEN
+        RAISE EXCEPTION 'Initial owner bootstrap missing';
+    END IF;
+    BEGIN
+        UPDATE organization_members SET role='ADMIN' WHERE organization_id=v_org AND member_id=v_tech;
+        RAISE EXCEPTION 'Delegated promotion activated before authorization rollout';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    BEGIN
+        UPDATE organization_members SET role='TECHNICIAN' WHERE organization_id=v_org AND member_id=v_owner;
+        RAISE EXCEPTION 'Owner demotion accepted';
+    EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+    BEGIN
+        UPDATE organization_members SET status='INACTIVE' WHERE organization_id=v_org AND member_id=v_owner;
+        RAISE EXCEPTION 'Owner deactivation accepted';
+    EXCEPTION WHEN foreign_key_violation THEN NULL; END;
+    BEGIN
+        DELETE FROM organization_admin_owners WHERE organization_id=v_org;
+        RAISE EXCEPTION 'Owner deletion accepted';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    BEGIN
+        UPDATE organization_admin_owners SET owner_member_id=v_tech WHERE organization_id=v_org;
+        RAISE EXCEPTION 'Uncontrolled owner transfer accepted';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    BEGIN
+        INSERT INTO organization_admin_owners(organization_id,owner_member_id) VALUES(v_org,v_owner);
+        RAISE EXCEPTION 'Duplicate owner accepted';
+    EXCEPTION WHEN unique_violation THEN NULL; END;
+    INSERT INTO members(email,password_hash,display_name,email_verified)
+      VALUES('v28-new-owner@example.invalid','fixture','New owner',true) RETURNING id INTO v_new_owner;
+    INSERT INTO organizations(applicant_id,name,kind,status)
+      VALUES(v_new_owner,'V28 approved fixture','FACTORY','PENDING_APPROVAL') RETURNING id INTO v_new_org;
+    -- Membership may be flushed before organization status during JPA approval.
+    INSERT INTO organization_members(organization_id,member_id,role) VALUES(v_new_org,v_new_owner,'ADMIN');
+    UPDATE organizations SET status='ACTIVE' WHERE id=v_new_org;
+    IF NOT EXISTS (SELECT 1 FROM organization_admin_owners WHERE organization_id=v_new_org AND owner_member_id=v_new_owner) THEN
+        RAISE EXCEPTION 'Pending approval bootstrap failed';
+    END IF;
+    INSERT INTO members(email,password_hash,display_name,email_verified)
+      VALUES('v28-unverified@example.invalid','fixture','Unverified',false) RETURNING id INTO v_unverified;
+    INSERT INTO organizations(applicant_id,name,kind,status)
+      VALUES(v_unverified,'V28 pending fixture','FACTORY','PENDING_APPROVAL') RETURNING id INTO v_pending;
+    BEGIN
+        INSERT INTO organization_members(organization_id,member_id,role) VALUES(v_pending,v_unverified,'ADMIN');
+        RAISE EXCEPTION 'Unverified owner accepted';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    BEGIN
+        INSERT INTO organization_members(organization_id,member_id,role) VALUES(v_pending,v_owner,'ADMIN');
+        RAISE EXCEPTION 'Non-applicant owner accepted';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    BEGIN
+        UPDATE organizations SET status='ACTIVE' WHERE id=v_pending;
+        SET CONSTRAINTS trg_active_organization_requires_owner IMMEDIATE;
+        RAISE EXCEPTION 'Active organization without owner accepted';
+    EXCEPTION WHEN check_violation THEN NULL; END;
+    IF NOT EXISTS (SELECT 1 FROM organizations WHERE id=v_pending AND status='PENDING_APPROVAL') THEN
+        RAISE EXCEPTION 'Failed approval not rolled back';
+    END IF;
+    RAISE NOTICE 'PASS: organization ownership and delegated activation guard';
 END $$;

@@ -170,6 +170,8 @@ public class MembershipService {
         if(rows.isEmpty()) throw missing();
         String before=(String)rows.getFirst().get("role");
         if(before.equals(role)) return Map.of("memberId",target,"role",role);
+        // Do not activate delegated ADMIN until every service enforces granular authorization.
+        if("ADMIN".equals(role)) throw conflict();
         protectLastAdmin(org,before,target);
         // Never inherit a different role's scope. Reassignment requires explicit approval.
         revokeScopes(org,target);
@@ -200,6 +202,7 @@ public class MembershipService {
         db.update("update member_complex_access a set status='REVOKED' from organization_members om where a.organization_member_id=om.id and om.organization_id=? and om.member_id=? and a.status='ACTIVE'",org,target);
     }
     private void protectLastAdmin(long org,String before,long target) {
+        if ("ADMIN".equals(before) && OrganizationAdminPolicy.isOwner(db,org,target)) throw conflict();
         if ("ADMIN".equals(before) && db.queryForObject("select count(*) from organization_members where organization_id=? and status='ACTIVE' and role='ADMIN'",Long.class,org)<=1) throw conflict();
         if ("ADMIN".equals(before) && Boolean.TRUE.equals(db.queryForObject("""
             select exists(select 1 from member_complex_access a
