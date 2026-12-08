@@ -84,11 +84,11 @@ public class NotificationIngressService {
               and h.occupancy_status='ACTIVE' and h.occupancy_version=?
             """,e.reporterMemberId(),e.organizationId(),e.complexId(),e.reporterHomeLocationId(),e.reporterOccupancyVersion());
         for(var r:recipients){
-            db.update("""
+            int changed=db.update("""
                 insert into member_notifications(event_id,recipient_membership_id,recipient_role,complex_id,location_id,event_type,resource_id,occupancy_version,recipient_home_location_id)
                 values (?,?,'USER',?,?,?,?,?,?) on conflict(event_id,recipient_membership_id) do nothing
                 """,e.eventId(),r.get("id"),e.complexId(),e.locationId(),e.eventType(),e.reportId(),e.reporterOccupancyVersion(),e.reporterHomeLocationId());
-            // No member-only Pub/Sub signal for household until the versioned wait path exists.
+            if(changed>0)signals.publishEvent(new NotificationSignals.Changed(e.reporterMemberId(),e.reporterOccupancyVersion()));
         }
         notifyAdministrators(e);
         return "ACCEPTED";

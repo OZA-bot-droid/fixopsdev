@@ -70,16 +70,21 @@ public class NotificationController {
     @PatchMapping("/read-all")
     public ResponseEntity<Map<String,Object>> readAll(@RequestParam long organizationId,@RequestParam(required=false) Long complexId,JwtAuthenticationToken token){
         long member=actor(token,organizationId,complexId);
-        if(household(token))throw denied();
         limiter.check("notification-read-all",Long.toString(member),6,60);
+        if(household(token)){
+            var scope=householdScope(token,member,organizationId,complexId);
+            return ok(Map.of("updated",service.markAllReadHousehold(scope,UUID.fromString(token.getToken().getClaimAsString("sid")))));
+        }
         return ok(Map.of("updated",service.markAllRead(member,organizationId,complexId)));
     }
     @PatchMapping("/{id}/read")
     public ResponseEntity<Map<String,Object>> read(@PathVariable long id,@RequestParam long organizationId,@RequestParam(required=false) Long complexId,JwtAuthenticationToken token){
         if(id<=0)throw invalid();
         long member=actor(token,organizationId,complexId);
-        if(household(token))throw denied();
-        service.markRead(member,organizationId,complexId,id);
+        if(household(token)){
+            var scope=householdScope(token,member,organizationId,complexId);
+            service.markReadHousehold(scope,UUID.fromString(token.getToken().getClaimAsString("sid")),id);
+        }else service.markRead(member,organizationId,complexId,id);
         return ok(Map.of("id",Long.toString(id),"read",true));
     }
 }

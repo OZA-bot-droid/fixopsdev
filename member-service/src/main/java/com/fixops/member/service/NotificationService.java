@@ -76,4 +76,33 @@ public class NotificationService {
         if(changed==0) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");
         events.publishEvent(new NotificationSignals.Changed(member));
     }
+
+    @Transactional
+    public int markAllReadHousehold(HouseholdAuthorizationService.Scope scope,java.util.UUID sid){
+        lockHousehold(scope,sid);
+        int changed=db.update("""
+            UPDATE member_notifications n SET read_at=GREATEST(now(),n.created_at)
+            WHERE n.read_at IS NULL AND n.id IN (SELECT id FROM visible_member_notifications WHERE
+            """+HOUSEHOLD_SCOPE+" AND read_at IS NULL)",householdArgs(scope));
+        if(changed>0)events.publishEvent(new NotificationSignals.Changed(scope.memberId(),scope.occupancyVersion()));
+        return changed;
+    }
+    @Transactional
+    public void markReadHousehold(HouseholdAuthorizationService.Scope scope,java.util.UUID sid,long id){
+        lockHousehold(scope,sid);
+        int changed=db.update("""
+            UPDATE member_notifications n SET read_at=COALESCE(n.read_at,GREATEST(now(),n.created_at))
+            WHERE n.id IN (SELECT id FROM visible_member_notifications WHERE
+            """+HOUSEHOLD_SCOPE+" AND id=?)",householdArgs(scope,id));
+        if(changed==0)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND");
+        events.publishEvent(new NotificationSignals.Changed(scope.memberId(),scope.occupancyVersion()));
+    }
+    @org.springframework.beans.factory.annotation.Autowired
+    private HouseholdAuthorizationService households;
+    private void lockHousehold(HouseholdAuthorizationService.Scope scope,java.util.UUID sid){
+        // Same member lock as household reset and ingress; check authoritative session again inside transaction.
+        db.queryForList("select id from members where id=? for update",scope.memberId());
+        if(!scope.equals(households.requireSession(scope.memberId(),sid,scope.occupancyVersion())))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");
+    }
 }
