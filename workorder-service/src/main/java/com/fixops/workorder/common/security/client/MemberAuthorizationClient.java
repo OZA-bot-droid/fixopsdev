@@ -147,4 +147,34 @@ public class MemberAuthorizationClient {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
     }
+
+    public record AssignmentScope(Long organizationId,Long complexId,Long technicianId){}
+    public record AssignmentDecision(Boolean allowed,Long technicianId,Long organizationId,Long complexId){}
+    public record AssignmentResponse(Boolean success,AssignmentDecision data){}
+
+    public void requireAssignmentTarget(String bearer,Long organizationId,Long complexId,Long technicianId){
+        if(bearer==null||!bearer.startsWith("Bearer ")||bearer.substring(7).isBlank())
+            throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+        validateScope(new AuthorizationScope(organizationId,complexId,null));
+        if(technicianId==null||technicianId<=0)throw new BusinessException(ErrorCode.INVALID_INPUT);
+        if(key==null||key.length()<43)throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        AssignmentResponse response;
+        try{
+            response=client.post().uri("/internal/authorization/assignment-target")
+                .header("Authorization",bearer).header("X-FixOps-Service","workorder")
+                .header("X-FixOps-Service-Key",key)
+                .body(new AssignmentScope(organizationId,complexId,technicianId))
+                .retrieve().body(AssignmentResponse.class);
+        }catch(RestClientResponseException ex){
+            if(ex.getStatusCode().value()==401)throw new BusinessException(ErrorCode.UNAUTHENTICATED);
+            if(ex.getStatusCode().value()==403)throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        }catch(RestClientException ex){throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);}
+        if(response==null||!Boolean.TRUE.equals(response.success())||response.data()==null)
+            throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        var d=response.data();
+        if(!Boolean.TRUE.equals(d.allowed())||!Objects.equals(technicianId,d.technicianId())
+            ||!Objects.equals(organizationId,d.organizationId())||!Objects.equals(complexId,d.complexId()))
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+    }
 }

@@ -36,6 +36,7 @@ class NotificationAdminIngressTest {
         when(db.update(contains("notification_event_receipts"),eq(e.eventId()))).thenReturn(0);
         assertEquals("ACCEPTED",service.receiveBroker(e));
         verifyNoInteractions(signals);
+        verify(db).update(contains("notification_event_receipts"),eq(e.eventId()));
         verifyNoMoreInteractions(db);
     }
     @Test void assignmentDoesNotNotifyAdmins(){
