@@ -106,7 +106,7 @@ jobs:
           fi
       - name: AI occupancy security unit tests
         if: matrix.service == 'ai-service'
-        run: uv run --locked pytest -q tests/unit/auth/test_household_occupancy_context.py tests/unit/auth/test_member_jwt_auth.py tests/unit/auth/test_household_live_authorization.py tests/unit/auth/test_admin_ai_permission.py tests/unit/agent/test_inventory_mcp_tools.py tests/unit/conversations/test_inventory_history_permission.py tests/unit/conversations/test_asset_history_permission.py tests/unit/agent/test_mcp_payload.py tests/unit/conversations/test_stream_cancellation.py tests/unit/conversations/test_admin_chat_authorization.py tests/unit/conversations/test_rag_delivery_permission.py tests/unit/documents/test_document_tool_permissions.py tests/unit/documents/test_document_management_permission.py
+        run: uv run --locked pytest -q tests/unit/auth/test_household_occupancy_context.py tests/unit/auth/test_member_jwt_auth.py tests/unit/auth/test_household_live_authorization.py tests/unit/auth/test_admin_ai_permission.py tests/unit/agent/test_inventory_mcp_tools.py tests/unit/agent/test_asset_mcp_tools.py tests/unit/conversations/test_inventory_history_permission.py tests/unit/conversations/test_asset_history_permission.py tests/unit/agent/test_mcp_payload.py tests/unit/conversations/test_stream_cancellation.py tests/unit/conversations/test_admin_chat_authorization.py tests/unit/conversations/test_rag_delivery_permission.py tests/unit/documents/test_document_tool_permissions.py tests/unit/documents/test_document_management_permission.py
       - name: Inventory legacy migration PostgreSQL regression
         if: matrix.service == 'ai-service'
         shell: bash

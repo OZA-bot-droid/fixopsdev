@@ -30,6 +30,6 @@ async def test_unapproved_tool_rejected_before_settings_or_transport(monkeypatch
     settings = Mock(side_effect=AssertionError("must not initialize settings"))
     monkeypatch.setattr(mcp_client, "get_settings", settings)
     with pytest.raises(HTTPException) as exc:
-        await mcp_client.invoke_tool("search_assets", {}, headers={})
+        await mcp_client.invoke_tool("delete_asset", {}, headers={})
     assert exc.value.status_code == 403
     settings.assert_not_called()

@@ -12,6 +12,7 @@ from app.agent.service import run_chat
 from app.api.dependencies.authorization import authorize_household_chat, authorize_admin_permission
 from app.agent.tools.document_tools import create_document_tools
 from app.agent.tools.inventory_tools import create_inventory_tools
+from app.agent.tools.asset_tools import create_asset_tools
 from app.conversations.access import (
     filter_history_messages,
     effective_document_role,
@@ -426,6 +427,8 @@ async def send_conversation_message(
                     access_token=access_token,
                     sources=sources,
                 ),
+                *create_asset_tools(user=user, complex_id=conversation["complex_id"],
+                    access_token=access_token, sources=sources),
             ],
         )
 
@@ -617,6 +620,8 @@ async def start_conversation_message(
                     access_token=access_token,
                     sources=sources,
                 ),
+                *create_asset_tools(user=user, complex_id=body.complex_id,
+                    access_token=access_token, sources=sources),
             ],
         )
 

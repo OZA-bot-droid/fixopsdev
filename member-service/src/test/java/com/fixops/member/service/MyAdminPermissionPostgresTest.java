@@ -171,4 +171,43 @@ class MyAdminPermissionPostgresTest {
         });
         assertThrows(DataIntegrityViolationException.class,()->db.update("INSERT INTO organization_members(organization_id,member_id,role) VALUES (?,?,'ADMIN')",o.org(),delegate));
     }
+
+    private void aiAssetRead(long org,long actor,Long complex,String operation){
+        String key="a".repeat(48);
+        var controller=new com.fixops.member.web.InternalAuthorizationController(db,"","","",key);
+        var token=new JwtAuthenticationToken(
+            Jwt.withTokenValue("fixture").header("alg","RS256").subject(Long.toString(actor)).build());
+        controller.checkAssetOperation("ai",key,
+            new com.fixops.member.web.InternalAuthorizationController.AssetOperationScope(org,complex,operation),token);
+    }
+
+    @Test void assetAiReadUsesActualPostgresGrants(){
+        Owner o=owner("BUILDING");
+        long valid=complex(o,"VERIFIED","ACTIVE","ACTIVE");
+        long pending=complex(o,"VERIFIED","PENDING_APPROVAL","ACTIVE");
+        assertDoesNotThrow(()->aiAssetRead(o.org(),o.actor(),valid,"ASSET_READ"));
+        assertThrows(ResponseStatusException.class,()->aiAssetRead(o.org(),o.actor(),pending,"ASSET_READ"));
+        for(String op:List.of("ASSET_WRITE","LOCATION_READ","LOCATION_WRITE","CATEGORY_WRITE"))
+            assertThrows(ResponseStatusException.class,()->aiAssetRead(o.org(),o.actor(),valid,op));
+        long technician=member(true,false);
+        long membership=db.queryForObject("INSERT INTO organization_members(organization_id,member_id,role) VALUES (?,?,'TECHNICIAN') RETURNING id",Long.class,o.org(),technician);
+        db.update("INSERT INTO member_complex_access(organization_member_id,complex_id,access_scope,status) VALUES (?,?,'TECHNICIAN','ACTIVE')",membership,valid);
+        assertDoesNotThrow(()->aiAssetRead(o.org(),technician,valid,"ASSET_READ"));
+        db.update("UPDATE member_complex_access SET status='REVOKED' WHERE organization_member_id=? AND complex_id=?",membership,valid);
+        assertThrows(ResponseStatusException.class,()->aiAssetRead(o.org(),technician,valid,"ASSET_READ"));
+        long delegate=member(true,false);
+        tx.executeWithoutResult(status->{
+            status.setRollbackOnly();
+            db.execute("ALTER TABLE organization_members DISABLE TRIGGER trg_initial_organization_admin_guard");
+            db.execute("ALTER TABLE organization_member_permissions DISABLE TRIGGER trg_effective_admin_permission_gate");
+            long delegated=db.queryForObject("INSERT INTO organization_members(organization_id,member_id,role) VALUES (?,?,'ADMIN') RETURNING id",Long.class,o.org(),delegate);
+            db.update("INSERT INTO member_complex_access(organization_member_id,complex_id,access_scope,status) VALUES (?,?,'ADMIN','ACTIVE')",delegated,valid);
+            assertThrows(ResponseStatusException.class,()->aiAssetRead(o.org(),delegate,valid,"ASSET_READ"));
+            db.update("INSERT INTO organization_member_permissions(organization_member_id,complex_id,permission_code,granted_by) VALUES (?,?,'ASSET_READ',?)",delegated,valid,o.actor());
+            assertDoesNotThrow(()->aiAssetRead(o.org(),delegate,valid,"ASSET_READ"));
+            db.update("DELETE FROM organization_member_permissions WHERE organization_member_id=? AND permission_code='ASSET_READ'",delegated);
+            assertThrows(ResponseStatusException.class,()->aiAssetRead(o.org(),delegate,valid,"ASSET_READ"));
+        });
+        assertThrows(DataIntegrityViolationException.class,()->db.update("INSERT INTO organization_members(organization_id,member_id,role) VALUES (?,?,'ADMIN')",o.org(),delegate));
+    }
 }

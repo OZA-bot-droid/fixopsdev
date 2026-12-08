@@ -1,8 +1,4 @@
-"""Asset REST 조회를 MCP 도구와 연결하기 위한 어댑터.
-
-아직 MCP 서버에 공개 도구로 등록하지 않았다. 서버가 인증된 사용자 위임 컨텍스트를
-도구 인자와 별도로 전달하도록 연결한 뒤 등록해야 한다.
-"""
+"""Read-only Asset MCP adapter with delegated scope."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -134,7 +130,7 @@ def _tool_error(tool_name: str, code: str, retryable: bool = False) -> dict[str,
 def register(
     mcp: Any,
 ) -> None:
-    """Read-only registration helper; server.py intentionally does not call it yet."""
+    """Register read-only tools using the common MCP delegation contract."""
     adapter = AssetRestAdapter()
 
     @mcp.tool()
@@ -147,15 +143,15 @@ def register(
         if context is None:
             return _tool_error("get_asset_info", "UNAUTHENTICATED")
         try:
-            return await adapter.get_asset_info(GetAssetInfoArguments(assetId=assetId), context)
+            return _success(await adapter.get_asset_info(GetAssetInfoArguments(assetId=assetId), context))
         except AssetToolAuthorizationError:
             return _tool_error("get_asset_info", "ORG_ACCESS_DENIED")
         except AssetToolError as error:
-            code = str(error)
+            code = {"ASSET_NOT_FOUND":"RESOURCE_NOT_FOUND", "INVALID_SEARCH_QUERY":"INVALID_INPUT"}.get(str(error), "DEPENDENCY_UNAVAILABLE")
             return _tool_error(
                 "get_asset_info",
                 code,
-                retryable=code == "ASSET_SERVICE_UNAVAILABLE",
+                retryable=code == "DEPENDENCY_UNAVAILABLE",
             )
 
     @mcp.tool()
@@ -171,15 +167,15 @@ def register(
             return _tool_error("search_assets", "UNAUTHENTICATED")
         try:
             arguments = SearchAssetsArguments(query=query, limit=limit)
-            return await adapter.search_assets(arguments, context)
+            return _success(await adapter.search_assets(arguments, context))
         except AssetToolAuthorizationError:
             return _tool_error("search_assets", "ORG_ACCESS_DENIED")
         except AssetToolError as error:
-            code = str(error)
+            code = {"ASSET_NOT_FOUND":"RESOURCE_NOT_FOUND", "INVALID_SEARCH_QUERY":"INVALID_INPUT"}.get(str(error), "DEPENDENCY_UNAVAILABLE")
             return _tool_error(
                 "search_assets",
                 code,
-                retryable=code == "ASSET_SERVICE_UNAVAILABLE",
+                retryable=code == "DEPENDENCY_UNAVAILABLE",
             )
 
 
@@ -244,3 +240,14 @@ def _validate_rows(rows, context):
                 raise AssetToolError("INVALID_ASSET_RESPONSE") from None
         seen.add(row["id"])
     return rows
+
+
+def _success(result):
+    meta = {key: result[key] for key in ("sourceService", "checkedAt", "visibility")}
+    if "resourceId" in result:
+        meta["resourceId"] = result["resourceId"]
+        data = result["data"]
+    else:
+        meta["resourceIds"] = result["resourceIds"]
+        data = {"assets": result["assets"]}
+    return {"ok": True, "data": data, "meta": meta}
