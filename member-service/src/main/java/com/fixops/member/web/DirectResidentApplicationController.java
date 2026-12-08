@@ -13,6 +13,11 @@ import java.util.Map;
 @RestController
 @RequestMapping("/resident-enrollments/direct")
 public class DirectResidentApplicationController {
+    @org.springframework.beans.factory.annotation.Value("${FIXOPS_HOUSEHOLD_AUTH_ENABLED:false}")
+    private boolean householdAuthEnabled;
+    private void requireLegacyEnrollment(){
+        if(householdAuthEnabled)throw new org.springframework.web.server.ResponseStatusException(HttpStatus.CONFLICT,"LEGACY_RESIDENT_ENROLLMENT_DISABLED");
+    }
     private final DirectResidentApplicationService service;
     private final RequestRateLimiter limiter;
     public DirectResidentApplicationController(DirectResidentApplicationService service, RequestRateLimiter limiter) {
@@ -44,6 +49,7 @@ public class DirectResidentApplicationController {
     }
     @PostMapping
     public ResponseEntity<Map<String,Object>> apply(@Valid @RequestBody Apply req,JwtAuthenticationToken token) {
+        requireLegacyEnrollment();
         long actor=actor(token); limit("direct-resident-apply",actor,5,100);
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
             .body(Api.ok(service.apply(actor,req.complexId(),req.locationId(),req.buildingNo(),req.unitNo())));

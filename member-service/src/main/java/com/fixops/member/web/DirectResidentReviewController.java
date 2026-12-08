@@ -11,6 +11,11 @@ import java.util.Map;
 @RestController
 @RequestMapping("/resident-enrollments/direct/review")
 public class DirectResidentReviewController {
+    @org.springframework.beans.factory.annotation.Value("${FIXOPS_HOUSEHOLD_AUTH_ENABLED:false}")
+    private boolean householdAuthEnabled;
+    private void requireLegacyEnrollment(){
+        if(householdAuthEnabled)throw new org.springframework.web.server.ResponseStatusException(HttpStatus.CONFLICT,"LEGACY_RESIDENT_ENROLLMENT_DISABLED");
+    }
     private final DirectResidentReviewService service;
     private final RequestRateLimiter limiter;
     public DirectResidentReviewController(DirectResidentReviewService service,RequestRateLimiter limiter){this.service=service;this.limiter=limiter;}
@@ -26,6 +31,7 @@ public class DirectResidentReviewController {
     @PatchMapping("/{id}")
     public ResponseEntity<Map<String,Object>> decide(@PathVariable long id,@Valid @RequestBody Decision req,JwtAuthenticationToken token){
         if(id<=0)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        if(Boolean.TRUE.equals(req.approve()))requireLegacyEnrollment();
         long actor=Long.parseLong(token.getName());limiter.check("direct-review-decision",Long.toString(actor),10,60);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(service.decide(actor,req.organizationId(),req.complexId(),id,req.approve(),req.residenceConfirmed(),req.name(),req.contact())));
     }
