@@ -70,12 +70,15 @@ public class InternalAuthorizationController {
             select om.id,om.role,o.kind from organization_members om
             join organizations o on o.id=om.organization_id
             join members m on m.id=om.member_id
-            where om.member_id=? and om.organization_id=? and om.status='ACTIVE' and o.status='ACTIVE' and m.email_verified=true and m.account_type='PERSONAL'
+            where om.member_id=? and om.organization_id=? and om.status='ACTIVE' and o.status='ACTIVE' and m.email_verified=true and m.account_type='PERSONAL' and not m.platform_admin
             """,member,scope.organizationId());
         if(rows.size()!=1)throw denied();
         var row=rows.getFirst();long membership=((Number)row.get("id")).longValue();
         String role=(String)row.get("role");
         if(!Set.of("ADMIN","TECHNICIAN","USER").contains(role))throw denied();
+        // Legacy membership-only contract cannot authorize delegated administrators.
+        // Replace this gate only when operation-specific clients are migrated.
+        if("ADMIN".equals(role))com.fixops.member.service.AdminPermissionPolicy.requireOwner(db,scope.organizationId(),member);
         if("BUILDING".equals(row.get("kind"))){
             // A personal account can never acquire residential access from a roster or a legacy link.
             if(!Set.of("ADMIN","TECHNICIAN").contains(role)||scope.complexId()==null)throw denied();
