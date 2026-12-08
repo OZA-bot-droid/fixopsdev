@@ -10,6 +10,10 @@ import com.fixops.inventory.stock.client.WorkOrderCaller;
 import com.fixops.inventory.stock.client.WorkOrderInfo;
 import com.fixops.inventory.stock.dto.*;
 import com.fixops.inventory.stock.exception.IdempotencyKeyReuseException;
+import com.fixops.inventory.stock.exception.InsufficientStockException;
+import com.fixops.inventory.stock.exception.ReturnExceedsUsageException;
+import com.fixops.inventory.stock.exception.UsageNotFoundException;
+import com.fixops.inventory.part.exception.PartNotFoundException;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -138,5 +142,66 @@ class InventoryTransactionIntegrationTest {
         assertEquals(9,db.queryForObject("SELECT quantity FROM stock_balance WHERE part_id=?",Integer.class,second));
         assertEquals(2,movements());
         assertEquals(2,usages());
+    }
+
+    @Test void returnReplayPreservesBalanceAndRejectsForeignActorAndChangedPayload() {
+        when(workOrders.findWorkOrder(ORG,81L,new WorkOrderCaller(BEARER,30L)))
+                .thenReturn(Optional.of(new WorkOrderInfo(81L,ORG,"IN_PROGRESS",ACTOR)));
+        stock.use(technician,new UsageRequest(81L,part,3,"usage-return-1"),BEARER);
+        long usage=db.queryForObject("SELECT id FROM part_usage WHERE organization_id=? AND operation_key=?",Long.class,ORG,"usage-return-1");
+        assertEquals(7,balance());
+        var payload=new ReturnRequest(usage,2,"return-key-1","unused");
+        var first=compensation.returnUsage(technician,payload);
+        assertFalse(first.replayed());
+        assertEquals(2,first.returnedTotal());
+        assertEquals(9,balance());
+        var replay=compensation.returnUsage(technician,new ReturnRequest(usage,2,"return-key-1"," unused "));
+        assertTrue(replay.replayed());
+        assertEquals(first.movementId(),replay.movementId());
+        assertThrows(OrgAccessDeniedException.class,()->compensation.returnUsage(new CurrentMember(6L,"ADMIN",ORG,30L),payload));
+        assertThrows(UsageNotFoundException.class,()->compensation.returnUsage(new CurrentMember(ACTOR,"ADMIN",99L,null),payload));
+        assertThrows(IdempotencyKeyReuseException.class,()->compensation.returnUsage(technician,new ReturnRequest(usage,2,"return-key-1","different")));
+        assertThrows(IdempotencyKeyReuseException.class,()->compensation.returnUsage(technician,new ReturnRequest(usage,1,"return-key-1","unused")));
+        assertThrows(ReturnExceedsUsageException.class,()->compensation.returnUsage(technician,new ReturnRequest(usage,2,"return-key-2","excess")));
+        assertEquals(9,balance());
+        assertEquals(2,movements());
+        assertEquals(1,usages());
+        assertEquals(2,db.queryForObject("SELECT quantity_delta FROM stock_movement WHERE movement_type='STOCK_RETURN'",Integer.class));
+        assertEquals(ACTOR,db.queryForObject("SELECT created_by FROM stock_movement WHERE movement_type='STOCK_RETURN'",Long.class));
+        assertEquals(-1,db.queryForObject("SELECT sum(quantity_delta) FROM stock_movement WHERE part_id=?",Integer.class,part));
+        assertEquals("ACTIVE",db.queryForObject("SELECT status FROM part_usage WHERE id=?",String.class,usage));
+    }
+
+    @Test void adjustmentReplayPreservesBalanceAndRejectsForeignActorAndChangedPayload() {
+        var payload=new AdjustmentRequest(part,-2,"adjust-key-1","audit");
+        var first=compensation.adjust(ORG,ACTOR,payload);
+        assertFalse(first.replayed());
+        assertEquals(8,balance());
+        var replay=compensation.adjust(ORG,ACTOR,new AdjustmentRequest(part,-2,"adjust-key-1"," audit "));
+        assertTrue(replay.replayed());
+        assertEquals(first.movementId(),replay.movementId());
+        assertThrows(OrgAccessDeniedException.class,()->compensation.adjust(ORG,6L,payload));
+        assertThrows(PartNotFoundException.class,()->compensation.adjust(99L,ACTOR,payload));
+        assertThrows(IdempotencyKeyReuseException.class,()->compensation.adjust(ORG,ACTOR,new AdjustmentRequest(part,-2,"adjust-key-1","different")));
+        assertThrows(IdempotencyKeyReuseException.class,()->compensation.adjust(ORG,ACTOR,new AdjustmentRequest(part,-3,"adjust-key-1","audit")));
+        assertThrows(InsufficientStockException.class,()->compensation.adjust(ORG,ACTOR,new AdjustmentRequest(part,-9,"adjust-key-2","excess")));
+        assertEquals(8,balance());
+        assertEquals(1,movements());
+        assertEquals(0,usages());
+        assertEquals(-2,db.queryForObject("SELECT quantity_delta FROM stock_movement WHERE movement_type='ADJUSTMENT'",Integer.class));
+        assertEquals(ACTOR,db.queryForObject("SELECT created_by FROM stock_movement WHERE movement_type='ADJUSTMENT'",Long.class));
+    }
+
+    @Test void returnReplayAlsoRequiresActorOfReturnMovement() {
+        when(workOrders.findWorkOrder(ORG,81L,new WorkOrderCaller(BEARER,30L)))
+                .thenReturn(Optional.of(new WorkOrderInfo(81L,ORG,"IN_PROGRESS",ACTOR)));
+        stock.use(technician,new UsageRequest(81L,part,3,"usage-return-2"),BEARER);
+        long usage=db.queryForObject("SELECT id FROM part_usage WHERE organization_id=? AND operation_key=?",Long.class,ORG,"usage-return-2");
+        // Legacy fixture: original usage actor differs from the recorded return actor.
+        db.update("INSERT INTO stock_movement(organization_id,part_id,movement_type,quantity_delta,work_order_id,usage_id,operation_key,created_by,note) VALUES (?,?,'STOCK_RETURN',1,81,?,'legacy-return-1',6,'unused')",ORG,part,usage);
+        db.update("UPDATE stock_balance SET quantity=quantity+1 WHERE part_id=?",part);
+        assertThrows(OrgAccessDeniedException.class,()->compensation.returnUsage(technician,new ReturnRequest(usage,1,"legacy-return-1","unused")));
+        assertEquals(8,balance());
+        assertEquals(2,movements());
     }
 }
