@@ -26,7 +26,16 @@ public class AssetAuthorization {
         this.client=RestClient.builder().baseUrl(url).requestFactory(factory).build();
     }
     public record Scope(Long organizationId,Long complexId,Long locationId){}
-    public record Decision(Long memberId,Long membershipId,Long organizationId,String organizationKind,String role,Boolean allowed){}
+    public record Decision(Long memberId,Long membershipId,Long organizationId,String organizationKind,String role,Boolean allowed,String accountType,Long occupancyVersion){
+        public Decision(Long memberId,Long membershipId,Long organizationId,String organizationKind,String role,Boolean allowed){
+            this(memberId,membershipId,organizationId,organizationKind,role,allowed,null,null);
+        }
+        public boolean household(){return "HOUSEHOLD".equals(accountType);}
+        public boolean validScope(){
+            return household() ? "USER".equals(role) && "BUILDING".equals(organizationKind) && occupancyVersion!=null && occupancyVersion>0
+                : (accountType==null||"PERSONAL".equals(accountType)) && occupancyVersion==null;
+        }
+    }
     public record Envelope(Boolean success,Decision data){}
     public Decision requireRead(String bearer,Long org,Long complex){
         return require(bearer,org,complex,Set.of("ADMIN","TECHNICIAN"));
@@ -59,7 +68,18 @@ public class AssetAuthorization {
             throw unavailable();
         }
     }
+    public Decision requireHouseholdUnitRead(String bearer,Long org,Long complex,Long location){
+        if(complex==null||location==null||location<=0)throw denied();
+        var d=require(bearer,org,complex,location,Set.of("USER"));
+        if(!d.household())throw denied();
+        return d;
+    }
     private Decision require(String bearer,Long org,Long complex,Set<String> roles){
+        var d=require(bearer,org,complex,null,roles);
+        if(d.household())throw denied();
+        return d;
+    }
+    private Decision require(String bearer,Long org,Long complex,Long location,Set<String> roles){
         if(bearer==null||!bearer.startsWith("Bearer ")||bearer.length()<=7)
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"UNAUTHENTICATED");
         if(key.length()<43)throw unavailable();
@@ -67,7 +87,7 @@ public class AssetAuthorization {
         try{
             response=client.post().uri("/internal/authorization/check")
                 .header("Authorization",bearer).header("X-FixOps-Service","asset")
-                .header("X-FixOps-Service-Key",key).body(new Scope(org,complex,null))
+                .header("X-FixOps-Service-Key",key).body(new Scope(org,complex,location))
                 .retrieve().body(Envelope.class);
         }catch(RestClientResponseException ex){
             int status=ex.getStatusCode().value();
@@ -77,7 +97,7 @@ public class AssetAuthorization {
         }catch(RestClientException ex){throw unavailable();}
         if(response==null||!Boolean.TRUE.equals(response.success())||response.data()==null)throw unavailable();
         var d=response.data();
-        if(!Boolean.TRUE.equals(d.allowed())||d.memberId()==null||d.memberId()<=0||d.membershipId()==null||d.membershipId()<=0||!org.equals(d.organizationId())||d.organizationKind()==null||d.role()==null||!roles.contains(d.role()))throw denied();
+        if(!Boolean.TRUE.equals(d.allowed())||d.memberId()==null||d.memberId()<=0||d.membershipId()==null||d.membershipId()<=0||!org.equals(d.organizationId())||d.organizationKind()==null||d.role()==null||!roles.contains(d.role())||!d.validScope())throw denied();
         return d;
     }
     private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
