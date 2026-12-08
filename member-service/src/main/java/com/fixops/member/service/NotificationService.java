@@ -16,6 +16,30 @@ public class NotificationService {
     private final ApplicationEventPublisher events;
     public NotificationService(JdbcTemplate db, ApplicationEventPublisher events) { this.db = db; this.events = events; }
     private static final String SCOPE = "member_id=? AND organization_id=? AND complex_id IS NOT DISTINCT FROM CAST(? AS bigint) AND occupancy_version IS NULL";
+    private static final String HOUSEHOLD_SCOPE = "member_id=? AND organization_id=? AND complex_id=? AND occupancy_version=? AND recipient_home_location_id=?";
+    private static Object[] householdArgs(HouseholdAuthorizationService.Scope scope,Object... tail){
+        Object[] args=new Object[5+tail.length];
+        args[0]=scope.memberId();args[1]=scope.organizationId();args[2]=scope.complexId();
+        args[3]=scope.occupancyVersion();args[4]=scope.locationId();
+        System.arraycopy(tail,0,args,5,tail.length);
+        return args;
+    }
+    @Transactional(readOnly=true)
+    public Page listHousehold(HouseholdAuthorizationService.Scope scope,Long before,int size,boolean unread){
+        var rows=db.queryForList("""
+            SELECT CAST(id AS text) AS id,event_type,CAST(resource_id AS text) AS resource_id,created_at,read_at
+            FROM visible_member_notifications WHERE
+            """+HOUSEHOLD_SCOPE+" AND (CAST(? AS bigint) IS NULL OR id < CAST(? AS bigint))"
+            +(unread?" AND read_at IS NULL":"")+" ORDER BY id DESC LIMIT ?",
+            householdArgs(scope,before,before,size+1));
+        boolean more=rows.size()>size;
+        var items=List.copyOf(rows.subList(0,Math.min(size,rows.size())));
+        return new Page(items,more?(String)items.getLast().get("id"):null);
+    }
+    @Transactional(readOnly=true)
+    public long unreadHousehold(HouseholdAuthorizationService.Scope scope){
+        return db.queryForObject("SELECT count(*) FROM visible_member_notifications WHERE "+HOUSEHOLD_SCOPE+" AND read_at IS NULL",Long.class,householdArgs(scope));
+    }
     public record Page(List<Map<String,Object>> items, String nextCursor) {}
     @Transactional(readOnly=true)
     public Page list(long member, long organization, Long complex, Long before, int size, boolean unread) {
