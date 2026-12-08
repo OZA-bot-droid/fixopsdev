@@ -343,7 +343,9 @@ public class InternalAuthorizationController {
         @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
         @Valid @RequestBody WorkOrderOperationScope scope,JwtAuthenticationToken token){
         requireServiceKey(service,credential);
-        if(!"workorder".equals(service)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
+        boolean aiReadCheck = "ai".equals(service) && scope!=null
+            && Set.of("WORKORDER_READ","WORKORDER_ADMIN_READ").contains(scope.operation()==null?"":scope.operation());
+        if((!"workorder".equals(service)&&!aiReadCheck)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
             ||(scope.complexId()!=null&&scope.complexId()<=0)||scope.operation()==null||token==null
             ||!"PERSONAL".equals(token.getToken().getClaims().getOrDefault("account_type","PERSONAL"))
             ||token.getToken().hasClaim("occupancy_version"))throw denied();
@@ -364,7 +366,9 @@ public class InternalAuthorizationController {
         var result=new LinkedHashMap<String,Object>();
         result.put("allowed",true);result.put("memberId",member);result.put("organizationId",org);
         result.put("complexId",complex);result.put("accountType","PERSONAL");result.put("operation",operation);
-            ServicePermissionPolicy.require(service,permissions);
+            // AI may only recheck the two exact read operations admitted above.
+            // WORKORDER_READ for a technician is a scope decision, not an assignment decision.
+            if(!aiReadCheck) ServicePermissionPolicy.require(service,permissions);
             // Preserve existing technician create/self-assignment and assigned-work reads.
             // The technician query is a positive, live role+scope decision, not a retry after an ADMIN denial.
             List<Map<String,Object>> technicians=List.of();

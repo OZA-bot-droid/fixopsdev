@@ -56,4 +56,49 @@ class WorkOrderOperationAuthorizationTest {
         assertThrows(ResponseStatusException.class,()->controller.checkWorkOrderOperation("workorder",key,scope("WORKORDER_ASSIGN"),actor));
         verifyNoInteractions(db);
     }
+
+    @Test void aiReadOnlyOperationsUseOwnKeyAndExactGrant(){
+        String aiKey="a".repeat(48);
+        var ai=new InternalAuthorizationController(db,key,key,"",aiKey);
+        when(db.queryForList(contains("with requested as"),eq("WORKORDER_READ"),eq(30L),eq(20L),eq(5L)))
+            .thenReturn(List.of(Map.of("membership_id",6L,"kind","BUILDING","is_owner",false)));
+        when(db.queryForList(contains("om.role='TECHNICIAN'"),eq(20L),eq(5L),eq(30L),eq(30L))).thenReturn(List.of());
+        for(String op:List.of("WORKORDER_READ","WORKORDER_ADMIN_READ")){
+            var response=ai.checkWorkOrderOperation("ai",aiKey,scope(op),actor);
+            var data=(Map<?,?>)response.getBody().get("data");
+            assertEquals(op,data.get("operation"));
+            assertEquals("ADMIN",data.get("role"));
+            assertEquals("DELEGATED",data.get("adminKind"));
+            assertEquals(30L,data.get("complexId"));
+            assertEquals("no-store",response.getHeaders().getCacheControl());
+        }
+        verify(db,times(2)).queryForList(contains("with requested as"),eq("WORKORDER_READ"),eq(30L),eq(20L),eq(5L));
+    }
+
+    @Test void aiWriteAndWrongKeyRejectedBeforeDb(){
+        String aiKey="a".repeat(48);
+        var ai=new InternalAuthorizationController(db,key,key,"",aiKey);
+        for(String op:List.of("WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT","WORKORDER_START","WORKORDER_COMPLETE","WORKORDER_ADMIN_STATUS","WORKORDER_ASSIGN","REPORT_MANAGE","ASSET_READ")){
+            assertEquals(403,assertThrows(ResponseStatusException.class,
+                ()->ai.checkWorkOrderOperation("ai",aiKey,scope(op),actor)).getStatusCode().value());
+        }
+        assertThrows(ResponseStatusException.class,()->ai.checkWorkOrderOperation("ai",key,scope("WORKORDER_READ"),actor));
+        assertThrows(ResponseStatusException.class,()->ai.checkWorkOrderOperation("workorder",aiKey,scope("WORKORDER_READ"),actor));
+        assertThrows(ResponseStatusException.class,()->ai.checkWorkOrderOperation("ai",aiKey,scope(null),actor));
+        var household=new JwtAuthenticationToken(Jwt.withTokenValue("fixture").header("alg","RS256").subject("5").claim("account_type","HOUSEHOLD").claim("occupancy_version",1).build());
+        assertThrows(ResponseStatusException.class,()->ai.checkWorkOrderOperation("ai",aiKey,scope("WORKORDER_READ"),household));
+        verifyNoInteractions(db);
+    }
+
+    @Test void aiTechnicianScopeIsNotAdminListPermission(){
+        String aiKey="a".repeat(48);
+        var ai=new InternalAuthorizationController(db,key,key,"",aiKey);
+        when(db.queryForList(contains("om.role='TECHNICIAN'"),eq(20L),eq(5L),eq(30L),eq(30L)))
+            .thenReturn(List.of(Map.of("id",6L,"kind","BUILDING")));
+        when(db.queryForList(contains("with requested as"),eq("WORKORDER_READ"),eq(30L),eq(20L),eq(5L))).thenReturn(List.of());
+        var response=ai.checkWorkOrderOperation("ai",aiKey,scope("WORKORDER_READ"),actor);
+        assertEquals("TECHNICIAN",((Map<?,?>)response.getBody().get("data")).get("role"));
+        assertThrows(ResponseStatusException.class,()->ai.checkWorkOrderOperation("ai",aiKey,scope("WORKORDER_ADMIN_READ"),actor));
+        verify(db,times(1)).queryForList(contains("om.role='TECHNICIAN'"),eq(20L),eq(5L),eq(30L),eq(30L));
+    }
 }
