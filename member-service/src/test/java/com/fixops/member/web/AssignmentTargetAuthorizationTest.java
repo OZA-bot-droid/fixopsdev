@@ -20,14 +20,24 @@ class AssignmentTargetAuthorizationTest {
         when(db.queryForList(contains("select om.id,om.role,o.kind"),eq(5L),eq(20L)))
             .thenReturn(List.of(Map.of("id",6L,"role",role,"kind","FACTORY")));
     }
+    void owner(){
+        when(db.queryForObject(contains("organization_admin_owners own"),eq(Boolean.class),eq(20L),eq(5L))).thenReturn(true);
+    }
     @Test void acceptsEligibleTarget(){
+        owner();
         actorRole("ADMIN");
         when(db.queryForObject(contains("om.role='TECHNICIAN'"),eq(Boolean.class),eq(70L),eq(20L),isNull(),isNull())).thenReturn(true);
         assertEquals(true,controller.assignmentTarget("workorder",key,scope,actor).get("success"));
     }
     @Test void rejectsIneligibleTarget(){
+        owner();
         actorRole("ADMIN");
         assertThrows(ResponseStatusException.class,()->controller.assignmentTarget("workorder",key,scope,actor));
+    }
+    @Test void rejectsNonOwnerAdminBeforeTargetLookup(){
+        actorRole("ADMIN");
+        assertEquals(403,assertThrows(ResponseStatusException.class,()->controller.assignmentTarget("workorder",key,scope,actor)).getStatusCode().value());
+        verify(db,never()).queryForObject(contains("om.role='TECHNICIAN'"),eq(Boolean.class),any(),any(),any(),any());
     }
     @Test void rejectsNonAdminBeforeTargetLookup(){
         actorRole("TECHNICIAN");
@@ -43,6 +53,7 @@ class AssignmentTargetAuthorizationTest {
         verifyNoInteractions(db);
     }
     @Test void buildingRequiresBothActorAndTargetComplexAccess(){
+        owner();
         when(db.queryForList(contains("select om.id,om.role,o.kind"),eq(5L),eq(20L)))
             .thenReturn(List.of(Map.of("id",6L,"role","ADMIN","kind","BUILDING")));
         var building=new InternalAuthorizationController.AssignmentScope(20L,30L,70L);
