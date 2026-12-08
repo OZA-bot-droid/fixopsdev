@@ -47,6 +47,7 @@ async def _request_member_authorization(
     organization_id: int,
     complex_id: int | None,
     permission_code: str | None = None,
+    document_scope: bool = False,
 ) -> httpx.Response:
     """Member Service에 권한 검증을 요청한다.
 
@@ -58,7 +59,8 @@ async def _request_member_authorization(
 
     url = (
         settings.member_service_url.rstrip("/")
-        + ("/internal/authorization/permissions/check" if permission_code is not None
+        + ("/internal/authorization/ai-document/check" if document_scope
+           else "/internal/authorization/permissions/check" if permission_code is not None
            else "/internal/authorization/check")
     )
 
@@ -87,7 +89,8 @@ async def _request_member_authorization(
                     json={
                         "organizationId": organization_id,
                         "complexId": complex_id,
-                        **({"permissionCodes": [permission_code]} if permission_code is not None
+                        **({"permissionCode": permission_code} if document_scope
+                           else {"permissionCodes": [permission_code]} if permission_code is not None
                            else {"locationId": None}),
                     },
                 )
@@ -267,6 +270,7 @@ async def authorize_household_chat(*, user: VerifiedUserContext, complex_id: int
 async def authorize_admin_permission(
     *, user: VerifiedUserContext, complex_id: int | None,
     access_token: str, permission_code: str,
+    document_scope: bool = False,
 ) -> DocumentAccessScope:
     """Exact ADMIN grant contract. No fallback to membership-only authorization."""
     if user.account_type != "PERSONAL" or user.role != "ADMIN":
@@ -275,7 +279,9 @@ async def authorize_admin_permission(
         raise HTTPException(status_code=403, detail="AI permission denied")
     if complex_id is not None and (type(complex_id) is not int or complex_id <= 0):
         raise HTTPException(status_code=422, detail="Invalid complex")
-    if permission_code != "AI_CHAT" and complex_id is not None:
+    if document_scope and permission_code == "AI_CHAT":
+        raise HTTPException(status_code=403, detail="AI permission denied")
+    if not document_scope and permission_code != "AI_CHAT" and complex_id is not None:
         raise HTTPException(status_code=422, detail="Document permission requires organization scope")
     if not access_token or not access_token.strip():
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -284,6 +290,7 @@ async def authorize_admin_permission(
     response = await _request_member_authorization(
         access_token=access_token, organization_id=user.organization_id,
         complex_id=complex_id, permission_code=permission_code,
+        **({"document_scope": True} if document_scope else {}),
     )
     if response.status_code in (401, 403):
         raise HTTPException(status_code=response.status_code, detail="AI permission denied")
@@ -305,8 +312,8 @@ async def authorize_admin_permission(
     expected_scope = (
         kind == "FACTORY" and complex_id is None
         or kind == "BUILDING" and
-        ((permission_code == "AI_CHAT" and complex_id is not None)
-         or (permission_code != "AI_CHAT" and complex_id is None))
+        (((permission_code == "AI_CHAT" or document_scope) and complex_id is not None)
+         or (permission_code != "AI_CHAT" and not document_scope and complex_id is None))
     )
     if not (result["success"] and data["allowed"] and data["membershipId"] > 0
             and data["memberId"] == user.member_id
@@ -317,3 +324,10 @@ async def authorize_admin_permission(
             and data["permissionCodes"] == [permission_code]):
         raise HTTPException(status_code=403, detail="AI permission denied")
     return DocumentAccessScope(user.member_id, user.organization_id, complex_id)
+
+
+async def authorize_document_management(*, user: VerifiedUserContext, complex_id: int | None,
+                                        access_token: str, permission_code: str) -> DocumentAccessScope:
+    """Member validates org grant and exact target scope; no owner-only legacy fallback."""
+    return await authorize_admin_permission(user=user, complex_id=complex_id,
+        access_token=access_token, permission_code=permission_code, document_scope=True)

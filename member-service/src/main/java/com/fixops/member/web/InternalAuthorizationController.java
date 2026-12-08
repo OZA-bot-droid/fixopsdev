@@ -96,6 +96,39 @@ public class InternalAuthorizationController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
     }
 
+    public record AiDocumentScope(@NotNull @Positive Long organizationId,@Positive Long complexId,
+        @NotBlank @Size(max=64) String permissionCode){}
+
+    // Document grants are organization-wide; the actual document data scope is not.
+    @PostMapping("/ai-document/check")
+    public ResponseEntity<Map<String,Object>> checkAiDocument(
+        @RequestHeader(value="X-FixOps-Service",required=false) String service,
+        @RequestHeader(value="X-FixOps-Service-Key",required=false) String credential,
+        @Valid @RequestBody AiDocumentScope scope,JwtAuthenticationToken token){
+        requireServiceKey(service,credential);
+        if(!"ai".equals(service)||scope==null||scope.organizationId()==null||scope.organizationId()<=0
+            ||(scope.complexId()!=null&&scope.complexId()<=0)||scope.permissionCode()==null
+            ||!Set.of("AI_DOCUMENT_READ","AI_DOCUMENT_WRITE").contains(scope.permissionCode()))throw denied();
+        var grant=checkPermissions(service,credential,new PermissionScope(scope.organizationId(),null,List.of(scope.permissionCode())),token);
+        if(grant.getBody()==null||!(grant.getBody().get("data") instanceof Map<?,?> data))throw denied();
+        if("BUILDING".equals(data.get("organizationKind"))){
+            if(scope.complexId()==null)throw denied();
+            boolean allowed=Boolean.TRUE.equals(db.queryForObject("""
+                select exists(select 1 from member_complex_access a
+                  join organization_members om on om.id=a.organization_member_id and om.status='ACTIVE' and om.role='ADMIN'
+                  join complex_managements cm on cm.complex_id=a.complex_id and cm.organization_id=om.organization_id and cm.status='ACTIVE'
+                  join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                  where a.organization_member_id=? and om.organization_id=? and a.complex_id=?
+                    and a.status='ACTIVE' and a.access_scope='ADMIN')
+                """,Boolean.class,data.get("membershipId"),scope.organizationId(),scope.complexId()));
+            if(!allowed)throw denied();
+        }else if(!"FACTORY".equals(data.get("organizationKind"))||scope.complexId()!=null)throw denied();
+        var result=new LinkedHashMap<String,Object>();
+        data.forEach((k,v)->result.put((String)k,v));
+        result.put("complexId",scope.complexId());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
+    }
+
     public record AssetOperationScope(@NotNull @Positive Long organizationId,@Positive Long complexId,
         @NotBlank @Size(max=64) String operation){}
 
