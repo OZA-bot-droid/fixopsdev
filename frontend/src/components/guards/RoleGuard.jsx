@@ -1,6 +1,8 @@
 import { useAuth } from "../../features/member/AuthProvider";
 import {
   verifiedRoles,
+  isHousehold,
+  householdScope,
   canUseOrganizationFeature,
 } from "../../features/member/onboardingPolicy";
 import { Outlet } from "react-router-dom";
@@ -33,6 +35,8 @@ export default function RoleGuard({
       </Card>
     );
 
+  if (isHousehold(user) && !householdScope(user)) return <Card className="p-7"><Alert tone="error">세대 계정의 입주 권한을 확인할 수 없습니다.</Alert></Card>;
+
   if (activeOrganizationId == null)
     return (
       <Card className="grid gap-4 p-7">
@@ -41,13 +45,13 @@ export default function RoleGuard({
           있습니다.
         </Alert>
 
-        <LinkButton
+        {!isHousehold(user) && <LinkButton
           to="/organizations/join"
           variant="soft"
           className="justify-self-start"
         >
           조직 가입·초대 수락
-        </LinkButton>
+        </LinkButton>}
       </Card>
     );
 
@@ -112,9 +116,12 @@ export default function RoleGuard({
       );
   }
 
+  if (!canUseOrganizationFeature(user,{activeOrganizationId,activeRole,activeOrganizationKind,activeComplexId},{roles,buildingOnly}))
+    return <Card className="p-7"><Alert tone="error">이 업무에 접근할 권한이 없습니다.</Alert></Card>;
+
   return (
     <Outlet
-      key={`${activeOrganizationId}:${activeRole}:${requireComplex ? (activeComplexId ?? "none") : "organization"}`}
+      key={`${user?.id}:${user?.occupancyVersion ?? "personal"}:${activeOrganizationId}:${activeRole}:${requireComplex ? (activeComplexId ?? "none") : "organization"}`}
     />
   );
 }

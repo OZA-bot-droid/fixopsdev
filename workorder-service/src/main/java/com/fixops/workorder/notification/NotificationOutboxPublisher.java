@@ -38,7 +38,7 @@ public class NotificationOutboxPublisher {
                 rs.getObject("work_order_id",Long.class),rs.getLong("organization_id"),
                 rs.getObject("complex_id",Long.class),rs.getLong("location_id"),rs.getLong("reporter_member_id"),
                 rs.getObject("reporter_occupancy_version",Long.class),rs.getString("event_type"),
-                rs.getTimestamp("occurred_at").toInstant(),rs.getObject("assignment_history_id",Long.class),rs.getObject("assigned_technician_id",Long.class)));
+                rs.getTimestamp("occurred_at").toInstant(),rs.getObject("assignment_history_id",Long.class),rs.getObject("assigned_technician_id",Long.class),rs.getObject("reporter_home_location_id",Long.class)));
         for(var event:events){
             UUID claim=UUID.randomUUID();
             int claimed=db.update("""

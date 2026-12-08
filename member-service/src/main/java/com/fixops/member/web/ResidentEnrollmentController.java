@@ -12,6 +12,11 @@ import java.util.Map;
 @RestController
 @RequestMapping("/resident-enrollments")
 public class ResidentEnrollmentController {
+    @org.springframework.beans.factory.annotation.Value("${FIXOPS_HOUSEHOLD_AUTH_ENABLED:false}")
+    private boolean householdAuthEnabled;
+    private void requireLegacyEnrollment(){
+        if(householdAuthEnabled)throw new org.springframework.web.server.ResponseStatusException(HttpStatus.CONFLICT,"LEGACY_RESIDENT_ENROLLMENT_DISABLED");
+    }
     private final ResidentEnrollmentService service;
     public ResidentEnrollmentController(ResidentEnrollmentService service){this.service=service;}
     private long actor(JwtAuthenticationToken token){return Long.parseLong(token.getName());}
@@ -25,6 +30,7 @@ public class ResidentEnrollmentController {
     public record Redeem(@NotNull @Positive Long complexId,@NotBlank @Pattern(regexp="[0-9a-fA-F]{32}") String code){}
     @PostMapping("/redeem-code")
     public ResponseEntity<Map<String,Object>> redeem(@Valid @RequestBody Redeem req,JwtAuthenticationToken token){
+        requireLegacyEnrollment();
         var result=service.redeemRegistrationCode(actor(token),req.complexId(),req.code());
         if(!Boolean.TRUE.equals(result.get("verified")))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Api.ok(result));
@@ -42,11 +48,13 @@ public class ResidentEnrollmentController {
     }
     @PostMapping
     public ResponseEntity<Map<String,Object>> apply(@Valid @RequestBody Apply req,JwtAuthenticationToken token){
+        requireLegacyEnrollment();
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
             .body(Api.ok(service.start(actor(token),req.complexId(),req.buildingNo(),req.unitNo(),req.contact())));
     }
     @PostMapping("/{id}/verify")
     public Map<String,Object> verify(@PathVariable long id,@Valid @RequestBody Verify req,JwtAuthenticationToken token){
+        requireLegacyEnrollment();
         var result=service.verify(actor(token),id,req.code());
         if(!Boolean.TRUE.equals(result.get("verified")))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         return Api.ok(result);
@@ -61,6 +69,7 @@ public class ResidentEnrollmentController {
     }
     @PatchMapping("/{id}/decision")
     public Map<String,Object> decide(@PathVariable long id,@Valid @RequestBody Decision req,JwtAuthenticationToken token){
+        if(Boolean.TRUE.equals(req.approve()))requireLegacyEnrollment();
         return Api.ok(service.decide(actor(token),id,req.approve()));
     }
 }

@@ -7,7 +7,10 @@ import java.util.Map;
 
 record NotificationEvent(UUID eventId, Long reportId, Long workOrderId, Long organizationId, Long complexId,
                          Long locationId, Long reporterMemberId, Long reporterOccupancyVersion,
-                         String eventType, Instant occurredAt, Long assignmentHistoryId, Long assignedTechnicianId) {
+                         String eventType, Instant occurredAt, Long assignmentHistoryId, Long assignedTechnicianId, Long reporterHomeLocationId) {
+    NotificationEvent(UUID eventId,Long reportId,Long workOrderId,Long organizationId,Long complexId,Long locationId,Long reporterMemberId,Long reporterOccupancyVersion,String eventType,Instant occurredAt,Long assignmentHistoryId,Long assignedTechnicianId){
+        this(eventId,reportId,workOrderId,organizationId,complexId,locationId,reporterMemberId,reporterOccupancyVersion,eventType,occurredAt,assignmentHistoryId,assignedTechnicianId,null);
+    }
     NotificationEvent(UUID eventId,Long reportId,Long workOrderId,Long organizationId,Long complexId,Long locationId,Long reporterMemberId,Long reporterOccupancyVersion,String eventType,Instant occurredAt){
         this(eventId,reportId,workOrderId,organizationId,complexId,locationId,reporterMemberId,reporterOccupancyVersion,eventType,occurredAt,null,null);
     }
@@ -21,6 +24,9 @@ record NotificationEvent(UUID eventId, Long reportId, Long workOrderId, Long org
     }
     Map<String,Object> payload(){
         boolean assignment=assignmentHistoryId!=null;
+        boolean household=reporterOccupancyVersion!=null;
+        if(household ? !positive(reporterHomeLocationId) : reporterHomeLocationId!=null)
+            throw new IllegalArgumentException("Invalid reporter home scope");
         if(assignment ? (!positive(assignmentHistoryId)||!positive(assignedTechnicianId)||reportId!=null||!positive(workOrderId)||!"WORK_ORDER_ASSIGNED".equals(eventType)) : (assignedTechnicianId!=null||!positive(reportId)))
             throw new IllegalArgumentException("Invalid assignment scope");
         if(eventId==null||occurredAt==null||!positive(organizationId)
@@ -29,7 +35,8 @@ record NotificationEvent(UUID eventId, Long reportId, Long workOrderId, Long org
             throw new IllegalArgumentException("Invalid event scope");
         route();
         Map<String,Object> data=new LinkedHashMap<>();
-        data.put("schemaVersion",assignment?2:1);
+        data.put("schemaVersion",household?3:(assignment?2:1));
+        if(household)data.put("reporterHomeLocationId",reporterHomeLocationId);
         if(assignment){data.put("assignmentHistoryId",assignmentHistoryId);data.put("assignedTechnicianId",assignedTechnicianId);}
         data.put("eventId",eventId.toString());
         data.put("reportId",reportId);

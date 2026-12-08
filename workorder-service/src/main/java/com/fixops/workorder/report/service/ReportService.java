@@ -69,7 +69,7 @@ public class ReportService {
         validateCreateReport(reportSaveDTO, userId);
 
         Report report = reportSaveDTO.toEntity(userId);
-        report.bindOccupancy(decision.occupancyVersion());
+        report.bindOccupancy(decision.occupancyVersion(),decision.homeLocationId());
 
         Report saved = reportRepository.save(report);
 

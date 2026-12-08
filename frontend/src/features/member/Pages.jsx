@@ -73,6 +73,8 @@ function AuthShell({ title, description, children }) {
 export function LoginPage() {
   const { signIn, loggedIn, loading, signingIn, user } = useAuth();
   const intent = onboardingIntent(useLocation().search);
+  const [mode, setMode] = useState("personal");
+  const [loginId, setLoginId] = useState("");
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
     [error, setError] = useState(""),
@@ -109,7 +111,7 @@ export function LoginPage() {
           setError("");
 
           try {
-            await signIn(email, password);
+            await signIn(mode === "household" ? {loginId: loginId.trim().toLowerCase()} : email, password);
           } catch (e) {
             setError(explain(e));
           } finally {
@@ -117,7 +119,10 @@ export function LoginPage() {
           }
         }}
       >
-        <Field
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label="로그인 유형">
+          {["personal","household"].map(value => <Button key={value} type="button" variant={mode===value?"primary":"secondary"} aria-pressed={mode===value} disabled={submitting||signingIn} onClick={()=>{setMode(value);setPassword("");setError("");}}>{value==="personal"?"개인 계정":"세대 계정"}</Button>)}
+        </div>
+        {mode === "household" ? <Field label="세대 로그인 ID" type="text" autoComplete="username" placeholder="hh-xxxxxxxx" required maxLength={100} value={loginId} onChange={e=>setLoginId(e.target.value)} /> : <Field
           label="이메일 주소"
           type="email"
           autoComplete="email"
@@ -125,7 +130,7 @@ export function LoginPage() {
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-        />
+        />}
         <Field
           label="비밀번호"
           type="password"
@@ -144,6 +149,7 @@ export function LoginPage() {
           >
             {submitting || signingIn ? "로그인 중…" : "로그인"}
           </Button>
+          {mode === "personal" ? <>
           <p className="text-center text-[13px]">
             계정이 없으신가요?{" "}
             <Link
@@ -160,6 +166,7 @@ export function LoginPage() {
             비밀번호를 잊으셨나요?
           </Link>
           <Link to="/forgot-email" className="text-center text-xs text-fixops-muted">이메일을 잊으셨나요?</Link>
+          </> : <p className="text-center text-xs text-fixops-muted">세대 ID 또는 비밀번호는 관리사무소에 문의해 주세요.</p>}
           <Link to="/household/activate" className="text-center text-sm text-fixops-primary">세대 계정 활성화</Link>
         </div>
       </form>
@@ -176,7 +183,7 @@ export function SignupPage() {
     [error, setError] = useState(""),
     [pending, setPending] = useState(false);
   return (
-    <AuthShell title="FixOps 시작하기" description="조직 운영자 또는 기존 조직 구성원으로 시작하세요.">
+    <AuthShell title="FixOps 시작하기" description="조직 운영자 또는 직원·기술자는 개인 계정을, 아파트 입주민은 관리사무소에서 발급한 세대 계정을 이용하세요.">
       <form
         className="grid gap-5"
         onSubmit={async (e) => {
@@ -200,11 +207,12 @@ export function SignupPage() {
         }}
       >
         <div className="grid gap-3">
+          <LinkButton to="/household/activate" variant="secondary">아파트 입주민 · 세대 계정 활성화</LinkButton>
           <Button type="button" variant={intent === "organization" || intent === "invitation" ? "primary" : "secondary"} onClick={() => setIntent("organization")}>새로운 조직 개설</Button>
           <Button type="button" variant={intent === "member" || intent === "resident" ? "primary" : "secondary"} onClick={() => setIntent("member")}>기존 조직 이용하기</Button>
           {(intent === "member" || intent === "resident") && <Field label="이용 방법" as="select" value={intent} onChange={e => setIntent(e.target.value)}>
             <option value="member">직원·기술자 초대 수락</option>
-            <option value="resident">입주민 등록 (기존 방식)</option>
+            <option value="resident">기존 개인 입주민 등록 (전환 전용)</option>
           </Field>}
           <p className="text-xs text-fixops-muted">{intent === "organization" || intent === "invitation" ? "이메일 인증 후 조직 개설을 신청하거나 플랫폼 개설 초대를 수락하세요." : "조직 관리자에게 초대 또는 등록 정보를 받은 후 이용하세요."} 이용 목적은 권한을 부여하지 않습니다.</p>
         </div>
@@ -266,7 +274,7 @@ export function HouseholdActivationPage() {
   const [done,setDone]=useState(false);
   const [error,setError]=useState("");
   return <AuthShell title="세대 계정 활성화" description="관리사무소에서 전달받은 로그인 ID와 활성화 코드를 입력하세요.">
-    {done ? <Alert tone="success">비밀번호 설정이 완료되었습니다. 세대 로그인은 서비스 준비 완료 후 이용할 수 있습니다.</Alert> :
+    {done ? <Alert tone="success">비밀번호 설정이 완료되었습니다. 세대 로그인 기능이 활성화된 환경에서 로그인할 수 있습니다.</Alert> :
     <form className="grid gap-4" onSubmit={async e=>{
       e.preventDefault();if(busy)return;
       if(password!==confirm){setError("비밀번호가 일치하지 않습니다.");return;}

@@ -68,7 +68,8 @@ public class AuthController {
             @CookieValue(name = RefreshCookieSupport.COOKIE_NAME, required = false) String refreshToken,
             JwtAuthenticationToken user) {
         requireCookie(refreshToken);
-        auth.logout(Long.valueOf(user.getName()), sid(user), refreshToken);
+        if(isHousehold(user))auth.logoutHousehold(Long.valueOf(user.getName()),sid(user),occupancy(user),refreshToken);
+        else auth.logout(Long.valueOf(user.getName()), sid(user), refreshToken);
         return cleared(Map.of("loggedOut", true));
     }
 
@@ -83,7 +84,7 @@ public class AuthController {
 
     @GetMapping("/me")
     public Map<String, Object> me(JwtAuthenticationToken user) {
-        return Api.ok(auth.currentMember(Long.parseLong(user.getName())));
+        return Api.ok(isHousehold(user)?auth.currentHousehold(Long.parseLong(user.getName()),sid(user),occupancy(user)):auth.currentMember(Long.parseLong(user.getName())));
     }
 
     public record ProfileUpdate(@NotBlank @Size(max = 100) String name) {}
@@ -114,6 +115,16 @@ public class AuthController {
         // 명시적인 브라우저 쿠키 초기화 API. 서버 세션 종료는 보장하지 않는다.
         // 일반 프론트 재로그인 경로에서는 다른 탭의 쿠키 보호를 위해 호출하지 않는다.
         return cleared(Map.of("cookieCleared", true));
+    }
+
+    private boolean isHousehold(JwtAuthenticationToken user){
+        return "HOUSEHOLD".equals(user.getToken().getClaims().get("account_type"));
+    }
+    private long occupancy(JwtAuthenticationToken user){
+        Object raw=user.getToken().getClaims().get("occupancy_version");
+        if(!(raw instanceof Integer||raw instanceof Long)||((Number)raw).longValue()<=0)
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION");
+        return ((Number)raw).longValue();
     }
 
     private UUID sid(JwtAuthenticationToken user) {

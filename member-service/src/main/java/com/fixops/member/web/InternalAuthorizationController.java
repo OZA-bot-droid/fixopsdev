@@ -16,6 +16,8 @@ import java.util.*;
 @RequestMapping("/internal/authorization")
 public class InternalAuthorizationController {
     private final JdbcTemplate db;
+    @org.springframework.beans.factory.annotation.Value("${FIXOPS_HOUSEHOLD_AUTH_ENABLED:false}")
+    private boolean HOUSEHOLD_AUTHORIZATION_ENABLED=false;
     @org.springframework.beans.factory.annotation.Autowired
     private com.fixops.member.service.HouseholdAuthorizationService households;
     @org.springframework.beans.factory.annotation.Autowired
@@ -29,7 +31,7 @@ public class InternalAuthorizationController {
         this.db=db;this.keys=Map.of("asset",asset,"workorder",workorder,"inventory",inventory,"ai",ai);
     }
     private Map<String,Object> householdDecision(String service,long member,Scope scope,JwtAuthenticationToken token){
-        if(!Set.of("asset","workorder","ai").contains(service))throw denied();
+        if(!Set.of("asset","workorder").contains(service))throw denied();
         Object raw=token.getToken().getClaims().get("occupancy_version");
         if(!(raw instanceof Integer || raw instanceof Long))throw denied();
         long version=((Number)raw).longValue();
@@ -43,7 +45,12 @@ public class InternalAuthorizationController {
         var h="workorder".equals(service)
             ? households.requireReportTarget(member,sid,version,scope.organizationId(),scope.complexId(),scope.locationId(),assetUnits)
             : households.requireResource(member,sid,version,scope.organizationId(),scope.complexId(),scope.locationId());
-        return Api.ok(Map.of("memberId",member,"membershipId",h.membershipId(),"organizationId",h.organizationId(),"organizationKind","BUILDING","role","USER","allowed",true,"accountType","HOUSEHOLD","occupancyVersion",h.occupancyVersion(),"complexId",h.complexId(),"locationId",scope.locationId()));
+        return Api.ok(Map.ofEntries(
+            Map.entry("memberId",member),Map.entry("membershipId",h.membershipId()),
+            Map.entry("organizationId",h.organizationId()),Map.entry("organizationKind","BUILDING"),
+            Map.entry("role","USER"),Map.entry("allowed",true),Map.entry("accountType","HOUSEHOLD"),
+            Map.entry("occupancyVersion",h.occupancyVersion()),Map.entry("complexId",h.complexId()),
+            Map.entry("locationId",scope.locationId()),Map.entry("homeLocationId",h.locationId())));
     }
     public record Scope(@NotNull @Positive Long organizationId,@Positive Long complexId,@Positive Long locationId){}
     private ResponseStatusException denied(){return new ResponseStatusException(HttpStatus.FORBIDDEN,"ORG_ACCESS_DENIED");}
@@ -57,8 +64,9 @@ public class InternalAuthorizationController {
         long member=Long.parseLong(token.getName());
         Object accountType=token.getToken().getClaims().getOrDefault("account_type","PERSONAL");
         if("HOUSEHOLD".equals(accountType)) {
-            // Release gate remains closed until callers and public session guard are integrated.
-            throw denied();
+            // Release gate stays closed until all public admission controls are ready.
+            if(!HOUSEHOLD_AUTHORIZATION_ENABLED)throw denied();
+            return householdDecision(service,member,scope,token);
         }
         if(!"PERSONAL".equals(accountType)||token.getToken().hasClaim("occupancy_version"))throw denied();
         var rows=db.queryForList("""

@@ -14,6 +14,9 @@ import reactor.core.publisher.Mono;
 public class SessionAuthorizationManager implements ReactiveAuthorizationManager<AuthorizationContext> {
     static final String SESSION_ERROR = SessionAuthorizationManager.class.getName() + ".error";
     private final SessionValidator sessions;
+    // Release gate remains closed until authentication endpoints and downstream checks are verified.
+    @org.springframework.beans.factory.annotation.Value("${FIXOPS_HOUSEHOLD_AUTH_ENABLED:false}")
+    private boolean HOUSEHOLD_ADMISSION_ENABLED=false;
     public SessionAuthorizationManager(SessionValidator sessions) { this.sessions = sessions; }
 
     @Override
@@ -22,7 +25,13 @@ public class SessionAuthorizationManager implements ReactiveAuthorizationManager
                 .flatMap(auth -> {
                     if (!(auth.getPrincipal() instanceof Jwt jwt))
                         return Mono.just(denied(context, "UNAUTHENTICATED"));
-                    return Mono.defer(() -> sessions.isActive(jwt))
+                    return Mono.defer(() -> {
+                        if("HOUSEHOLD".equals(jwt.getClaims().get("account_type"))){
+                            if(!HOUSEHOLD_ADMISSION_ENABLED || !HouseholdRoutePolicy.allows(context.getExchange().getRequest().getMethod(),context.getExchange().getRequest().getURI().getRawPath()))return Mono.just(false);
+                            return sessions.isHouseholdActive(jwt);
+                        }
+                        return sessions.isActive(jwt);
+                    })
                             .map(active -> active ? (AuthorizationResult) new AuthorizationDecision(true)
                                     : denied(context, "SESSION_NOT_ACTIVE"))
                             // Redis 장애와 정상적인 Key 부재를 구분한다. 어떤 경우에도 업무 서비스로 전달하지 않는다.

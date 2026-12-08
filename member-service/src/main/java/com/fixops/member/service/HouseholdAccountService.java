@@ -56,16 +56,50 @@ public class HouseholdAccountService {
             """,org,complex,size,(long)page*size);
     }
     @Transactional
+    public Map<String,Object> search(long actor,long org,long complex,int page,int size,String query,String state){
+        scope(actor,org,complex);
+        if(page<0||size<1||size>100||query==null||query.length()>100||state==null||
+           !Set.of("ALL","VACANT","PENDING_ACTIVATION","ACTIVE").contains(state))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
+        String q=query.strip().toLowerCase(Locale.ROOT);
+        String filter="""
+            from household_accounts h join members m on m.id=h.member_id
+            where h.organization_id=? and h.complex_id=?
+              and (?='ALL' or h.occupancy_status=?)
+              and (?='' or strpos(lower(coalesce(h.building_no,'')||' '||coalesce(h.unit_no,'')||' '||m.login_id),?)>0)
+            """;
+        Long total=db.queryForObject("select count(*) "+filter,Long.class,org,complex,state,state,q,q);
+        var items=db.queryForList("""
+            select h.member_id,h.location_id,h.building_no,h.unit_no,m.login_id,h.occupancy_status,h.occupancy_version,
+              (select ac.expires_at from household_activation_codes ac where ac.member_id=h.member_id
+                and ac.occupancy_version=h.occupancy_version and ac.consumed_at is null) as activation_expires_at
+            """+filter+"""
+            order by case when h.building_no ~ '^[0-9]+$' then length(ltrim(h.building_no,'0')) end nulls last,
+              case when h.building_no ~ '^[0-9]+$' then ltrim(h.building_no,'0') end nulls last,h.building_no,
+              case when h.unit_no ~ '^[0-9]+$' then length(ltrim(h.unit_no,'0')) end nulls last,
+              case when h.unit_no ~ '^[0-9]+$' then ltrim(h.unit_no,'0') end nulls last,h.unit_no,h.location_id
+            limit ? offset ?
+            """,org,complex,state,state,q,q,size,(long)page*size);
+        var counts=db.queryForMap("""
+            select count(*) as total,count(*) filter(where occupancy_status='VACANT') as vacant,
+                count(*) filter(where occupancy_status='PENDING_ACTIVATION') as pending,
+                count(*) filter(where occupancy_status='ACTIVE') as active
+            from household_accounts where organization_id=? and complex_id=?
+            """,org,complex);
+        return Map.of("items",items,"total",total,"summary",counts,"page",page,"size",size);
+    }
+
+    @Transactional
     public Map<String,Object> generate(long actor,long org,long complex){
         scope(actor,org,complex);
         var units=asset.directUnits(org,complex);
         if(units.isEmpty())throw conflict();
-        int created=0,skipped=0;
+        int created=0,skipped=0,legacyBlocked=0;
         for(var u:units){
             long location=u.locationId();
             if(exists("select exists(select 1 from household_accounts where location_id=? and (organization_id<>? or complex_id<>?))",location,org,complex))throw conflict();
             if(exists("select exists(select 1 from household_accounts where location_id=?)",location)){skipped++;continue;}
-            if(exists("select exists(select 1 from resident_units where location_id=? and status='ACTIVE')",location))throw conflict();
+            if(exists("select exists(select 1 from resident_units where location_id=? and status='ACTIVE')",location)){legacyBlocked++;continue;}
             String login="hh-"+org+"-"+complex+"-"+location;
             Long member=db.queryForObject("""
                 insert into members(email,password_hash,display_name,email_verified,platform_admin,account_type,login_id,must_change_password)
@@ -79,7 +113,7 @@ public class HouseholdAccountService {
             created++;
         }
         audit(actor,org,complex,"HOUSEHOLD_GENERATE");
-        return Map.of("totalUnits",units.size(),"created",created,"skipped",skipped);
+        return Map.of("totalUnits",units.size(),"created",created,"skipped",skipped,"legacyBlocked",legacyBlocked);
     }
     @Transactional
     public Map<String,Object> issue(long actor,long org,long complex,long member){

@@ -20,7 +20,7 @@ class NotificationEventConsumerTest {
         p.setMessageId(id);p.setContentType("application/json");p.setDeliveryTag(7);
         p.setReceivedExchange("fixops.events");p.setReceivedRoutingKey("workorder.reported");
         String body="""
-            {"schemaVersion":%d,"eventId":"%s","reportId":1,"workOrderId":null,"organizationId":2,"complexId":3,"locationId":4,"reporterMemberId":5,"reporterOccupancyVersion":2,"eventType":"WORK_ORDER_REPORTED","occurredAt":"2026-12-08T00:00:00Z"}
+            {"schemaVersion":%d,"eventId":"%s","reportId":1,"workOrderId":null,"organizationId":2,"complexId":3,"locationId":4,"reporterMemberId":5,"reporterOccupancyVersion":null,"eventType":"WORK_ORDER_REPORTED","occurredAt":"2026-12-08T00:00:00Z"}
             """.formatted(version,id);
         return new Message(body.getBytes(java.nio.charset.StandardCharsets.UTF_8),p);
     }
@@ -28,7 +28,7 @@ class NotificationEventConsumerTest {
         when(ingress.receiveBroker(any())).thenReturn("ACCEPTED");
         consumer.receive(message(1),channel);
         var order=inOrder(ingress,channel);
-        order.verify(ingress).receiveBroker(argThat(e->e.reporterOccupancyVersion()==2L));
+        order.verify(ingress).receiveBroker(argThat(e->e.reporterOccupancyVersion()==null));
         order.verify(channel).basicAck(7,false);
     }
     @Test void invalidVersionNeverReachesIngress() throws Exception{

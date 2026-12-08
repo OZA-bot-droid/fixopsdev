@@ -1,6 +1,6 @@
 import NotificationBell from "./NotificationBell";
 import { ToastProvider } from "../ui/ToastProvider";
-import { canSeeNavigation } from "../../features/member/onboardingPolicy";
+import { canSeeNavigation, isHousehold } from "../../features/member/onboardingPolicy";
 import {
   OnboardingAccessProvider,
   useOnboardingAccess,
@@ -62,12 +62,14 @@ function LayoutContent() {
     activeMembershipId,
     activeComplexId,
     activeOrganizationKind,
+    activeOrganizationName,
+    complexes,
   } = useOrganization();
   const visibleNav = nav.filter((item) =>
     canSeeNavigation(
       user,
       item,
-      { activeRole, activeOrganizationId, activeOrganizationKind },
+      { activeRole, activeOrganizationId, activeOrganizationKind, activeComplexId },
       applications,
     ),
   );
@@ -87,7 +89,7 @@ function LayoutContent() {
         visibleNav={visibleNav}
         user={user}
         roleLabel={
-          roleLabels[activeRole] ||
+          (isHousehold(user) ? "세대 사용자" : roleLabels[activeRole]) ||
           (user?.platformAdmin ? "플랫폼 관리자" : "조직 미선택")
         }
         signOut={signOut}
@@ -120,7 +122,7 @@ function LayoutContent() {
             />
           </div>
           <div className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center xl:justify-end">
-            {user?.platformAdmin !== true && (
+            {isHousehold(user) ? <div className="flex flex-wrap gap-2 text-sm" aria-label="고정 세대 소속"><span className="rounded-lg border border-fixops-border px-3 py-2">{activeOrganizationName || "소속 조직"}</span><span className="rounded-lg border border-fixops-border px-3 py-2">{complexes[0]?.name || "소속 단지"}</span></div> : user?.platformAdmin !== true && (
               <>
                 <OrganizationSelector />
                 <ComplexSelector />
@@ -131,15 +133,15 @@ function LayoutContent() {
                 name="shield"
                 className="h-4 w-4 text-fixops-primary"
               />
-              {roleLabels[activeRole] ||
+              {(isHousehold(user) ? "세대 사용자" : roleLabels[activeRole]) ||
                 (user?.platformAdmin ? "플랫폼 관리자" : "조직 미선택")}
             </span>
           </div>
         </header>
         <main className="fixops-page mx-auto max-w-[1480px] px-5 py-10 lg:px-11">
-          <ToastProvider key={String(user?.id ?? "none") + ":" + `${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}>
+          <ToastProvider key={`${user?.id ?? "none"}:${user?.accountType ?? "PERSONAL"}:${user?.occupancyVersion ?? "none"}:` + ":" + `${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}>
             <Outlet
-              key={`${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}
+              key={`${user?.id ?? "none"}:${user?.accountType ?? "PERSONAL"}:${user?.occupancyVersion ?? "none"}:${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}
             />
           </ToastProvider>
         </main>

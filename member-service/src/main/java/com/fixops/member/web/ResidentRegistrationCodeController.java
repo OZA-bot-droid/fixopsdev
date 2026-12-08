@@ -12,6 +12,11 @@ import java.util.Map;
 @RestController
 @RequestMapping("/complexes/{complexId}/resident-registration-codes")
 public class ResidentRegistrationCodeController {
+    @org.springframework.beans.factory.annotation.Value("${FIXOPS_HOUSEHOLD_AUTH_ENABLED:false}")
+    private boolean householdAuthEnabled;
+    private void requireLegacyEnrollment(){
+        if(householdAuthEnabled)throw new org.springframework.web.server.ResponseStatusException(HttpStatus.CONFLICT,"LEGACY_RESIDENT_ENROLLMENT_DISABLED");
+    }
     private final ResidentEnrollmentService service;
     public ResidentRegistrationCodeController(ResidentEnrollmentService service){this.service=service;}
     private long actor(JwtAuthenticationToken token){return Long.parseLong(token.getName());}
@@ -24,6 +29,7 @@ public class ResidentRegistrationCodeController {
     }
     @PostMapping
     public ResponseEntity<Map<String,Object>> issue(@PathVariable long complexId,@Valid @RequestBody Issue req,JwtAuthenticationToken token){
+        requireLegacyEnrollment();
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(Api.ok(service.issueRegistrationCode(actor(token),complexId,req.rosterEntryId())));
     }
     @DeleteMapping("/{codeId}")

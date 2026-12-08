@@ -1,11 +1,13 @@
-import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "../features/member/AuthProvider";
 import { OrganizationProvider } from "../features/member/OrganizationProvider";
+import { isHousehold, householdScope } from "../features/member/onboardingPolicy";
 import RoleGuard from "../components/guards/RoleGuard";
 import OnboardingGuard from "../components/guards/OnboardingGuard";
 import MyApplicationsPage from "../features/member/MyApplicationsPage";
 import OrganizationJoinPage from "../features/member/OrganizationJoinPage";
 import MemberManagementPage from "../features/member/MemberManagementPage";
+import HouseholdManagementPage from "../features/member/HouseholdManagementPage";
 import AuditLogPage from "../features/member/AuditLogPage";
 import LocationManagementPage from "../features/asset/LocationManagementPage";
 import InventoryPage from "../features/inventory/InventoryPage";
@@ -101,7 +103,13 @@ function AuthLifecycleGate({ children }) {
 
 function Protected({ children, platform = false, verified = false }) {
   const { user, loggedIn } = useAuth();
+  const { pathname } = useLocation();
   if (!loggedIn || !user) return <Navigate to="/login" replace />;
+  if (isHousehold(user)) {
+    if (platform || !householdScope(user)) return <div role="alert" className="p-8">세대 계정 권한을 확인할 수 없습니다. 관리사무소에 문의해 주세요.</div>;
+    if (!["/member","/workorder","/booking"].includes(pathname.replace(/\/+$/, "") || "/")) return <Navigate to="/member" replace />;
+    return children;
+  }
   if (platform && !user.platformAdmin) return <Navigate to="/member" replace />;
   if (verified && user.emailVerified !== true)
     return <Navigate to="/email-verification" replace />;
@@ -200,6 +208,7 @@ export default function App() {
                     path="/complexes/access"
                     element={<ComplexAccessPage />}
                   />
+                  <Route path="/households/manage" element={<HouseholdManagementPage />} />
                   <Route path="/roster" element={<RosterManagementPage />} />
                   <Route
                     path="/residents/registration-codes"

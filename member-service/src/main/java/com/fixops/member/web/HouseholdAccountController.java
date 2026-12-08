@@ -20,6 +20,12 @@ public class HouseholdAccountController {
         if(page<0||size<1||size>100)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         return response(service.list(actor(token),org,complex,page,size));
     }
+    @GetMapping("/search")
+    public ResponseEntity<Map<String,Object>> search(@PathVariable long org,@PathVariable long complex,
+        @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,
+        @RequestParam(defaultValue="") String q,@RequestParam(defaultValue="ALL") String status,JwtAuthenticationToken token){
+        return response(service.search(actor(token),org,complex,page,size,q,status));
+    }
     @PostMapping("/generate")
     public ResponseEntity<Map<String,Object>> generate(@PathVariable long org,@PathVariable long complex,JwtAuthenticationToken token){return response(service.generate(actor(token),org,complex));}
     @PostMapping("/{member}/reset")

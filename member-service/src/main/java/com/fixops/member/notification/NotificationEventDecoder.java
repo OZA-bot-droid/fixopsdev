@@ -21,8 +21,11 @@ final class NotificationEventDecoder {
             if(!n.get("schemaVersion").isIntegralNumber()||!n.get("schemaVersion").canConvertToInt()
                  )throw new IllegalArgumentException("Unsupported schema");
             int version=n.get("schemaVersion").intValue();
-            if(version!=1&&version!=2)throw new IllegalArgumentException("Unsupported schema");
-            if(version==1&&n.size()!=FIELDS.size()||version==2&&(n.size()!=FIELDS.size()+2||!n.has("assignmentHistoryId")||!n.has("assignedTechnicianId")))throw new IllegalArgumentException("Invalid event fields");
+            if(version!=1&&version!=2&&version!=3)throw new IllegalArgumentException("Unsupported schema");
+            boolean assignment=version==2||(version==3&&n.get("reportId").isNull());
+            int expected=FIELDS.size()+(assignment?2:0)+(version==3?1:0);
+            if(n.size()!=expected||(assignment&&(!n.has("assignmentHistoryId")||!n.has("assignedTechnicianId")))
+                ||(version==3&&!n.has("reporterHomeLocationId")))throw new IllegalArgumentException("Invalid event fields");
             UUID id=UUID.fromString(string(n,"eventId"));
             if(!id.toString().equals(message.getMessageProperties().getMessageId()))throw new IllegalArgumentException("Message identity mismatch");
             String type=string(n,"eventType");
@@ -38,12 +41,14 @@ final class NotificationEventDecoder {
                 &&!(NotificationMessagingTopology.RETURN.equals(exchange)&&NotificationMessagingTopology.RETURN_KEY.equals(routing)))
                 throw new IllegalArgumentException("Unexpected route");
             Long complex=number(n,"complexId",true), occupancy=number(n,"reporterOccupancyVersion",true);
-            if(occupancy!=null&&complex==null)throw new IllegalArgumentException("Missing complex");
-            Long report=number(n,"reportId",version==2),work=number(n,"workOrderId",version==1);
-            if(version==2&&(report!=null||!"WORK_ORDER_ASSIGNED".equals(type)))throw new IllegalArgumentException("Invalid assignment event");
+            if(version==3?(occupancy==null||complex==null):occupancy!=null)
+                throw new IllegalArgumentException("Invalid household schema");
+            Long home=version==3?number(n,"reporterHomeLocationId",false):null;
+            Long report=number(n,"reportId",assignment),work=number(n,"workOrderId",!assignment);
+            if(assignment&&(report!=null||!"WORK_ORDER_ASSIGNED".equals(type)))throw new IllegalArgumentException("Invalid assignment event");
             return new NotificationIngressService.Event(id,report,work,
                 number(n,"organizationId",false),complex,number(n,"locationId",false),
-                number(n,"reporterMemberId",false),occupancy,type,Instant.parse(string(n,"occurredAt")),version==2?number(n,"assignmentHistoryId",false):null,version==2?number(n,"assignedTechnicianId",false):null);
+                number(n,"reporterMemberId",false),occupancy,type,Instant.parse(string(n,"occurredAt")),assignment?number(n,"assignmentHistoryId",false):null,assignment?number(n,"assignedTechnicianId",false):null,home);
         }catch(Exception ex){throw new IllegalArgumentException("Invalid notification event",ex);}
     }
     private static String string(JsonNode node,String key){

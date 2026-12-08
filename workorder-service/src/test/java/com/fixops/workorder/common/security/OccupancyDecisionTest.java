@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class OccupancyDecisionTest {
  @Test void currentOccupantCannotOwnPreviousOrUnversionedReport(){
-  var d=new AuthorizationDecision(1L,2L,3L,MemberRole.USER,true,"HOUSEHOLD",2L);
+  var d=new AuthorizationDecision(1L,2L,3L,MemberRole.USER,true,"HOUSEHOLD",2L,4L,5L,7L);
   assertTrue(d.ownsOccupancy(2L));assertFalse(d.ownsOccupancy(1L));assertFalse(d.ownsOccupancy(null));
  }
  @Test void personalAndMalformedScopesFailClosed(){
@@ -16,7 +16,7 @@ class OccupancyDecisionTest {
   assertFalse(new AuthorizationDecision(1L,2L,3L,MemberRole.ADMIN,true,"HOUSEHOLD",1L).validOccupancy());
  }
  @Test void householdDecisionMustEchoExactRequestedResource(){
-  var d=new AuthorizationDecision(1L,2L,3L,MemberRole.USER,true,"HOUSEHOLD",2L,4L,5L);
+  var d=new AuthorizationDecision(1L,2L,3L,MemberRole.USER,true,"HOUSEHOLD",2L,4L,5L,7L);
   assertTrue(d.matchesResource(new AuthorizationScope(3L,4L,5L)));
   assertFalse(d.matchesResource(new AuthorizationScope(3L,4L,6L)));
   assertFalse(d.matchesResource(new AuthorizationScope(3L,4L,null)));
