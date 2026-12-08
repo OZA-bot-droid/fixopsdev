@@ -27,7 +27,7 @@ public class NotificationIngressService {
             INSERT INTO notification_event_receipts(event_id) VALUES (?) ON CONFLICT DO NOTHING
             """,e.eventId());
         if(inserted==0)return "ACCEPTED";
-        // Report-linked personal reporter only. No inferred technician or administrator recipient.
+        // Report-linked personal reporter; administrator fan-out is evaluated independently.
         // Verify current membership and verified resident UNIT for building users.
         var recipients=db.queryForList("""
             select om.id,om.role,om.member_id from organization_members om
@@ -52,6 +52,7 @@ public class NotificationIngressService {
                 """,e.eventId(),r.get("id"),r.get("role"),e.complexId(),e.locationId(),e.eventType(),e.reportId());
             if(changed>0)signals.publishEvent(new NotificationSignals.Changed(e.reporterMemberId()));
         }
+        notifyAdministrators(e);
         return "ACCEPTED";
     }
     private String receiveHousehold(Event e){
@@ -77,6 +78,32 @@ public class NotificationIngressService {
                 """,e.eventId(),r.get("id"),e.complexId(),e.locationId(),e.eventType(),e.reportId(),e.reporterOccupancyVersion());
             // No member-only Pub/Sub signal for household until the versioned wait path exists.
         }
+        notifyAdministrators(e);
         return "ACCEPTED";
+    }
+    private void notifyAdministrators(Event e){
+        if(!"WORK_ORDER_REPORTED".equals(e.eventType()))return;
+        // Staff receive facility work events, independent of reporter occupancy.
+        // Match the personal inbox view's live organization/complex policy.
+        var recipients=db.queryForList("""
+            select om.id,om.member_id from organization_members om
+            join organizations o on o.id=om.organization_id and o.status='ACTIVE'
+            join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified=true
+            where om.organization_id=? and om.status='ACTIVE' and om.role='ADMIN'
+            and ((o.kind='FACTORY' and cast(? as bigint) is null) or
+              (o.kind='BUILDING' and exists(
+                select 1 from member_complex_access a
+                join complex_managements cm on cm.complex_id=a.complex_id and cm.organization_id=om.organization_id and cm.status='ACTIVE'
+                join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                where a.organization_member_id=om.id and a.complex_id=? and a.status='ACTIVE' and a.access_scope='ADMIN'
+              )))
+            """,e.organizationId(),e.complexId(),e.complexId());
+        for(var r:recipients){
+            int changed=db.update("""
+                insert into member_notifications(event_id,recipient_membership_id,recipient_role,complex_id,location_id,event_type,resource_id)
+                values (?,?,'ADMIN',?,?,?,?) on conflict(event_id,recipient_membership_id) do nothing
+                """,e.eventId(),r.get("id"),e.complexId(),e.locationId(),e.eventType(),e.reportId());
+            if(changed>0)signals.publishEvent(new NotificationSignals.Changed(((Number)r.get("member_id")).longValue()));
+        }
     }
 }
