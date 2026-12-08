@@ -11,7 +11,7 @@ BEGIN
   FOREACH t IN ARRAY ARRAY['resident_units','resident_enrollments','resident_registration_codes','resident_registration_attempts','direct_resident_applications'] LOOP
     IF to_regclass('public.' || t) IS NOT NULL THEN RAISE EXCEPTION 'Legacy relation exists: %',t; END IF;
   END LOOP;
-  FOREACH t IN ARRAY ARRAY['resident_rosters','roster_entries','roster_import_jobs','roster_staging_rows','household_accounts','household_occupancies','household_activation_codes','auth_sessions','verification_challenges','member_phone_contacts','email_find_challenges','member_notifications','notification_event_receipts','visible_member_notifications','visible_member_notifications_personal'] LOOP
+  FOREACH t IN ARRAY ARRAY['resident_rosters','roster_entries','roster_import_jobs','roster_staging_rows','household_accounts','household_occupancies','household_occupancy_profiles','household_activation_codes','auth_sessions','verification_challenges','member_phone_contacts','email_find_challenges','member_notifications','notification_event_receipts','visible_member_notifications','visible_member_notifications_personal'] LOOP
     IF to_regclass('public.' || t) IS NULL THEN RAISE EXCEPTION 'Required relation missing: %',t; END IF;
   END LOOP;
   INSERT INTO members(email,password_hash,display_name,email_verified) VALUES ('admin@example.invalid','fixture','Admin',true) RETURNING id INTO admin_id;
@@ -176,4 +176,61 @@ BEGIN
     RAISE EXCEPTION 'Optional manual profile was not stored';
   END IF;
   RAISE NOTICE 'PASS: occupancy profile scope, source, immutability and purge assertions';
+END $$;
+
+-- Phase 6.7h: explicit MANUAL -> ROSTER conversion and transaction rollback.
+-- The previous block leaves occupancy 3 in PENDING_ACTIVATION with a MANUAL profile.
+DO $$
+DECLARE
+  v_member bigint; v_org bigint; v_complex bigint; v_admin bigint; v_entry bigint;
+  v_created_at timestamptz;
+BEGIN
+  SELECT member_id,organization_id,complex_id INTO STRICT v_member,v_org,v_complex
+    FROM household_accounts WHERE location_id=101001;
+  SELECT id INTO STRICT v_admin FROM members WHERE email='admin@example.invalid';
+  SELECT e.id INTO STRICT v_entry FROM roster_entries e JOIN resident_rosters r ON r.id=e.roster_id
+    WHERE r.organization_id=v_org AND r.complex_id=v_complex AND e.contact_lookup_hmac='v27-match';
+  SELECT created_at INTO STRICT v_created_at FROM household_occupancy_profiles
+    WHERE member_id=v_member AND occupancy_version=3 AND profile_source='MANUAL';
+  -- A failing operation within a subtransaction must not leave the profile replaced.
+  BEGIN
+    UPDATE household_occupancy_profiles SET profile_source='ROSTER',roster_entry_id=v_entry,
+      name_ciphertext='fixture-roster-name',contact_ciphertext='fixture-roster-contact',updated_at=now()
+      WHERE member_id=v_member AND occupancy_version=3 AND profile_source='MANUAL';
+    IF NOT FOUND THEN RAISE EXCEPTION 'Fixture conversion update missing'; END IF;
+    RAISE EXCEPTION 'Expected rollback sentinel' USING ERRCODE='P0002';
+  EXCEPTION WHEN no_data_found THEN NULL; END;
+  IF NOT EXISTS(SELECT 1 FROM household_occupancy_profiles WHERE member_id=v_member AND occupancy_version=3
+    AND profile_source='MANUAL' AND roster_entry_id IS NULL AND name_ciphertext='fixture-manual-name') THEN
+    RAISE EXCEPTION 'Failed conversion retained replacement';
+  END IF;
+  UPDATE household_occupancy_profiles SET profile_source='ROSTER',roster_entry_id=v_entry,
+      name_ciphertext='fixture-roster-name',contact_ciphertext='fixture-roster-contact',updated_at=now(),updated_by=v_admin
+    WHERE member_id=v_member AND occupancy_version=3 AND profile_source='MANUAL';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Manual conversion failed'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM household_occupancy_profiles WHERE member_id=v_member AND occupancy_version=3
+    AND profile_source='ROSTER' AND roster_entry_id=v_entry AND created_at=v_created_at AND created_by=v_admin) THEN
+    RAISE EXCEPTION 'Conversion did not preserve profile identity';
+  END IF;
+  BEGIN
+    UPDATE household_occupancy_profiles SET created_at=created_at-interval '1 second' WHERE member_id=v_member;
+    RAISE EXCEPTION 'Profile creation timestamp mutation accepted';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  BEGIN
+    UPDATE household_occupancy_profiles SET contact_ciphertext=NULL WHERE member_id=v_member;
+    RAISE EXCEPTION 'Incomplete ROSTER profile accepted';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  IF NOT EXISTS(SELECT 1 FROM household_accounts WHERE member_id=v_member AND occupancy_version=3
+    AND occupancy_status='PENDING_ACTIVATION') THEN RAISE EXCEPTION 'Profile conversion changed occupancy'; END IF;
+  UPDATE household_occupancies SET ended_at=now() WHERE member_id=v_member AND occupancy_version=3;
+  UPDATE household_accounts SET occupancy_status='VACANT' WHERE member_id=v_member;
+  IF EXISTS(SELECT 1 FROM household_occupancy_profiles WHERE member_id=v_member) THEN
+    RAISE EXCEPTION 'Converted profile survived occupancy close'; END IF;
+  IF NOT EXISTS(SELECT 1 FROM roster_entries WHERE id=v_entry AND status='ACTIVE') THEN
+    RAISE EXCEPTION 'Occupancy close changed source roster'; END IF;
+  INSERT INTO household_occupancies(member_id,occupancy_version) VALUES(v_member,4);
+  UPDATE household_accounts SET occupancy_version=4,occupancy_status='PENDING_ACTIVATION' WHERE member_id=v_member;
+  IF EXISTS(SELECT 1 FROM household_occupancy_profiles WHERE member_id=v_member) THEN
+    RAISE EXCEPTION 'Next occupancy inherited converted profile'; END IF;
+  RAISE NOTICE 'PASS: manual conversion, SQL rollback, immutable metadata and purge';
 END $$;

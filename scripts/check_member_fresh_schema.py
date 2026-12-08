@@ -21,8 +21,8 @@ def main():
     args = parser.parse_args()
     files = sorted(MIGRATIONS.glob('V*__*.sql'), key=lambda p: int(p.name.split('__')[0][1:]))
     versions = [int(p.name.split('__')[0][1:]) for p in files]
-    if not versions or versions[-1] < 26 or versions != list(range(1, versions[-1] + 1)):
-        raise SystemExit(f'Expected contiguous migration versions starting at 1, including 1..26; found {versions}')
+    if not versions or versions[-1] < 27 or versions != list(range(1, versions[-1] + 1)):
+        raise SystemExit(f'Expected contiguous migration versions starting at 1, including 1..27; found {versions}')
     for p in files:
         if LEGACY.search(p.read_text(encoding='utf-8-sig')):
             raise SystemExit(f'Legacy table reference: {p}')
