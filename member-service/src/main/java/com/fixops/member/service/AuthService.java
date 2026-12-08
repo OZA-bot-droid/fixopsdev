@@ -349,6 +349,19 @@ public class AuthService {
         return view;
     }
 
+    private Map<String,Object> householdMemberView(Member member,List<Map<String,Object>> scopes,HouseholdAuthorizationService.Scope scope){
+        if(member.isPersonal()||member.platformAdmin||member.mustChangePassword||scope.memberId()!=member.id||
+                scopes.size()!=1||!"USER".equals(scopes.getFirst().get("role"))||
+                !"BUILDING".equals(scopes.getFirst().get("organizationKind"))||
+                !Objects.equals(scopes.getFirst().get("organizationId"),scope.organizationId())||
+                !Objects.equals(scopes.getFirst().get("membershipId"),scope.membershipId()))
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION");
+        var view=memberView(member,scopes);
+        view.put("occupancyVersion",scope.occupancyVersion());
+        view.put("householdScope",Map.of("organizationId",scope.organizationId(),"complexId",scope.complexId(),"locationId",scope.locationId()));
+        return view;
+    }
+
     private TokenResult issue(Member member, AuthSession session) {
         // Release gate: no public household tokens until all downstream paths are verified.
         requirePersonalAuthentication(member);
@@ -357,9 +370,10 @@ public class AuthService {
 
     private TokenResult issueScoped(Member member, AuthSession session) {
         if(member.isPersonal() && session.occupancyVersion!=null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION");
+        HouseholdAuthorizationService.Scope householdScope=null;
         if(!member.isPersonal()) {
             if(session.occupancyVersion==null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"INVALID_SESSION");
-            householdAuthorization.requireSession(member.id,session.id,session.occupancyVersion);
+            householdScope=householdAuthorization.requireSession(member.id,session.id,session.occupancyVersion);
         }
         Instant now = Instant.now();
         Instant accessExpiry = now.plus(Duration.ofMinutes(accessMinutes));
@@ -368,6 +382,7 @@ public class AuthService {
         if (expiresIn <= 0)
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "SESSION_EXPIRED");
         var orgs = memberships.findActiveScopes(member.id);
+        var view=householdScope==null?memberView(member,orgs):householdMemberView(member,orgs,householdScope);
         JwtClaimsSet.Builder claimsBuilder = JwtClaimsSet.builder()
                 .issuer(issuer).audience(List.of(audience)).issuedAt(now)
                 .expiresAt(accessExpiry)
@@ -387,7 +402,7 @@ public class AuthService {
         if (refreshExpiry.isAfter(session.expiresAt)) refreshExpiry = session.expiresAt;
         sessions.save(new RefreshSession(UUID.randomUUID(), session.id, member.id, sha(refresh), refreshExpiry));
         return new TokenResult(access, refresh, expiresIn, refreshExpiry, session.id,
-                memberView(member, orgs));
+                view);
     }
 
     @Transactional
