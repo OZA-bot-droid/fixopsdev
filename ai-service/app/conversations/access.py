@@ -13,7 +13,7 @@ _ASSET_READ = -3
 _BUSINESS_MARKERS = {"inventory_read": _INVENTORY_READ, "asset_read": _ASSET_READ}
 
 # WorkOrder markers are private dependencies, never document IDs.
-_WORKORDER_KINDS = ("workorder_read", "workorder_item_read", "workorder_my_read")
+_WORKORDER_KINDS = ("workorder_read", "workorder_item_read", "workorder_my_read", "booking_availability_read")
 MAX_WORKORDER_DEPENDENCY_IDS = 1000
 MAX_WORKORDER_MARKERS = 1000
 
@@ -23,6 +23,7 @@ class WorkOrderDependencies:
     admin_read: bool
     batches: tuple[tuple[int, ...], ...]
     my_read: bool = False
+    booking_batches: tuple[tuple[int, ...], ...] = ()
 
 
 def parse_workorder_marker(source: object) -> WorkOrderDependencies:
@@ -34,13 +35,15 @@ def parse_workorder_marker(source: object) -> WorkOrderDependencies:
         return WorkOrderDependencies(True, ())
     if kind == "workorder_my_read" and set(source) == {"kind"}:
         return WorkOrderDependencies(False, (), True)
-    if kind != "workorder_item_read" or set(source) != {"kind", "work_order_ids"}:
+    if kind not in ("workorder_item_read", "booking_availability_read") or set(source) != {"kind", "work_order_ids"}:
         raise ValueError("Invalid WorkOrder marker")
     ids = source["work_order_ids"]
     if (not isinstance(ids, list) or not 1 <= len(ids) <= MAX_BATCH
             or any(type(i) is not int or not 0 < i <= MAX_ID for i in ids)
             or len(set(ids)) != len(ids)):
         raise ValueError("Invalid WorkOrder marker")
+    if kind == "booking_availability_read":
+        return WorkOrderDependencies(False, (), booking_batches=(tuple(ids),))
     return WorkOrderDependencies(False, (tuple(ids),))
 
 
@@ -56,6 +59,7 @@ def collect_workorder_dependencies(sources: object) -> WorkOrderDependencies:
     admin_read = False
     my_read = False
     ids: dict[int, None] = {}
+    booking_ids: dict[int, None] = {}
     marker_count = 0
     for source in sources:
         if not isinstance(source, dict):
@@ -71,6 +75,11 @@ def collect_workorder_dependencies(sources: object) -> WorkOrderDependencies:
         dependency = parse_workorder_marker(source)
         admin_read |= dependency.admin_read
         my_read |= dependency.my_read
+        for batch in dependency.booking_batches:
+            for item in batch:
+                booking_ids[item] = None
+                if len(booking_ids) > MAX_WORKORDER_DEPENDENCY_IDS:
+                    raise ValueError("Too many booking dependencies")
         for batch in dependency.batches:
             for item in batch:
                 ids[item] = None
@@ -79,7 +88,8 @@ def collect_workorder_dependencies(sources: object) -> WorkOrderDependencies:
     ordered = tuple(ids)
     return WorkOrderDependencies(admin_read, tuple(
         ordered[i:i + MAX_BATCH] for i in range(0, len(ordered), MAX_BATCH)
-    ), my_read)
+    ), my_read, tuple(tuple(booking_ids)[i:i + MAX_BATCH]
+                      for i in range(0, len(booking_ids), MAX_BATCH)))
 
 
 
@@ -89,6 +99,7 @@ class WorkOrderAccess:
     admin_read: bool = False
     item_ids: frozenset[int] = frozenset()
     my_read: bool = False
+    booking_ids: frozenset[int] = frozenset()
 
 
 async def resolve_workorder_access(user, complex_id, access_token, sources) -> WorkOrderAccess:
@@ -107,7 +118,7 @@ async def resolve_workorder_access(user, complex_id, access_token, sources) -> W
         return WorkOrderAccess()
     if user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
         return WorkOrderAccess()
-    if not deps.admin_read and not deps.my_read and not deps.batches:
+    if not deps.admin_read and not deps.my_read and not deps.batches and not deps.booking_batches:
         return WorkOrderAccess()
 
     admin_read = False
@@ -144,6 +155,7 @@ async def resolve_workorder_access(user, complex_id, access_token, sources) -> W
                 raise
         else:
             allowed.update(batch)
+    # Staged marker: default deny until delivery/history integration is enabled.
     return WorkOrderAccess(admin_read, frozenset(allowed), my_read)
 
 
@@ -153,13 +165,14 @@ def workorder_sources_accessible(sources, decision: WorkOrderAccess | None = Non
         deps = collect_workorder_dependencies(sources)
     except ValueError:
         return False
-    if not deps.admin_read and not deps.my_read and not deps.batches:
+    if not deps.admin_read and not deps.my_read and not deps.batches and not deps.booking_batches:
         return True
     if decision is None:
         return False
     return ((not deps.admin_read or decision.admin_read is True)
             and (not deps.my_read or decision.my_read is True)
-            and all(item in decision.item_ids for batch in deps.batches for item in batch))
+            and all(item in decision.item_ids for batch in deps.batches for item in batch)
+            and not deps.booking_batches)
 
 
 async def require_workorder_sources(user, complex_id, access_token, sources) -> None:

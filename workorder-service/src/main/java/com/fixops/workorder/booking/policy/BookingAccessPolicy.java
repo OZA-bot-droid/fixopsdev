@@ -236,6 +236,10 @@ public class BookingAccessPolicy {
 
     // 최초 예약 생성 및 가용 시간 조회 권한
     public Long requireCreateSchedule(String bearer, WorkOrder workOrder) {
+        return requireCreateScheduleDecision(bearer, workOrder).memberId();
+    }
+
+    public AuthorizationDecision requireCreateScheduleDecision(String bearer, WorkOrder workOrder) {
 
         // 1. 실제 조직 역할 및 접근 권한 검증
         AuthorizationDecision decision = authorizationService.requireBookingOperation(bearer, workOrder.getOrganizationId(),
@@ -297,7 +301,7 @@ public class BookingAccessPolicy {
         }
 
 
-        return userId;
+        return decision;
     }
 
 

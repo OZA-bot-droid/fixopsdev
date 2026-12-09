@@ -609,3 +609,35 @@ def test_independent_workorder_list_rejects_invalid_limit(limit):
     with pytest.raises(HTTPException) as exc:
         wt.validate_workorder_result("get_my_work_orders",{"limit":limit},tool_payload("get_my_work_orders"),2,3)
     assert exc.value.status_code==503
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changes,expected",[
+    ({},None),({"role":"ADMIN"},403),({"operation":"WORKORDER_READ"},403),
+    ({"accountType":"HOUSEHOLD"},403),({"complexId":4},403),
+    ({"workOrderIds":[81]},403),({"memberId":True},503),
+])
+async def test_booking_availability_independent_contract(monkeypatch,changes,expected):
+    from app.integrations import booking_authorization as booking
+    requests=setup(monkeypatch,changes={"operation":"BOOKING_WRITE","accountType":"PERSONAL"}|changes)
+    monkeypatch.setattr(booking,"get_settings",resource.get_settings)
+    args=dict(user=TECH,complex_id=3,access_token="fixture",work_order_ids=[81,82])
+    if expected is None:
+        await booking.authorize_booking_availability(**args)
+    else:
+        with pytest.raises(HTTPException) as exc:
+            await booking.authorize_booking_availability(**args)
+        assert exc.value.status_code==expected
+    assert len(requests)==1 and requests[0].url.path=="/internal/work-orders/booking-availability-check"
+
+
+def test_staged_booking_marker_is_independent_and_denied():
+    marker={"kind":"booking_availability_read","work_order_ids":[81]}
+    deps=access.collect_workorder_dependencies([marker,item_marker([81])])
+    assert deps.booking_batches==((81,),) and deps.batches==((81,),)
+    assert not access.workorder_sources_accessible([marker],access.WorkOrderAccess(True,frozenset({81}),True))
+    message={"role":"assistant","content":"private","sources":[marker]}
+    assert access.referenced_document_ids([message])==set()
+    assert access.mask_inaccessible_messages([message],set())[0]["sources"]==[]
+    with pytest.raises(ValueError):
+        access.parse_workorder_marker(marker|{"document_id":1})
