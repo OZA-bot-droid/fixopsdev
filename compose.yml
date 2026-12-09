@@ -51,7 +51,6 @@ services:
   rabbitmq:
     image: rabbitmq:4.2.9-management
     hostname: rabbitmq
-    profiles: ["messaging"]
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-fixops_local}
