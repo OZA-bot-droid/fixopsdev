@@ -167,18 +167,18 @@ public class WorkOrderService {
 
 
         // 10. 작업지시 최초 생성 이력
-        workOrderHistoryRepository.save(new WorkOrderHistory(saved.getId(), null, WorkOrderStatus.REPORTED, userId));
+        workOrderHistoryRepository.save(new WorkOrderHistory(saved.getId(), null, WorkOrderStatus.REPORTED, userId, decision.role().name()));
 
 
         // 11. 기술자 자동 배정 이력
         if (technicianCreated) {
 
             // 상태 변경 이력
-            workOrderHistoryRepository.save(new WorkOrderHistory(saved.getId(), WorkOrderStatus.REPORTED, WorkOrderStatus.ASSIGNED, userId));
+            workOrderHistoryRepository.save(new WorkOrderHistory(saved.getId(), WorkOrderStatus.REPORTED, WorkOrderStatus.ASSIGNED, userId, decision.role().name()));
 
 
             // 담당 기술자 배정 이력
-            workOrderAssignmentHistoryRepository.save(new WorkOrderAssignmentHistory(saved.getId(), null, userId, userId));
+            workOrderAssignmentHistoryRepository.save(new WorkOrderAssignmentHistory(saved.getId(), null, userId, userId, decision.role().name()));
         }
 
 
@@ -317,12 +317,12 @@ public class WorkOrderService {
         // 10. 최초 배정 시 상태 변경 이력 저장
         if (initialAssign) {
 
-            workOrderHistoryRepository.save(new WorkOrderHistory(workOrder.getId(), WorkOrderStatus.REPORTED, WorkOrderStatus.ASSIGNED, userId));
+            workOrderHistoryRepository.save(new WorkOrderHistory(workOrder.getId(), WorkOrderStatus.REPORTED, WorkOrderStatus.ASSIGNED, userId, decision.role().name()));
         }
 
 
         // 11. 최초 배정 및 재배정 이력 저장
-        workOrderAssignmentHistoryRepository.save(new WorkOrderAssignmentHistory(workOrder.getId(), previousTechnicianId, dto.getTechnicianId(), userId));
+        workOrderAssignmentHistoryRepository.save(new WorkOrderAssignmentHistory(workOrder.getId(), previousTechnicianId, dto.getTechnicianId(), userId, decision.role().name()));
 
 
         // 12. 변경사항 DB 반영 및 버전 충돌 확인
@@ -392,7 +392,7 @@ public class WorkOrderService {
 
 
         // 9. 상태 변경 이력 저장
-        workOrderHistoryRepository.save(new WorkOrderHistory(workOrder.getId(), previous, next, userId));
+        workOrderHistoryRepository.save(new WorkOrderHistory(workOrder.getId(), previous, next, userId, decision.role().name()));
 
 
         // 10. 변경사항 DB 반영 및 버전 충돌 확인

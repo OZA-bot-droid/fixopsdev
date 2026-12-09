@@ -18,3 +18,5 @@ export function allowsBusinessRoute(s,path){
 
 // UI only: backend still checks resource ownership and each live operation.
 export function staffOperation(ctx,code){return ctx?.role!=="ADMIN" || ctx.hasOperation?.(code)===true;}
+
+export function allowsBuildingOnboarding(s,eligible){return s?.activeRole==="ADMIN"&&s.activeOrganizationKind==="BUILDING"&&s.activeOrganizationId!=null&&s.adminKind==="OWNER"&&!s.adminPermissionsLoading&&!s.adminPermissionsError&&eligible instanceof Set&&[...eligible].some(id=>String(id)===String(s.activeOrganizationId));}
