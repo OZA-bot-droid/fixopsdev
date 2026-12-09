@@ -393,6 +393,7 @@ public class InternalAuthorizationController {
                 result.put("organizationKind",technicians.getFirst().get("kind"));result.put("role","TECHNICIAN");
             }else{
                 var d=AdminPermissionPolicy.requireBatch(db,org,member,complex,permissions);
+                if("STATISTICS_AUDIT_READ".equals(operation)&&!"OWNER".equals(d.adminKind()))throw denied();
                 result.put("membershipId",d.membershipId());result.put("organizationKind",d.organizationKind());
                 result.put("role","ADMIN");result.put("adminKind",d.adminKind());
             }
