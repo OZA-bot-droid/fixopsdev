@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { Alert, Button, EmptyState, Modal } from "../ui";
+import { useToast } from "../ui/ToastProvider";
 import { getGeneration, getSnapshot } from "../../api/authSession";
 import { explainError } from "../../api/errors";
 import { notificationCount, notificationList, notificationRead, notificationReadAll } from "../../api/notificationApi";
@@ -21,6 +22,8 @@ function displayDate(value){
 const empty=()=>({items:[],nextCursor:null,loading:true,error:""});
 function ScopedBell({organizationId,complexId,role}){
   const navigate=useNavigate();
+  const {notify}=useToast();
+  const notificationBaseline=useRef(null);
   const [open,setOpen]=useState(false), [count,setCount]=useState(null);
   const [connectionError,setConnectionError]=useState("");
   const [revision,setRevision]=useState(0),[retry,setRetry]=useState(0),[restart,setRestart]=useState(0);
@@ -33,12 +36,25 @@ function ScopedBell({organizationId,complexId,role}){
   useEffect(()=>{
     const controller=new AbortController(), generation=getGeneration();loopRequest.current=controller;
     runNotificationLoop({signal:controller.signal,current:()=>generation===getGeneration()&&getSnapshot().status==="authenticated",
-      readCount:signal=>notificationCount(organizationId,complexId,signal),wait:waitForNotificationChange,
+      readCount:async signal=>{
+        const count=await notificationCount(organizationId,complexId,signal);
+        // Reconcile the newest persisted notifications even if unread count is unchanged.
+        const page=await notificationList(organizationId,complexId,signal);
+        if(signal.aborted||generation!==getGeneration()||getSnapshot().status!=="authenticated")return count;
+        const previous=notificationBaseline.current;
+        const newest=page.items[0]?.id;
+        if(previous!==null){
+          const fresh=page.items.filter(row=>row.read_at==null&&BigInt(row.id)>previous).reverse();
+          for(const row of fresh.slice(-3))notify(`${eventTitle(row.event_type)} · 업무 #${row.resource_id}`,{tone:"info"});
+        }
+        if(previous===null|| (newest&&BigInt(newest)>previous))notificationBaseline.current=newest?BigInt(newest):0n;
+        return count;
+      },wait:waitForNotificationChange,
       onCount:value=>{setCount(value);setConnectionError("");setRevision(v=>v+1);},
       onError:error=>{setCount(null);setConnectionError(explainError(error));}
     });
     return ()=>controller.abort();
-  },[organizationId,complexId,restart]);
+  },[organizationId,complexId,restart,notify]);
   useEffect(()=>{
     if(!open||busy)return;
     const controller=new AbortController(), generation=getGeneration();listRequest.current=controller;
