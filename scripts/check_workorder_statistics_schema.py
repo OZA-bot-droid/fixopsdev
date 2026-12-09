@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Disposable PostgreSQL 16 test of V26/V27 and the actual Java aggregation SQL."""
+"""Disposable PostgreSQL 16 test of V26/V27/V28 and the actual Java aggregation SQL."""
 import pathlib
 import subprocess
 import time
@@ -29,8 +29,9 @@ try:
     sql("alter table work_order alter column complex_id drop not null;")
     sql("""insert into work_order(id,organization_id,title,complex_id,location_id,reported_by) values
        (1,10,'fixture',20,1,5),(2,10,'other complex',21,1,5),(3,11,'other org',20,1,5),(4,10,'factory fixture',null,1,5);
-       insert into work_order_history(work_order_id,from_status,to_status,changed_by) values(1,null,'REPORTED',99);""")
-    for prefix in ("V26__","V27__"):
+       insert into work_order_history(work_order_id,from_status,to_status,changed_by) values(1,null,'REPORTED',99);
+       insert into work_order_assignment_history(work_order_id,to_technician_id,changed_by) values(1,6,99);""")
+    for prefix in ("V26__","V27__","V28__"):
         sql(next(MIG.glob(prefix+"*.sql")).read_text())
     sql("""insert into work_order_history(work_order_id,from_status,to_status,changed_by,actor_role) values
        (1,null,'REPORTED',5,'ADMIN'),(1,'REPORTED','ASSIGNED',5,'ADMIN'),
@@ -73,6 +74,51 @@ try:
         raise exception 'unauthenticated successful audit accepted';
       exception when check_violation then null; end;
     end $$;""")
-    print("V26/V27 isolated schema, historical roles, exact scope aggregation and audit constraints passed")
+    # Verify native SQL cannot create roleless rows or erase an existing role.
+    # Legacy NULL rows must remain readable; unrelated updates on them remain possible.
+    sql("""do $$ begin
+      begin
+        insert into work_order_history(work_order_id,to_status,changed_by) values(1,'REPORTED',5);
+        raise exception 'missing history role accepted';
+      exception when check_violation then null; end;
+      begin
+        insert into work_order_assignment_history(work_order_id,to_technician_id,changed_by,actor_role) values(1,6,5,null);
+        raise exception 'missing assignment role accepted';
+      exception when check_violation then null; end;
+      begin
+        update work_order_history set actor_role=null where changed_by=5;
+        raise exception 'history role removal accepted';
+      exception when check_violation then null; end;
+      begin
+        update work_order_assignment_history set actor_role=null where changed_by=5;
+        raise exception 'assignment role removal accepted';
+      exception when check_violation then null; end;
+      begin
+        update work_order_history set actor_role='TECHNICIAN' where changed_by=5 and actor_role='ADMIN';
+        raise exception 'history role rewrite accepted';
+      exception when check_violation then null; end;
+      begin
+        update work_order_assignment_history set actor_role='TECHNICIAN' where changed_by=5 and actor_role='ADMIN';
+        raise exception 'assignment role rewrite accepted';
+      exception when check_violation then null; end;
+      begin
+        update work_order_history set actor_role='ADMIN' where changed_by=99;
+        raise exception 'legacy history role fabrication accepted';
+      exception when check_violation then null; end;
+      begin
+        update work_order_assignment_history set actor_role='ADMIN' where changed_by=99;
+        raise exception 'legacy assignment role fabrication accepted';
+      exception when check_violation then null; end;
+      begin
+        insert into work_order_assignment_history(work_order_id,to_technician_id,changed_by,actor_role) values(1,6,5,'OWNER');
+        raise exception 'invalid assignment role accepted';
+      exception when check_violation then null; end;
+      update work_order_history set actor_role=actor_role where changed_by=99;
+      update work_order_assignment_history set actor_role=actor_role where changed_by=99;
+    end $$;""")
+    assert sql("select count(*) from work_order_history where changed_by=99 and actor_role is null")=="1"
+    assert sql("select count(*) from work_order_assignment_history where changed_by=99 and actor_role is null")=="1"
+    assert query("20")=="5|1|1|1"
+    print("V26/V27/V28 isolated schema, legacy roles, immutable actor roles, exact scope aggregation and audit constraints passed")
 finally:
     subprocess.run(["docker","rm","-f",NAME],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
