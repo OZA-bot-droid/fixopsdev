@@ -197,6 +197,7 @@ public class InternalAuthorizationController {
                 result.put("organizationKind",technicians.getFirst().get("kind"));result.put("role","TECHNICIAN");
             }else{
                 var d=AdminPermissionPolicy.requireBatch(db,org,member,complex,permissions);
+                if("STATISTICS_AUDIT_READ".equals(operation)&&!"OWNER".equals(d.adminKind()))throw denied();
                 result.put("membershipId",d.membershipId());result.put("organizationKind",d.organizationKind());
                 result.put("role","ADMIN");result.put("adminKind",d.adminKind());
             }
@@ -357,7 +358,7 @@ public class InternalAuthorizationController {
         String operation=scope.operation();
         List<String> permissions=switch(operation){
             case "WORKORDER_READ","WORKORDER_ADMIN_READ" -> List.of("WORKORDER_READ");
-            case "STATISTICS_READ" -> List.of("STATISTICS_READ");
+            case "STATISTICS_READ", "STATISTICS_AUDIT_READ" -> List.of("STATISTICS_READ");
             case "WORKORDER_CREATE" -> List.of("WORKORDER_WRITE");
             case "WORKORDER_CREATE_FROM_REPORT" -> List.of("WORKORDER_WRITE","REPORT_MANAGE");
             case "WORKORDER_START", "WORKORDER_ADMIN_STATUS" -> List.of("WORKORDER_WRITE");

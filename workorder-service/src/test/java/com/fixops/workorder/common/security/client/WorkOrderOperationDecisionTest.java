@@ -33,4 +33,10 @@ class WorkOrderOperationDecisionTest {
         assertThrows(BusinessException.class,()->MemberAuthorizationClient.validateWorkOrderOperation(admin,3L,5L,"STATISTICS_READ"));
         assertThrows(BusinessException.class,()->MemberAuthorizationClient.validateWorkOrderOperation(decision(MemberRole.TECHNICIAN,null,"STATISTICS_READ",4L),3L,4L,"STATISTICS_READ"));
     }
+    @Test void statisticsAuditRejectsDelegatesAndOtherOperations(){
+        String op="STATISTICS_AUDIT_READ";
+        assertEquals(MemberRole.ADMIN,MemberAuthorizationClient.validateWorkOrderOperation(decision(MemberRole.ADMIN,"OWNER",op,4L),3L,4L,op).role());
+        assertThrows(BusinessException.class,()->MemberAuthorizationClient.validateWorkOrderOperation(decision(MemberRole.ADMIN,"DELEGATED",op,4L),3L,4L,op));
+        assertThrows(BusinessException.class,()->MemberAuthorizationClient.validateWorkOrderOperation(decision(MemberRole.ADMIN,"OWNER","STATISTICS_READ",4L),3L,4L,op));
+    }
 }

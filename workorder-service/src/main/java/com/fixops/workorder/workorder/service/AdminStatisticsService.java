@@ -63,12 +63,36 @@ public class AdminStatisticsService {
         }
     }
     private com.fixops.workorder.common.security.dto.AuthorizationDecision authorize(String bearer,Long org,Long complex){
-        var decision=authorization.requireWorkOrderOperation(bearer,org,complex,"STATISTICS_READ");
+        return authorizeOperation(bearer,org,complex,"STATISTICS_READ");
+    }
+    private com.fixops.workorder.common.security.dto.AuthorizationDecision authorizeOperation(String bearer,Long org,Long complex,String operation){
+        var decision=authorization.requireWorkOrderOperation(bearer,org,complex,operation);
         if(decision==null||!Boolean.TRUE.equals(decision.allowed())||decision.role()!=MemberRole.ADMIN
             ||decision.memberId()==null||decision.memberId()<=0||decision.membershipId()==null||decision.membershipId()<=0
             ||!"PERSONAL".equals(decision.accountType())||decision.occupancyVersion()!=null||decision.homeLocationId()!=null||decision.locationId()!=null
             ||!java.util.Objects.equals(org,decision.organizationId())||!java.util.Objects.equals(complex,decision.complexId()))
             throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         return decision;
+    }
+    public record AuditItem(String id,String actorId,String membershipId,int requestedDays,String outcome,String failureType,Instant occurredAt){}
+    public record AuditPage(String organizationId,String complexId,List<AuditItem> items,String nextBeforeId){}
+    @Transactional(readOnly=true)
+    public AuditPage readAudit(String bearer,Long org,Long complex,Long beforeId,int limit){
+        if(org==null||org<=0||(complex!=null&&complex<=0)||(beforeId!=null&&beforeId<=0)||limit<1||limit>100)
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        var initial=authorizeOperation(bearer,org,complex,"STATISTICS_AUDIT_READ");
+        var rows=db.query("""
+            select id,actor_id,membership_id,requested_days,outcome,failure_type,occurred_at
+            from work_order_statistics_audit
+            where organization_id=? and complex_id is not distinct from cast(? as bigint)
+            and (cast(? as bigint) is null or id<cast(? as bigint))
+            order by id desc limit ?
+            """,(r,n)->new AuditItem(Long.toString(r.getLong("id")),r.getString("actor_id"),r.getString("membership_id"),r.getInt("requested_days"),r.getString("outcome"),r.getString("failure_type"),r.getTimestamp("occurred_at").toInstant()),org,complex,beforeId,beforeId,limit+1);
+        var confirmed=authorizeOperation(bearer,org,complex,"STATISTICS_AUDIT_READ");
+        if(!java.util.Objects.equals(initial.memberId(),confirmed.memberId())||!java.util.Objects.equals(initial.membershipId(),confirmed.membershipId()))
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        var items=List.copyOf(rows.subList(0,Math.min(limit,rows.size())));
+        AUDIT.info("STATISTICS_AUDIT_READ outcome=SUCCESS actor={} org={} complex={}",initial.memberId(),org,complex);
+        return new AuditPage(org.toString(),complex==null?null:complex.toString(),items,rows.size()>limit?items.getLast().id():null);
     }
 }

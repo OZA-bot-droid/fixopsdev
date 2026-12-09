@@ -115,4 +115,14 @@ class WorkOrderOperationAuthorizationTest {
         verify(db).queryForList(contains("with requested as"),eq("STATISTICS_READ"),eq(30L),eq(20L),eq(5L));
         verifyNoMoreInteractions(db);
     }
+    @Test void statisticsAuditRequiresOwnerAndLiveGrant(){
+        when(db.queryForList(contains("with requested as"),eq("STATISTICS_READ"),eq(30L),eq(20L),eq(5L)))
+            .thenReturn(List.of(Map.of("membership_id",6L,"kind","BUILDING","is_owner",true)),
+                List.of(Map.of("membership_id",6L,"kind","BUILDING","is_owner",false)),List.of());
+        assertEquals(true,controller.checkWorkOrderOperation("workorder",key,scope("STATISTICS_AUDIT_READ"),actor).getBody().get("success"));
+        assertThrows(ResponseStatusException.class,()->controller.checkWorkOrderOperation("workorder",key,scope("STATISTICS_AUDIT_READ"),actor));
+        assertThrows(ResponseStatusException.class,()->controller.checkWorkOrderOperation("workorder",key,scope("STATISTICS_AUDIT_READ"),actor));
+        assertThrows(ResponseStatusException.class,()->controller.checkWorkOrderOperation("ai",key,scope("STATISTICS_AUDIT_READ"),actor));
+        verify(db,times(3)).queryForList(contains("with requested as"),eq("STATISTICS_READ"),eq(30L),eq(20L),eq(5L));
+    }
 }

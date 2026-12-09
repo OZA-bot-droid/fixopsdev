@@ -14,4 +14,10 @@ public class AdminStatisticsController {
         @RequestParam(defaultValue="30") int days){
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(service.read(bearer,organizationId,complexId,days)));
     }
+    @GetMapping("/audit")
+    public ResponseEntity<?> audit(@RequestHeader(value="Authorization",required=false) String bearer,
+        @RequestParam Long organizationId,@RequestParam(required=false) Long complexId,
+        @RequestParam(required=false) Long beforeId,@RequestParam(defaultValue="50") int limit){
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(service.readAudit(bearer,organizationId,complexId,beforeId,limit)));
+    }
 }
