@@ -181,4 +181,8 @@ def create_workorder_tools(*, user, complex_id, access_token, sources):
         """기술자 본인에게 배정된 작업지시 목록을 조회한다."""
         return await invoke("get_my_work_orders", filters(title, status, priority, assetId, limit))
 
-    return [get_work_order, search_work_orders if user.role == "ADMIN" else get_my_work_orders]
+    tools = [get_work_order, search_work_orders if user.role == "ADMIN" else get_my_work_orders]
+    if getattr(settings, "booking_tools_enabled", False):
+        from app.agent.tools.booking_tools import create_booking_tools
+        tools.extend(create_booking_tools(user=user, complex_id=complex_id, access_token=access_token, sources=sources))
+    return tools

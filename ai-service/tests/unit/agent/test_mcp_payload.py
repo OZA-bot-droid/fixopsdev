@@ -40,5 +40,5 @@ def test_workorder_allowlist_preserves_existing_reads_only():
     assert ALLOWED_TOOLS == frozenset({
         "mcp_server_ping", "get_part_stock", "get_low_stock_parts", "search_parts",
         "get_asset_info", "search_assets", "get_work_order", "search_work_orders",
-        "get_my_work_orders",
+        "get_my_work_orders", "get_available_slots",
     })

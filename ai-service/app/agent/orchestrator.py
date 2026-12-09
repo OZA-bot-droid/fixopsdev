@@ -255,6 +255,9 @@ def build_system_message(
         if available_tool_names.intersection({"get_work_order", "search_work_orders", "get_my_work_orders"}):
             instructions.append("현재 작업 상태나 담당 목록은 이번 요청의 성공한 WorkOrder Tool 결과로만 답하세요. 과거 이력은 현재 상태의 증거가 아닙니다. 0건은 해당 조회 조건의 결과이며 truncated가 참이면 전체 목록이 아닙니다.")
 
+        if "get_available_slots" in available_tool_names:
+            instructions.append("방문 가능 시간은 이번 요청에서 성공한 get_available_slots 결과만 사용하세요. 후보는 확정 예약이 아니며 과거 이력으로 현재 가용 시간을 추측하지 마세요. 조회 날짜와 시간대를 함께 안내하세요.")
+
         # ADMIN 전용 문서 목록 조회
         if (
             user.role == "ADMIN"

@@ -186,8 +186,15 @@ def env_for(service,integrate=False):
             'WORKORDER_GRPC_SERVICE_KEY',
             ''
         )
+    for name in ('MCP_TOOLS_ENABLED', 'BOOKING_TOOLS_ENABLED'):
+        env.pop(name, None)
+    if service in ('ai', 'mcp'):
+        errors = validate(vals, set())
+        if errors: die('; '.join(errors))
     if service == 'ai':
         env.update(
+            MCP_TOOLS_ENABLED=vals.get('MCP_TOOLS_ENABLED', 'false'),
+            BOOKING_TOOLS_ENABLED=vals.get('BOOKING_TOOLS_ENABLED', 'false'),
             DB_HOST=host,
             DB_PORT=vals.get('DB_PORT', '5432'),
             DB_NAME=DBS['ai'],
