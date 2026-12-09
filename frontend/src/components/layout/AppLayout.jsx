@@ -80,6 +80,7 @@ function LayoutContent() {
     ),
   );
   return (
+    <ToastProvider key={`${user?.id ?? "none"}:${user?.accountType ?? "PERSONAL"}:${user?.occupancyVersion ?? "none"}:${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}>
     <div className="min-h-screen bg-fixops-background text-fixops-text">
       <button
         type="button"
@@ -145,14 +146,11 @@ function LayoutContent() {
           </div>
         </header>
         <main className="fixops-page mx-auto max-w-[1480px] px-5 py-10 lg:px-11">
-          <ToastProvider key={`${user?.id ?? "none"}:${user?.accountType ?? "PERSONAL"}:${user?.occupancyVersion ?? "none"}:` + ":" + `${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}>
-            <Outlet
-              key={`${user?.id ?? "none"}:${user?.accountType ?? "PERSONAL"}:${user?.occupancyVersion ?? "none"}:${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}
-            />
-          </ToastProvider>
+          <Outlet />
         </main>
       </div>
     </div>
+    </ToastProvider>
   );
 }
 export function PageHeader({ title, description, action }) {
