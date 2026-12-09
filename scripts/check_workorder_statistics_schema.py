@@ -10,11 +10,15 @@ NAME = "fixops-workorder-ci-" + uuid.uuid4().hex[:12]
 def run(*args, **kwargs):
     return subprocess.run(args, check=True, text=True, **kwargs)
 def sql(statement):
-    return run("docker","exec","-i",NAME,"psql","-U","postgres","-d","postgres","-v","ON_ERROR_STOP=1","-At",input=statement,capture_output=True).stdout.strip()
+    try:
+        return run("docker","exec","-i","-e","PGPASSWORD=fixture",NAME,"psql","-h","127.0.0.1","-U","postgres","-d","postgres","-v","ON_ERROR_STOP=1","-XqAt",input=statement,capture_output=True).stdout.strip()
+    except subprocess.CalledProcessError as exc:
+        print("PostgreSQL regression SQL failed:", exc.stderr, flush=True)
+        raise
 try:
     run("docker","run","--rm","-d","--name",NAME,"-e","POSTGRES_PASSWORD=fixture","postgres:16-alpine")
     for _ in range(60):
-        if subprocess.run(["docker","exec",NAME,"pg_isready","-U","postgres"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode == 0:
+        if subprocess.run(["docker","exec","-e","PGPASSWORD=fixture",NAME,"psql","-h","127.0.0.1","-U","postgres","-d","postgres","-XqAt","-c","select 1"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode == 0:
             break
         time.sleep(1)
     else:
