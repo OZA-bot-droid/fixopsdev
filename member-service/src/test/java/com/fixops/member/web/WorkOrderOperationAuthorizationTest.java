@@ -125,4 +125,22 @@ class WorkOrderOperationAuthorizationTest {
         assertThrows(ResponseStatusException.class,()->controller.checkWorkOrderOperation("ai",key,scope("STATISTICS_AUDIT_READ"),actor));
         verify(db,times(3)).queryForList(contains("with requested as"),eq("STATISTICS_READ"),eq(30L),eq(20L),eq(5L));
     }
+    @Test void auditServiceCredentialsFailClosedBeforeDatabase(){
+        String asset="a".repeat(48),inventory="i".repeat(48),ai="z".repeat(48);
+        var isolated=new InternalAuthorizationController(db,asset,key,inventory,ai);
+        for(String bad:new String[]{null,""," ","x".repeat(47),"x".repeat(47)+"y",key+" ",asset,inventory,ai}){
+            assertEquals(403,assertThrows(ResponseStatusException.class,()->isolated.checkWorkOrderOperation("workorder",bad,scope("STATISTICS_AUDIT_READ"),actor)).getStatusCode().value());
+        }
+        for(String caller:new String[]{null,"","unknown","asset","inventory","ai"}){
+            assertEquals(403,assertThrows(ResponseStatusException.class,()->isolated.checkWorkOrderOperation(caller,key,scope("STATISTICS_AUDIT_READ"),actor)).getStatusCode().value());
+        }
+        verifyNoInteractions(db);
+    }
+    @Test void serviceIdentityAndOwnKeyCannotBypassAuditOperation(){
+        var isolated=new InternalAuthorizationController(db,"a".repeat(48),key,"i".repeat(48),"z".repeat(48));
+        for(var entry:Map.of("asset","a".repeat(48),"inventory","i".repeat(48),"ai","z".repeat(48)).entrySet()){
+            assertEquals(403,assertThrows(ResponseStatusException.class,()->isolated.checkWorkOrderOperation(entry.getKey(),entry.getValue(),scope("STATISTICS_AUDIT_READ"),actor)).getStatusCode().value());
+        }
+        verifyNoInteractions(db);
+    }
 }

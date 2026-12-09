@@ -51,4 +51,9 @@ public class WorkOrderAssignmentHistory {
         this(workOrderId,fromTechnicianId,toTechnicianId,changedBy);
         this.actorRole=java.util.Objects.requireNonNull(actorRole);
     }
+    @PrePersist
+    private void requireActorRoleOnInsert() {
+        if (!"ADMIN".equals(actorRole) && !"TECHNICIAN".equals(actorRole) && !"USER".equals(actorRole))
+            throw new IllegalStateException("New work order history requires a valid actor role");
+    }
 }
