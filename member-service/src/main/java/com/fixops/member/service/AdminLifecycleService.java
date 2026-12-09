@@ -46,13 +46,14 @@ public class AdminLifecycleService {
         return ((Number)rows.getFirst().get("id")).longValue();
     }
     private void requireOne(int count){if(count!=1)throw conflict();}
-    private void audit(long org,long actor,long target,String op){
-        requireOne(db.update("insert into audit_logs(actor_id,operation,target_type,target_id,organization_id) values (?,?,'membership',?,?)",actor,op,Long.toString(target),org));
+    private void audit(long org,long actor,long target,String op,String before,String after){
+        requireOne(db.update("insert into audit_logs(actor_id,operation,target_type,target_id,organization_id,before_state,after_state) values (?,?,'membership',?,?,?,?)",actor,op,Long.toString(target),org,before,after));
     }
     // Compare the caller's last observed state to the locked current state. Never use an
     // invitation proposal as an effective grant, and never promote via general role edit.
     public record Grant(String complexId,String code){}
     public record State(List<Long> complexIds,List<Grant> grants){}
+    private static String summary(State state){return "DELEGATED scopes="+state.complexIds().size()+" grants="+state.grants().size();}
     private State state(long membership){
         var ids=db.queryForList("select complex_id from member_complex_access where organization_member_id=? and access_scope='ADMIN' and status='ACTIVE' order by complex_id",Long.class,membership);
         var grants=db.query("select complex_id::text,permission_code from organization_member_permissions where organization_member_id=? order by complex_id nulls first,permission_code",(r,n)->new Grant(r.getString(1),r.getString(2)),membership);
@@ -84,7 +85,7 @@ public class AdminLifecycleService {
         db.update("update member_complex_access set status='REVOKED' where organization_member_id=? and status='ACTIVE'",membership);
         for(long id:scopes)requireOne(db.update("insert into member_complex_access(organization_member_id,complex_id,access_scope,status) values (?,?,'ADMIN','ACTIVE') on conflict(organization_member_id,complex_id) do update set access_scope='ADMIN',status='ACTIVE'",membership,id));
         for(var g:grants)requireOne(db.update("insert into organization_member_permissions(organization_member_id,complex_id,permission_code,granted_by) values (?,?,?,?)",membership,g.complexId(),g.code(),actor));
-        audit(org,actor,target,"ADMIN_PERMISSION_REPLACE");
+        audit(org,actor,target,"ADMIN_PERMISSION_REPLACE",summary(expected),summary(state(membership)));
         auth.revokeMemberSessions(target);
     }
     @Transactional
@@ -97,7 +98,7 @@ public class AdminLifecycleService {
         db.update("delete from organization_member_permissions where organization_member_id=?",membership);
         db.update("update member_complex_access set status='REVOKED' where organization_member_id=? and status='ACTIVE'",membership);
         requireOne(db.update("update organization_members set status='INACTIVE' where id=? and organization_id=? and role='ADMIN' and status='ACTIVE'",membership,org));
-        audit(org,actor,target,"ADMIN_DELEGATION_REVOKE");
+        audit(org,actor,target,"ADMIN_DELEGATION_REVOKE",summary(expected),"INACTIVE");
         auth.revokeMemberSessions(target);
     }
     @Transactional
@@ -118,7 +119,7 @@ public class AdminLifecycleService {
         db.update("update member_complex_access set status='REVOKED' where organization_member_id in (select id from organization_members where organization_id=? and member_id=?)",org,actor);
         requireOne(db.update("update organization_members set status='INACTIVE' where organization_id=? and member_id=? and role='ADMIN' and status='ACTIVE'",org,actor));
         db.update("update invitations set revoked_at=now() where organization_id=? and role='ADMIN' and created_by=? and revoked_at is null",org,actor);
-        audit(org,actor,target,"ADMIN_OWNER_TRANSFER");
+        audit(org,actor,target,"ADMIN_OWNER_TRANSFER","DELEGATED","OWNER");
         auth.revokeMemberSessions(actor);
         auth.revokeMemberSessions(target);
     }

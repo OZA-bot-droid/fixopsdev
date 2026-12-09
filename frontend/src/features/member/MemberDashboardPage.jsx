@@ -1,3 +1,5 @@
+import AdminStatisticsPanel from "./AdminStatisticsPanel";
+import { allowsAdminOperation } from "./businessPermissionPolicy.mjs";
 import LinkButton from "../../components/ui/LinkButton";
 import { isHousehold } from "./onboardingPolicy";
 import { useAuth } from "./AuthProvider";
@@ -85,6 +87,7 @@ export default function MemberDashboardPage() {
           </Card>
         ))}
       </div>
+      {!platform && verified && allowsAdminOperation(scope,"STATISTICS_READ") && <AdminStatisticsPanel key={JSON.stringify([scope.activeOrganizationId,scope.activeComplexId])} organizationId={scope.activeOrganizationId} complexId={building?scope.activeComplexId:null}/>}
       <div className="grid gap-4 lg:grid-cols-2">
         {platform && (
           <>

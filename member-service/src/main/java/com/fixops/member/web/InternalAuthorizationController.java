@@ -357,6 +357,7 @@ public class InternalAuthorizationController {
         String operation=scope.operation();
         List<String> permissions=switch(operation){
             case "WORKORDER_READ","WORKORDER_ADMIN_READ" -> List.of("WORKORDER_READ");
+            case "STATISTICS_READ" -> List.of("STATISTICS_READ");
             case "WORKORDER_CREATE" -> List.of("WORKORDER_WRITE");
             case "WORKORDER_CREATE_FROM_REPORT" -> List.of("WORKORDER_WRITE","REPORT_MANAGE");
             case "WORKORDER_START", "WORKORDER_ADMIN_STATUS" -> List.of("WORKORDER_WRITE");

@@ -101,4 +101,18 @@ class WorkOrderOperationAuthorizationTest {
         assertThrows(ResponseStatusException.class,()->ai.checkWorkOrderOperation("ai",aiKey,scope("WORKORDER_ADMIN_READ"),actor));
         verify(db,times(1)).queryForList(contains("om.role='TECHNICIAN'"),eq(20L),eq(5L),eq(30L),eq(30L));
     }
+    @Test void statisticsRequiresExactGrantAndWorkorderService(){
+        when(db.queryForList(contains("with requested as"),eq("STATISTICS_READ"),eq(30L),eq(20L),eq(5L))).thenReturn(List.of(Map.of("membership_id",6L,"kind","BUILDING","is_owner",false)));
+        var result=controller.checkWorkOrderOperation("workorder",key,scope("STATISTICS_READ"),actor);
+        assertEquals("ADMIN",((Map<?,?>)result.getBody().get("data")).get("role"));
+        verify(db).queryForList(contains("with requested as"),eq("STATISTICS_READ"),eq(30L),eq(20L),eq(5L));
+        assertThrows(ResponseStatusException.class,()->controller.checkWorkOrderOperation("ai",key,scope("STATISTICS_READ"),actor));
+        verifyNoMoreInteractions(db);
+    }
+    @Test void statisticsMissingGrantDenied(){
+        when(db.queryForList(contains("with requested as"),eq("STATISTICS_READ"),eq(30L),eq(20L),eq(5L))).thenReturn(List.of());
+        assertThrows(ResponseStatusException.class,()->controller.checkWorkOrderOperation("workorder",key,scope("STATISTICS_READ"),actor));
+        verify(db).queryForList(contains("with requested as"),eq("STATISTICS_READ"),eq(30L),eq(20L),eq(5L));
+        verifyNoMoreInteractions(db);
+    }
 }

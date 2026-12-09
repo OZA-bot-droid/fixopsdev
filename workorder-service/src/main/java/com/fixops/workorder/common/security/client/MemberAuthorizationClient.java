@@ -205,7 +205,7 @@ public class MemberAuthorizationClient {
         if(bearer==null||!bearer.startsWith("Bearer ")||bearer.substring(7).isBlank())
             throw new BusinessException(ErrorCode.UNAUTHENTICATED);
         validateScope(new AuthorizationScope(org,complex,null));
-        if(operation==null||!java.util.Set.of("WORKORDER_READ","WORKORDER_ADMIN_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT","WORKORDER_START","WORKORDER_COMPLETE","WORKORDER_ADMIN_STATUS").contains(operation))
+        if(operation==null||!java.util.Set.of("WORKORDER_READ","WORKORDER_ADMIN_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT","WORKORDER_START","WORKORDER_COMPLETE","WORKORDER_ADMIN_STATUS","STATISTICS_READ").contains(operation))
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         if(key==null||key.length()<43)throw new BusinessException(ErrorCode.DEPENDENCY_UNAVAILABLE);
         WorkOrderOperationResponse response;
@@ -247,7 +247,7 @@ public class MemberAuthorizationClient {
     }
 
     static AuthorizationDecision validateWorkOrderOperation(WorkOrderOperationDecision d,Long org,Long complex,String operation){
-        if(operation==null||!java.util.Set.of("WORKORDER_READ","WORKORDER_ADMIN_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT","WORKORDER_START","WORKORDER_COMPLETE","WORKORDER_ADMIN_STATUS","STOCK_USAGE_CHECK").contains(operation)
+        if(operation==null||!java.util.Set.of("WORKORDER_READ","WORKORDER_ADMIN_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT","WORKORDER_START","WORKORDER_COMPLETE","WORKORDER_ADMIN_STATUS","STOCK_USAGE_CHECK","STATISTICS_READ").contains(operation)
             ||d==null||!Boolean.TRUE.equals(d.allowed())||d.memberId()==null||d.memberId()<=0
             ||d.membershipId()==null||d.membershipId()<=0||!Objects.equals(org,d.organizationId())
             ||!Objects.equals(complex,d.complexId())||!Objects.equals(operation,d.operation())
