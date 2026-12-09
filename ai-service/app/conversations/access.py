@@ -13,7 +13,7 @@ _ASSET_READ = -3
 _BUSINESS_MARKERS = {"inventory_read": _INVENTORY_READ, "asset_read": _ASSET_READ}
 
 # WorkOrder markers are private dependencies, never document IDs.
-_WORKORDER_KINDS = ("workorder_read", "workorder_item_read")
+_WORKORDER_KINDS = ("workorder_read", "workorder_item_read", "workorder_my_read")
 MAX_WORKORDER_DEPENDENCY_IDS = 1000
 MAX_WORKORDER_MARKERS = 1000
 
@@ -22,6 +22,7 @@ MAX_WORKORDER_MARKERS = 1000
 class WorkOrderDependencies:
     admin_read: bool
     batches: tuple[tuple[int, ...], ...]
+    my_read: bool = False
 
 
 def parse_workorder_marker(source: object) -> WorkOrderDependencies:
@@ -31,6 +32,8 @@ def parse_workorder_marker(source: object) -> WorkOrderDependencies:
     kind = source.get("kind")
     if kind == "workorder_read" and set(source) == {"kind"}:
         return WorkOrderDependencies(True, ())
+    if kind == "workorder_my_read" and set(source) == {"kind"}:
+        return WorkOrderDependencies(False, (), True)
     if kind != "workorder_item_read" or set(source) != {"kind", "work_order_ids"}:
         raise ValueError("Invalid WorkOrder marker")
     ids = source["work_order_ids"]
@@ -51,6 +54,7 @@ def collect_workorder_dependencies(sources: object) -> WorkOrderDependencies:
     if not isinstance(sources, list):
         raise ValueError("Invalid sources")
     admin_read = False
+    my_read = False
     ids: dict[int, None] = {}
     marker_count = 0
     for source in sources:
@@ -66,6 +70,7 @@ def collect_workorder_dependencies(sources: object) -> WorkOrderDependencies:
             raise ValueError("Too many WorkOrder markers")
         dependency = parse_workorder_marker(source)
         admin_read |= dependency.admin_read
+        my_read |= dependency.my_read
         for batch in dependency.batches:
             for item in batch:
                 ids[item] = None
@@ -74,7 +79,7 @@ def collect_workorder_dependencies(sources: object) -> WorkOrderDependencies:
     ordered = tuple(ids)
     return WorkOrderDependencies(admin_read, tuple(
         ordered[i:i + MAX_BATCH] for i in range(0, len(ordered), MAX_BATCH)
-    ))
+    ), my_read)
 
 
 
@@ -83,6 +88,7 @@ class WorkOrderAccess:
     """Request-local decisions only; never persisted or shared across scopes."""
     admin_read: bool = False
     item_ids: frozenset[int] = frozenset()
+    my_read: bool = False
 
 
 async def resolve_workorder_access(user, complex_id, access_token, sources) -> WorkOrderAccess:
@@ -92,7 +98,7 @@ async def resolve_workorder_access(user, complex_id, access_token, sources) -> W
     Authentication and availability failures abort the whole resolution.
     """
     from fastapi import HTTPException
-    from app.api.dependencies.authorization import authorize_workorder_admin_read
+    from app.api.dependencies.authorization import authorize_workorder_admin_read, authorize_workorder_my_read
     from app.integrations.workorder_authorization import authorize_workorder_items
 
     try:
@@ -101,7 +107,7 @@ async def resolve_workorder_access(user, complex_id, access_token, sources) -> W
         return WorkOrderAccess()
     if user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
         return WorkOrderAccess()
-    if not deps.admin_read and not deps.batches:
+    if not deps.admin_read and not deps.my_read and not deps.batches:
         return WorkOrderAccess()
 
     admin_read = False
@@ -116,6 +122,16 @@ async def resolve_workorder_access(user, complex_id, access_token, sources) -> W
         else:
             admin_read = True
 
+    my_read = False
+    if deps.my_read and user.role == "TECHNICIAN":
+        try:
+            await authorize_workorder_my_read(user=user, complex_id=complex_id, access_token=access_token)
+        except HTTPException as exc:
+            if exc.status_code != 403:
+                raise
+        else:
+            my_read = True
+
     allowed = set()
     for batch in deps.batches:
         try:
@@ -128,7 +144,7 @@ async def resolve_workorder_access(user, complex_id, access_token, sources) -> W
                 raise
         else:
             allowed.update(batch)
-    return WorkOrderAccess(admin_read, frozenset(allowed))
+    return WorkOrderAccess(admin_read, frozenset(allowed), my_read)
 
 
 def workorder_sources_accessible(sources, decision: WorkOrderAccess | None = None) -> bool:
@@ -137,11 +153,12 @@ def workorder_sources_accessible(sources, decision: WorkOrderAccess | None = Non
         deps = collect_workorder_dependencies(sources)
     except ValueError:
         return False
-    if not deps.admin_read and not deps.batches:
+    if not deps.admin_read and not deps.my_read and not deps.batches:
         return True
     if decision is None:
         return False
     return ((not deps.admin_read or decision.admin_read is True)
+            and (not deps.my_read or decision.my_read is True)
             and all(item in decision.item_ids for batch in deps.batches for item in batch))
 
 

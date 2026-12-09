@@ -379,7 +379,7 @@ async def test_staged_workorder_checks_and_markers(monkeypatch, user, name, revo
     item = AsyncMock(side_effect=([None, HTTPException(403)] if name == "get_work_order" else [HTTPException(403)]) if revoked else None)
     transport = AsyncMock(return_value=tool_payload(name))
     monkeypatch.setattr(wt, "authorize_workorder_admin_read", admin)
-    monkeypatch.setattr(wt, "authorize_document_access", member)
+    monkeypatch.setattr(wt, "authorize_workorder_my_read", member)
     monkeypatch.setattr(wt, "authorize_workorder_items", item)
     monkeypatch.setattr(wt, "invoke_tool", transport)
     sources = []
@@ -395,7 +395,7 @@ async def test_staged_workorder_checks_and_markers(monkeypatch, user, name, revo
         result = json.loads(await target.ainvoke(args))
         row = result["data"] if name == "get_work_order" else result["data"]["items"][0]
         assert "assignedTo" not in row and "description" not in row
-        assert sources == ([{"kind": "workorder_read"}] if name == "search_work_orders" else []) + [item_marker([81])]
+        assert sources == ([{"kind": "workorder_read"}] if name == "search_work_orders" else [{"kind": "workorder_my_read"}] if name == "get_my_work_orders" else []) + [item_marker([81])]
     assert transport.await_count == 1
     assert item.await_count == (2 if name == "get_work_order" else 1)
     assert item.await_args.kwargs["work_order_ids"] == [81]
@@ -418,14 +418,68 @@ async def test_staged_workorder_precheck_denies_before_transport(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_staged_empty_technician_list_does_not_publish_unprotected_fact(monkeypatch):
+async def test_staged_empty_technician_list_has_live_marker(monkeypatch):
     monkeypatch.setattr(wt, "get_settings", lambda: SimpleNamespace(mcp_tools_enabled=True, mcp_service_key="x"*43))
-    monkeypatch.setattr(wt, "authorize_document_access", AsyncMock())
+    monkeypatch.setattr(wt, "authorize_workorder_my_read", AsyncMock())
     payload = tool_payload("get_my_work_orders")
     payload["data"] = {"items": [], "count": 0, "truncated": False}
     payload["meta"]["resourceIds"] = []
     monkeypatch.setattr(wt, "invoke_tool", AsyncMock(return_value=payload))
     sources = []
-    with pytest.raises(HTTPException):
-        await wt.create_workorder_tools(user=TECH, complex_id=3, access_token="fixture", sources=sources)[1].ainvoke({})
-    assert not sources
+    result = json.loads(await wt.create_workorder_tools(user=TECH, complex_id=3, access_token="fixture", sources=sources)[1].ainvoke({}))
+    assert result["data"] == {"items": [], "count": 0, "truncated": False}
+    assert sources == [{"kind": "workorder_my_read"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changes,status", [
+    ({},None), ({"role":"ADMIN"},403), ({"memberId":9},403),
+    ({"complexId":4},403), ({"membershipId":True},503),
+    ({"accountType":"HOUSEHOLD"},403), ({"allowed":False},403),
+])
+async def test_technician_list_exact_live_scope(monkeypatch, changes, status):
+    monkeypatch.setattr(auth,"get_settings",lambda:SimpleNamespace(ai_authz_key="x"*43))
+    data=dict(allowed=True,memberId=1,organizationId=2,complexId=3,membershipId=4,
+              accountType="PERSONAL",organizationKind="BUILDING",role="TECHNICIAN",adminKind=None)|changes
+    check=AsyncMock(return_value=httpx.Response(200,json={"success":True,"data":data}))
+    monkeypatch.setattr(auth,"_request_member_authorization",check)
+    if status:
+        with pytest.raises(HTTPException) as exc:
+            await auth.authorize_workorder_my_read(user=TECH,complex_id=3,access_token="fixture")
+        assert exc.value.status_code==status
+    else:
+        await auth.authorize_workorder_my_read(user=TECH,complex_id=3,access_token="fixture")
+    check.assert_awaited_once_with(access_token="fixture",organization_id=2,complex_id=3)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status",[403,503])
+async def test_my_marker_revocation_history_and_replay(monkeypatch,status):
+    marker={"kind":"workorder_my_read"}
+    check=AsyncMock(side_effect=[None,HTTPException(status)])
+    monkeypatch.setattr(auth,"authorize_workorder_my_read",check)
+    decision=await access.resolve_workorder_access(TECH,3,"fixture",[marker])
+    assert decision.my_read and not decision.admin_read
+    messages=[{"role":"user","content":"mine"},{"role":"assistant","content":"none","sources":[marker]}]
+    assert access.mask_inaccessible_messages(messages,set(),workorder_access=decision)[1]["sources"]==[]
+    assert access.has_workorder_dependency([marker])
+    assert access.referenced_document_ids(messages)==set()
+    if status==503:
+        with pytest.raises(HTTPException) as exc:
+            await access.resolve_workorder_access(TECH,3,"fixture",[marker])
+        assert exc.value.status_code==503
+    else:
+        denied=await access.resolve_workorder_access(TECH,3,"fixture",[marker])
+        assert not access.workorder_sources_accessible([marker],denied)
+        assert access.mask_inaccessible_messages(messages,set(),workorder_access=denied)[1]["content"]==access.REVOKED_MESSAGE
+    assert not access.workorder_sources_accessible([marker],access.WorkOrderAccess(True))
+    assert not access.workorder_sources_accessible([marker,item_marker([81])],decision)
+
+
+def test_my_marker_strict_and_hidden_from_model():
+    from app.conversations.history import build_conversation_history
+    marker={"kind":"workorder_my_read"}
+    assert access.collect_workorder_dependencies([marker]).my_read
+    with pytest.raises(ValueError):
+        access.parse_workorder_marker(marker|{"memberId":1})
+    assert build_conversation_history([{"role":"assistant","content":"none","sources":[marker]}])[0].content=="none"

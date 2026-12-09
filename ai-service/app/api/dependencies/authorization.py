@@ -392,3 +392,43 @@ async def authorize_asset_read(*, user: VerifiedUserContext, complex_id: int | N
 async def authorize_workorder_admin_read(*, user: VerifiedUserContext, complex_id: int | None, access_token: str) -> None:
     """List capability only; technicians must use the resource-specific check."""
     await _authorize_business_read(user=user, complex_id=complex_id, access_token=access_token, workorder=True)
+
+
+async def authorize_workorder_my_read(*, user: VerifiedUserContext, complex_id: int | None, access_token: str) -> None:
+    """Live technician-list scope, matching WorkOrder /my requireTechnician.
+
+    This is not an administrator grant or an individual assignment decision.
+    The existing Member membership endpoint is authoritative for this scope.
+    """
+    if user.account_type != "PERSONAL" or user.role != "TECHNICIAN":
+        raise HTTPException(403, "WorkOrder technician access denied")
+    if not isinstance(access_token, str) or not access_token.strip():
+        raise HTTPException(401, "Authentication required")
+    if (any(type(v) is not int or not 0 < v <= 2**63-1 for v in (user.member_id, user.organization_id))
+            or (complex_id is not None and (type(complex_id) is not int or not 0 < complex_id <= 2**63-1))):
+        raise HTTPException(422, "Invalid WorkOrder scope")
+    if len(get_settings().ai_authz_key.encode("utf-8")) < 43:
+        raise HTTPException(503, "Authorization unavailable")
+    response = await _request_member_authorization(
+        access_token=access_token, organization_id=user.organization_id, complex_id=complex_id)
+    if response.status_code in (401, 403):
+        raise HTTPException(response.status_code, "WorkOrder technician access denied")
+    if response.status_code != 200:
+        raise HTTPException(503, "Authorization unavailable")
+    try:
+        result = response.json()
+        data = result["data"]
+        if (not isinstance(data, dict) or type(result["success"]) is not bool
+                or type(data["allowed"]) is not bool
+                or any(type(data[k]) is not int for k in ("memberId", "organizationId", "membershipId"))
+                or (data["complexId"] is not None and type(data["complexId"]) is not int)):
+            raise ValueError("Invalid decision")
+    except (ValueError, KeyError, TypeError, IndexError):
+        raise HTTPException(503, "Invalid authorization response") from None
+    if not (result["success"] and data["allowed"] and data["membershipId"] > 0
+            and data["memberId"] == user.member_id and data["organizationId"] == user.organization_id
+            and data["complexId"] == complex_id and data.get("role") == "TECHNICIAN"
+            and data.get("accountType") == "PERSONAL" and data.get("adminKind") is None
+            and ((data.get("organizationKind") == "FACTORY" and complex_id is None)
+                 or (data.get("organizationKind") == "BUILDING" and complex_id is not None))):
+        raise HTTPException(403, "WorkOrder technician access denied")

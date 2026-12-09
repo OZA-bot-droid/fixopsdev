@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from langchain_core.tools import tool
 from pydantic import Field
 
-from app.api.dependencies.authorization import authorize_document_access, authorize_workorder_admin_read
+from app.api.dependencies.authorization import authorize_workorder_my_read, authorize_workorder_admin_read
 from app.conversations.access import collect_workorder_dependencies
 from app.core.config import get_settings
 from app.integrations.mcp_client import invoke_tool, validate_payload
@@ -112,7 +112,7 @@ def create_workorder_tools(*, user, complex_id, access_token, sources):
         elif name == "get_my_work_orders" and user.role == "TECHNICIAN":
             # No work IDs exist yet. Member scope + downstream /my authorization;
             # returned IDs must independently pass the resource-specific check.
-            await authorize_document_access(**scope)
+            await authorize_workorder_my_read(**scope)
         elif name == "get_work_order":
             await authorize_workorder_items(**scope, work_order_ids=[args["workOrderId"]])
         else:
@@ -135,11 +135,8 @@ def create_workorder_tools(*, user, complex_id, access_token, sources):
             await authorize_workorder_admin_read(**scope)
             markers.append({"kind": "workorder_read"})
         elif name == "get_my_work_orders":
-            await authorize_document_access(**scope)
-            # An empty list has no item dependency. Do not persist an
-            # unprotected fact about current technician assignments.
-            if not ids:
-                raise HTTPException(403, "No authorized WorkOrder items to return")
+            await authorize_workorder_my_read(**scope)
+            markers.append({"kind": "workorder_my_read"})
         if ids:
             await authorize_workorder_items(**scope, work_order_ids=ids)
             markers.append({"kind": "workorder_item_read", "work_order_ids": ids})
