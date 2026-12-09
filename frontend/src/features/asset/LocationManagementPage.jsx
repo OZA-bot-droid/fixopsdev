@@ -1,3 +1,4 @@
+import { allowsAdminOperation } from "../member/businessPermissionPolicy.mjs";
 import { useEffect, useState } from "react";
 import { useOrganization } from "../member/OrganizationProvider";
 import { Alert, Button, Card, StatusBadge } from "../../components/ui";
@@ -131,11 +132,12 @@ function Workspace({ organizationId, complexId, kind, role, writable, complex })
   </>;
 }
 export default function LocationManagementPage() {
-  const { activeOrganizationId, activeOrganizationKind, activeComplexId, activeRole, complexes } = useOrganization();
+  const scope = useOrganization();
+  const { activeOrganizationId, activeOrganizationKind, activeComplexId, activeRole, complexes } = scope;
   const building = activeOrganizationKind === "BUILDING";
   const complex = complexes.find(x => String(x.id) === String(activeComplexId));
   const valid = activeOrganizationId != null && (activeOrganizationKind === "FACTORY" || (building && complex && ["ADMIN","TECHNICIAN"].includes(complex.access_scope)));
-  const writable = activeRole === "ADMIN" && (!building || complex?.access_scope === "ADMIN");
+  const writable = activeRole === "ADMIN" && (!building || complex?.access_scope === "ADMIN") && allowsAdminOperation(scope,"LOCATION_WRITE") && allowsAdminOperation(scope,"ASSET_WRITE");
   return <>
     <PageHeader title="위치·설비 관리" description="위치 계층을 구성하고, 각 위치에 설치된 설비를 등록·관리합니다." />
     {!valid ? <Alert>접근 권한이 있는 업무 조직 및 단지를 선택해 주세요.</Alert> : <Workspace key={JSON.stringify([activeOrganizationId, building ? activeComplexId : null, activeRole, writable])} organizationId={activeOrganizationId} complexId={building ? activeComplexId : null} kind={activeOrganizationKind} role={activeRole} writable={writable} complex={complex} />}

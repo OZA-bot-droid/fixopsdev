@@ -62,6 +62,7 @@ jobs:
           src/features/member/householdMaskedProfile.test.mjs
           src/features/member/adminPermissionPolicy.test.mjs
           src/features/member/memberManagementPolicy.test.mjs
+          src/features/member/businessPermissionPolicy.test.mjs
           src/features/inventory/inventoryPermissionPolicy.test.mjs
           src/features/ai/aiPermissionPolicy.test.mjs
       - run: npm run build
