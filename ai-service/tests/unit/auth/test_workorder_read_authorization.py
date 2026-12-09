@@ -631,7 +631,7 @@ async def test_booking_availability_independent_contract(monkeypatch,changes,exp
     assert len(requests)==1 and requests[0].url.path=="/internal/work-orders/booking-availability-check"
 
 
-def test_staged_booking_marker_is_independent_and_denied():
+def test_booking_marker_is_independent_and_denied_without_decision():
     marker={"kind":"booking_availability_read","work_order_ids":[81]}
     deps=access.collect_workorder_dependencies([marker,item_marker([81])])
     assert deps.booking_batches==((81,),) and deps.batches==((81,),)
@@ -641,3 +641,70 @@ def test_staged_booking_marker_is_independent_and_denied():
     assert access.mask_inaccessible_messages([message],set())[0]["sources"]==[]
     with pytest.raises(ValueError):
         access.parse_workorder_marker(marker|{"document_id":1})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("user",[ADMIN,TECH])
+@pytest.mark.parametrize("revoked",[False,True])
+async def test_booking_composite_history_and_replay(monkeypatch,user,revoked):
+    from app.integrations import booking_authorization as booking
+    check=AsyncMock(side_effect=HTTPException(403) if revoked else None)
+    item_check=AsyncMock()
+    monkeypatch.setattr(booking,"authorize_booking_availability",check)
+    monkeypatch.setattr(resource,"authorize_workorder_items",item_check)
+    marker={"kind":"booking_availability_read","work_order_ids":[81]}
+    doc={"document_id":4,"filename":"manual.pdf","page_number":1}
+    sources=[marker,item_marker([81]),{"kind":"inventory_read"},{"kind":"asset_read"},doc]
+    allowed={access._INVENTORY_READ,access._ASSET_READ,4}
+    messages=[{"role":"user","content":"schedule"},{"role":"assistant","content":"private slot","sources":sources}]
+    decision=await access.resolve_workorder_access(user,3,"fixture",sources)
+    check.assert_awaited_once_with(user=user,complex_id=3,access_token="fixture",work_order_ids=[81])
+    item_check.assert_awaited_once_with(user=user,complex_id=3,access_token="fixture",work_order_ids=[81])
+    assert access.workorder_sources_accessible(sources,decision) is not revoked
+    assert access.message_is_accessible(messages[1],allowed,workorder_access=decision) is not revoked
+    for missing in allowed:
+        assert not access.message_is_accessible(messages[1],allowed-{missing},workorder_access=decision)
+    assert not access.workorder_sources_accessible(sources,access.WorkOrderAccess(booking_ids=frozenset({81})))
+    filtered=await access.filter_workorder_history(messages,user=user,complex_id=3,access_token="fixture")
+    assert filtered==([] if revoked else messages)
+    monkeypatch.setattr(access,"get_allowed_document_ids",lambda *args,**kw:allowed)
+    replay=access.mask_cached_response({"assistant_message":messages[1]},None,
+        member_id=1,organization_id=2,complex_id=3,role=user.role,workorder_access=decision)
+    assert replay["assistant_message"]["content"]==(access.REVOKED_MESSAGE if revoked else "private slot")
+    assert replay["assistant_message"]["sources"]==([] if revoked else [doc])
+    assert messages[1]["sources"]==sources
+    if revoked:
+        with pytest.raises(HTTPException) as exc:
+            await access.require_workorder_sources(user,3,"fixture",sources)
+        assert exc.value.status_code==403
+    else:
+        await access.require_workorder_sources(user,3,"fixture",sources)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status",[401,503])
+async def test_booking_dependency_failure_never_falls_back(monkeypatch,status):
+    from app.integrations import booking_authorization as booking
+    check=AsyncMock(side_effect=HTTPException(status))
+    fallback=AsyncMock()
+    monkeypatch.setattr(booking,"authorize_booking_availability",check)
+    monkeypatch.setattr(resource,"authorize_workorder_items",fallback)
+    marker={"kind":"booking_availability_read","work_order_ids":[81]}
+    with pytest.raises(HTTPException) as exc:
+        await access.require_workorder_sources(TECH,3,"fixture",[marker])
+    assert exc.value.status_code==status
+    fallback.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_booking_batches_independent_and_bounded(monkeypatch):
+    from app.integrations import booking_authorization as booking
+    check=AsyncMock(side_effect=[HTTPException(403),None])
+    monkeypatch.setattr(booking,"authorize_booking_availability",check)
+    markers=[{"kind":"booking_availability_read","work_order_ids":list(range(1,101))},
+             {"kind":"booking_availability_read","work_order_ids":[100,101]}]
+    decision=await access.resolve_workorder_access(TECH,3,"fixture",markers)
+    assert decision.booking_ids==frozenset({101})
+    assert check.await_count==2
+    assert not access.workorder_sources_accessible(markers,decision)
+    assert access.workorder_sources_accessible([{"kind":"booking_availability_read","work_order_ids":[101]}],decision)

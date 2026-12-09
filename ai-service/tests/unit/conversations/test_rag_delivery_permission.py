@@ -109,3 +109,49 @@ async def test_workorder_stream_success_then_revocation_without_db(monkeypatch):
     assert not any("event: done" in e or "unverified raw" in e for e in events)
     db.assert_not_called()
     assert check.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,code",[(403,"ACCESS_DENIED"),(503,"DEPENDENCY_UNAVAILABLE")])
+async def test_booking_stream_revocation_before_delta(monkeypatch,status,code):
+    from app.integrations import booking_authorization
+    from unittest.mock import Mock
+    tech=VerifiedUserContext(member_id=1,organization_id=2,role="TECHNICIAN")
+    marker={"kind":"booking_availability_read","work_order_ids":[81]}
+    check=AsyncMock(side_effect=HTTPException(status))
+    monkeypatch.setattr(booking_authorization,"authorize_booking_availability",check)
+    db=Mock(side_effect=AssertionError("denied booking must not open DB"))
+    monkeypatch.setattr(routes,"connect_database",db)
+    async def execute(on_event):
+        await on_event("delta",{"text":"raw slot"})
+        return {"assistant_message":{"content":"private slot","sources":[]}}
+    async def before():
+        await routes.require_stream_document_access(tech,3,"fixture",[marker])
+    events=[e async for e in stream_agent_response(execute,before_delivery=before,buffer_events=True)]
+    assert any(code in e for e in events)
+    assert not any("slot" in e or "event: delta" in e or "event: done" in e for e in events)
+    db.assert_not_called()
+    check.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_booking_stream_revocation_after_delta(monkeypatch):
+    from app.integrations import booking_authorization
+    from unittest.mock import Mock
+    tech=VerifiedUserContext(member_id=1,organization_id=2,role="TECHNICIAN")
+    marker={"kind":"booking_availability_read","work_order_ids":[81]}
+    check=AsyncMock(side_effect=[None,HTTPException(403)])
+    monkeypatch.setattr(booking_authorization,"authorize_booking_availability",check)
+    db=Mock(side_effect=AssertionError("booking-only result must not open DB"))
+    monkeypatch.setattr(routes,"connect_database",db)
+    async def execute(on_event):
+        await on_event("delta",{"text":"raw slot"})
+        return {"assistant_message":{"content":"verified slot","sources":[]}}
+    async def before():
+        await routes.require_stream_document_access(tech,3,"fixture",[marker])
+    events=[e async for e in stream_agent_response(execute,before_delivery=before,buffer_events=True)]
+    assert any("event: delta" in e and "verified slot" in e for e in events)
+    assert any("ACCESS_DENIED" in e for e in events)
+    assert not any("raw slot" in e or "event: done" in e for e in events)
+    assert check.await_count==2
+    db.assert_not_called()

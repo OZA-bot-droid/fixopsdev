@@ -111,6 +111,7 @@ async def resolve_workorder_access(user, complex_id, access_token, sources) -> W
     from fastapi import HTTPException
     from app.api.dependencies.authorization import authorize_workorder_admin_read, authorize_workorder_my_read
     from app.integrations.workorder_authorization import authorize_workorder_items
+    from app.integrations.booking_authorization import authorize_booking_availability
 
     try:
         deps = collect_workorder_dependencies(sources)
@@ -155,8 +156,19 @@ async def resolve_workorder_access(user, complex_id, access_token, sources) -> W
                 raise
         else:
             allowed.update(batch)
-    # Staged marker: default deny until delivery/history integration is enabled.
-    return WorkOrderAccess(admin_read, frozenset(allowed), my_read)
+    booking_allowed = set()
+    for batch in deps.booking_batches:
+        try:
+            await authorize_booking_availability(
+                user=user, complex_id=complex_id, access_token=access_token,
+                work_order_ids=list(batch),
+            )
+        except HTTPException as exc:
+            if exc.status_code != 403:
+                raise
+        else:
+            booking_allowed.update(batch)
+    return WorkOrderAccess(admin_read, frozenset(allowed), my_read, frozenset(booking_allowed))
 
 
 def workorder_sources_accessible(sources, decision: WorkOrderAccess | None = None) -> bool:
@@ -172,7 +184,7 @@ def workorder_sources_accessible(sources, decision: WorkOrderAccess | None = Non
     return ((not deps.admin_read or decision.admin_read is True)
             and (not deps.my_read or decision.my_read is True)
             and all(item in decision.item_ids for batch in deps.batches for item in batch)
-            and not deps.booking_batches)
+            and all(item in decision.booking_ids for batch in deps.booking_batches for item in batch))
 
 
 async def require_workorder_sources(user, complex_id, access_token, sources) -> None:
