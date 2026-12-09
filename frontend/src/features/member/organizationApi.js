@@ -72,3 +72,5 @@ export const adminCatalog=async(org,signal)=>unwrap(await api.get(`/organization
 export const adminInvitationPermissions=async(org,id,signal)=>unwrap(await api.get(`/organizations/${org}/admin-invitations/${id}/permissions`,{signal}));
 export const replaceAdminScope=async(org,id,expectedScopeVersion,complexIds)=>unwrap(await api.patch(`/organizations/${org}/admin-invitations/${id}/scope`,{expectedScopeVersion,complexIds}));
 export const replaceAdminPermissions=async(org,id,expectedScopeVersion,selections)=>unwrap(await api.patch(`/organizations/${org}/admin-invitations/${id}/permissions`,{expectedScopeVersion,selections}));
+
+export const adminLifecycleStatus=async(org,signal)=>unwrap(await api.get(`/organizations/${org}/admin-lifecycle`,{signal}));

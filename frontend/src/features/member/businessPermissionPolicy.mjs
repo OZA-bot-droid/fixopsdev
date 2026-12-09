@@ -15,3 +15,6 @@ export function allowsBusinessRoute(s,path){
  if(["/roster","/households/manage"].includes(path)&&s.activeOrganizationKind!=="BUILDING")return false;
  return rules[path].some(code=>allowsAdminOperation(s,code));
 }
+
+// UI only: backend still checks resource ownership and each live operation.
+export function staffOperation(ctx,code){return ctx?.role!=="ADMIN" || ctx.hasOperation?.(code)===true;}

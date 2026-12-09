@@ -4,6 +4,8 @@ import {explainError} from "../../api/errors";
 import * as api from "./organizationApi";
 export default function AdminInvitationPanel({orgId,kind,complexes=[]}){
  const [email,setEmail]=useState(""),[ids,setIds]=useState([]),[rows,setRows]=useState([]),[page,setPage]=useState(0),[rev,setRev]=useState(0),[catalog,setCatalog]=useState(null),[edit,setEdit]=useState(null),[draft,setDraft]=useState({}),[token,setToken]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[loading,setLoading]=useState(true);
+ const [lifecycle,setLifecycle]=useState(null);
+ useEffect(()=>{const c=new AbortController();setLifecycle(null);api.adminLifecycleStatus(orgId,c.signal).then(v=>{if(!c.signal.aborted)setLifecycle(v)}).catch(()=>{if(!c.signal.aborted)setLifecycle(null)});return()=>c.abort()},[orgId]);
  const pending=useRef(false),mounted=useRef(false);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  useEffect(()=>{const c=new AbortController();setRows([]);setLoading(true);setCatalog(null);setEdit(null);
@@ -18,6 +20,8 @@ export default function AdminInvitationPanel({orgId,kind,complexes=[]}){
  const choices=id=>catalog?.permissions.filter(p=>kind==="FACTORY"?p.factory_allowed===true:p.building_scope===(id===null?"ORG":"COMPLEX"))??[];
  return <Card className="grid gap-4 p-6">
  <h2 className="font-bold">위임 관리자 초대 및 권한 준비</h2>
+ <Alert>대표 이전 및 활성 관리자 변경: {lifecycle?.enabled===false?"운영 활성화 보류":"활성화 상태 확인 불가"}</Alert>
+ <div className="flex flex-wrap gap-2"><Button disabled>대표 이전</Button><Button disabled>활성 권한 변경</Button><Button disabled>활성 권한 회수</Button></div>
  <Alert>초대 수락 후 활성화 대기 상태가 됩니다. 실제 관리자 업무 권한은 아직 부여되지 않습니다.</Alert>
  {error&&<Alert tone="error">{error}</Alert>}
  <form className="grid gap-3" onSubmit={e=>{e.preventDefault();run(async()=>{const r=await api.issueAdminInvitation(orgId,email.trim(),ids);if(mounted.current){setToken(r);setEmail("");setIds([]);setRev(v=>v+1)}})}}>

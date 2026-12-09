@@ -27,6 +27,13 @@ public class AdminLifecycleService {
         OrganizationAdminPolicy.requireOwner(db,org,actor);
         return (String)rows.getFirst().get("kind");
     }
+    @Transactional
+    public Map<String,Object> status(long org,long actor){
+        if(org<=0||actor<=0)throw invalid();
+        if(db.queryForList("select id from organizations where id=? and status=\'ACTIVE\' for update",org).size()!=1)throw denied();
+        OrganizationAdminPolicy.requireOwner(db,org,actor);
+        return Map.of("enabled",false,"reason","PENDING_ACTIVATION_GATE");
+    }
     private long lockDelegate(long org,long target){
         var rows=db.queryForList("""
             select om.id from organization_members om join members m on m.id=om.member_id
