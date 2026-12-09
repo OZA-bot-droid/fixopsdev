@@ -1,6 +1,6 @@
 """FixOps MCP Streamable HTTP technical spike.
 
-Ping, three Inventory and two Asset read-only tools are registered.
+Ping, three Inventory, two Asset and three WorkOrder read-only tools are registered.
 Domain tools require service authentication, delegated user identity, and
 independent downstream authorization. Other adapters remain unregistered.
 """
@@ -11,11 +11,13 @@ from mcp.server.transport_security import TransportSecuritySettings
 from app.tools.dev import register_dev_tools
 from app.tools.inventory import register as register_inventory_tools
 from app.tools.asset import register as register_asset_tools
+from app.tools.workorder import register as register_workorder_tools
 
 mcp = MCPServer("FixOps MCP Server")
 register_dev_tools(mcp)
 register_inventory_tools(mcp)
 register_asset_tools(mcp)
+register_workorder_tools(mcp)
 
 def main() -> None:
     # Limit access at the Compose/Docker network boundary as well.

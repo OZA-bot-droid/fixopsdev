@@ -121,3 +121,80 @@ async def test_my_work_orders_factory_and_empty_result():
 def test_my_work_orders_rejects_model_controlled_identity_and_unbounded_input(extra):
     with pytest.raises(ValidationError):
         MyWorkOrdersArguments(**extra)
+
+
+from types import SimpleNamespace
+from app.tools import workorder as wo
+
+
+class ToolRegistry:
+    def __init__(self):
+        self.tools = {}
+
+    def tool(self):
+        def add(fn):
+            self.tools[fn.__name__] = fn
+            return fn
+        return add
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name,path", [("get_work_order","/work-orders/4"),
+    ("search_work_orders","/work-orders"),("get_my_work_orders","/work-orders/my")])
+async def test_registered_workorder_contract(monkeypatch,name,path):
+    requests=[]
+    data=row(assignedTo=9,description="private") if name=="get_work_order" else {
+        "content":[row(assignedTo=9,description="private")],"number":0,"totalElements":1}
+    monkeypatch.setattr(wo,"WorkOrderRestAdapter",lambda:adapter(data,requests=requests))
+    monkeypatch.setattr(wo,"get_settings",lambda:SimpleNamespace(mcp_service_key="x"*43))
+    registry=ToolRegistry()
+    wo.register(registry)
+    assert set(registry.tools)=={"get_work_order","search_work_orders","get_my_work_orders"}
+    context=SimpleNamespace(headers={"Authorization":"Bearer fixture","X-FixOps-MCP-Key":"x"*43,
+        "X-Organization-Id":"20","X-Complex-Id":"30"})
+    args={"workOrderId":4} if name=="get_work_order" else {}
+    result=await registry.tools[name](ctx=context,**args)
+    assert result["ok"] is True
+    assert result["meta"]["sourceService"]=="workorder"
+    assert result["meta"]["visibility"]=="complex"
+    if name=="get_work_order":
+        assert result["meta"]["resourceId"]=="4"
+        item=result["data"]
+    else:
+        assert result["meta"]["resourceIds"]==["4"]
+        assert result["data"]["count"]==1 and result["data"]["truncated"] is False
+        item=result["data"]["items"][0]
+    assert "assignedTo" not in item and "description" not in item
+    assert len(requests)==1 and requests[0].url.path==path
+    assert requests[0].headers["Authorization"]=="Bearer fixture"
+    assert "X-FixOps-MCP-Key" not in requests[0].headers
+
+
+@pytest.mark.asyncio
+async def test_registration_rejects_bad_key_and_no_fallback(monkeypatch):
+    requests=[]
+    monkeypatch.setattr(wo,"WorkOrderRestAdapter",lambda:adapter({},403,requests))
+    monkeypatch.setattr(wo,"get_settings",lambda:SimpleNamespace(mcp_service_key="x"*43))
+    registry=ToolRegistry()
+    wo.register(registry)
+    headers={"Authorization":"Bearer fixture","X-FixOps-MCP-Key":"wrong","X-Organization-Id":"20"}
+    result=await registry.tools["get_my_work_orders"](ctx=SimpleNamespace(headers=headers))
+    assert result=={"ok":False,"error":{"code":"UNAUTHENTICATED","retryable":False}}
+    assert not requests
+    headers["X-FixOps-MCP-Key"]="x"*43
+    result=await registry.tools["get_my_work_orders"](ctx=SimpleNamespace(headers=headers))
+    assert result=={"ok":False,"error":{"code":"ORG_ACCESS_DENIED","retryable":False}}
+    assert len(requests)==1 and requests[0].url.path=="/work-orders/my"
+
+
+@pytest.mark.asyncio
+async def test_registered_empty_factory_list(monkeypatch):
+    monkeypatch.setattr(wo,"WorkOrderRestAdapter",lambda:adapter({"content":[],"number":0,"totalElements":0}))
+    monkeypatch.setattr(wo,"get_settings",lambda:SimpleNamespace(mcp_service_key="x"*43))
+    registry=ToolRegistry()
+    wo.register(registry)
+    result=await registry.tools["get_my_work_orders"](ctx=SimpleNamespace(headers={
+        "Authorization":"Bearer fixture","X-FixOps-MCP-Key":"x"*43,"X-Organization-Id":"20"}))
+    assert result["ok"] is True and result["meta"]["resourceIds"]==[]
+    assert result["meta"]["visibility"]=="organization"
+    assert result["data"]=={"items":[],"count":0,"truncated":False}

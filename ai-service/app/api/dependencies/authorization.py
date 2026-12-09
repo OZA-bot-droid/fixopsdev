@@ -51,6 +51,7 @@ async def _request_member_authorization(
     inventory_read: bool = False,
     asset_read: bool = False,
     workorder_admin_read: bool = False,
+    workorder_my_read: bool = False,
 ) -> httpx.Response:
     """Member Service에 권한 검증을 요청한다.
 
@@ -62,7 +63,7 @@ async def _request_member_authorization(
 
     url = (
         settings.member_service_url.rstrip("/")
-        + ("/internal/authorization/workorder-operation/check" if workorder_admin_read
+        + ("/internal/authorization/workorder-operation/check" if workorder_admin_read or workorder_my_read
            else "/internal/authorization/asset-operation/check" if asset_read
            else "/internal/authorization/inventory-operation/check" if inventory_read
            else "/internal/authorization/ai-document/check" if document_scope
@@ -96,6 +97,7 @@ async def _request_member_authorization(
                         "organizationId": organization_id,
                         "complexId": complex_id,
                         **({"operation": "WORKORDER_ADMIN_READ"} if workorder_admin_read
+                           else {"operation": "WORKORDER_READ"} if workorder_my_read
                            else {"operation": "ASSET_READ"} if asset_read
                            else {"operation": "PART_READ"} if inventory_read
                            else {"permissionCode": permission_code} if document_scope
@@ -398,7 +400,7 @@ async def authorize_workorder_my_read(*, user: VerifiedUserContext, complex_id: 
     """Live technician-list scope, matching WorkOrder /my requireTechnician.
 
     This is not an administrator grant or an individual assignment decision.
-    The existing Member membership endpoint is authoritative for this scope.
+    The existing Member WORKORDER_READ operation provides exact scope and role.
     """
     if user.account_type != "PERSONAL" or user.role != "TECHNICIAN":
         raise HTTPException(403, "WorkOrder technician access denied")
@@ -410,7 +412,7 @@ async def authorize_workorder_my_read(*, user: VerifiedUserContext, complex_id: 
     if len(get_settings().ai_authz_key.encode("utf-8")) < 43:
         raise HTTPException(503, "Authorization unavailable")
     response = await _request_member_authorization(
-        access_token=access_token, organization_id=user.organization_id, complex_id=complex_id)
+        access_token=access_token, organization_id=user.organization_id, complex_id=complex_id, workorder_my_read=True)
     if response.status_code in (401, 403):
         raise HTTPException(response.status_code, "WorkOrder technician access denied")
     if response.status_code != 200:
@@ -429,6 +431,7 @@ async def authorize_workorder_my_read(*, user: VerifiedUserContext, complex_id: 
             and data["memberId"] == user.member_id and data["organizationId"] == user.organization_id
             and data["complexId"] == complex_id and data.get("role") == "TECHNICIAN"
             and data.get("accountType") == "PERSONAL" and data.get("adminKind") is None
+            and data.get("operation") == "WORKORDER_READ"
             and ((data.get("organizationKind") == "FACTORY" and complex_id is None)
                  or (data.get("organizationKind") == "BUILDING" and complex_id is not None))):
         raise HTTPException(403, "WorkOrder technician access denied")

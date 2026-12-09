@@ -436,11 +436,12 @@ async def test_staged_empty_technician_list_has_live_marker(monkeypatch):
     ({},None), ({"role":"ADMIN"},403), ({"memberId":9},403),
     ({"complexId":4},403), ({"membershipId":True},503),
     ({"accountType":"HOUSEHOLD"},403), ({"allowed":False},403),
+    ({"operation":"WORKORDER_ADMIN_READ"},403), ({"operation":None},403),
 ])
 async def test_technician_list_exact_live_scope(monkeypatch, changes, status):
     monkeypatch.setattr(auth,"get_settings",lambda:SimpleNamespace(ai_authz_key="x"*43))
     data=dict(allowed=True,memberId=1,organizationId=2,complexId=3,membershipId=4,
-              accountType="PERSONAL",organizationKind="BUILDING",role="TECHNICIAN",adminKind=None)|changes
+              accountType="PERSONAL",organizationKind="BUILDING",role="TECHNICIAN",operation="WORKORDER_READ")|changes
     check=AsyncMock(return_value=httpx.Response(200,json={"success":True,"data":data}))
     monkeypatch.setattr(auth,"_request_member_authorization",check)
     if status:
@@ -449,7 +450,7 @@ async def test_technician_list_exact_live_scope(monkeypatch, changes, status):
         assert exc.value.status_code==status
     else:
         await auth.authorize_workorder_my_read(user=TECH,complex_id=3,access_token="fixture")
-    check.assert_awaited_once_with(access_token="fixture",organization_id=2,complex_id=3)
+    check.assert_awaited_once_with(access_token="fixture",organization_id=2,complex_id=3,workorder_my_read=True)
 
 
 @pytest.mark.asyncio

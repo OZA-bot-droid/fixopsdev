@@ -1,10 +1,12 @@
-"""Unregistered read-only WorkOrder adapter. Authorization remains downstream."""
-from datetime import datetime
+"""Read-only WorkOrder MCP tools. Authorization remains downstream."""
+from datetime import datetime, timezone
 import os
-from typing import Literal
+from typing import Annotated, Any, Literal
 import httpx
-from pydantic import BaseModel, ConfigDict, Field
-from app.core.delegation import DelegatedContext
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from mcp.server.mcpserver import Context
+from app.core.config import get_settings
+from app.core.delegation import DelegatedContext, parse_delegation
 
 Status = Literal["REPORTED","ASSIGNED","IN_PROGRESS","COMPLETED","REJECTED","CANCELLED"]
 Priority = Literal["LOW","MEDIUM","HIGH","URGENT"]
@@ -35,11 +37,11 @@ def _row(value, context):
         raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE")
     if (not all(positive(value.get(k)) for k in ("id","organizationId","locationId"))
         or value["organizationId"]!=context.organization_id
-        or value.get("complexId")!=context.complex_id
+        or "complexId" not in value or value.get("complexId")!=context.complex_id
         or (context.complex_id is not None and not positive(value.get("complexId")))
         or value.get("status") not in ("REPORTED","ASSIGNED","IN_PROGRESS","COMPLETED","REJECTED","CANCELLED")
         or value.get("priority") not in ("LOW","MEDIUM","HIGH","URGENT")
-        or not isinstance(value.get("title"),str) or len(value["title"])>200):
+        or not isinstance(value.get("title"),str) or not value["title"].strip() or len(value["title"])>200):
         raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE")
     fields=("id","organizationId","locationId","title","status","priority","createdAt","updatedAt")
     result={k:value.get(k) for k in fields}
@@ -132,3 +134,76 @@ class WorkOrderRestAdapter:
                    for k in ("status","priority","assetId")):
                 raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE")
         return {"items":items,"count":len(items),"truncated":data["totalElements"]>len(items)}
+
+
+def _error(code):
+    if code not in ("INVALID_INPUT", "UNAUTHENTICATED", "ORG_ACCESS_DENIED",
+                    "RESOURCE_NOT_FOUND", "DEPENDENCY_UNAVAILABLE", "RATE_LIMITED"):
+        code = "DEPENDENCY_UNAVAILABLE"
+    return {"ok": False, "error": {"code": code, "retryable": code in ("DEPENDENCY_UNAVAILABLE", "RATE_LIMITED")}}
+
+
+def _success(name, result, context, limit=None):
+    meta = {"sourceService": "workorder",
+            "checkedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "visibility": "complex" if context.complex_id is not None else "organization"}
+    if name == "get_work_order":
+        meta["resourceId"] = str(result["id"])
+    else:
+        if result["truncated"] and result["count"] != limit:
+            raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE")
+        meta["resourceIds"] = [str(item["id"]) for item in result["items"]]
+    return {"ok": True, "data": result, "meta": meta}
+
+
+def register(mcp: Any) -> None:
+    adapter = WorkOrderRestAdapter()
+
+    async def execute(name, args, ctx):
+        context = parse_delegation(ctx.headers, get_settings().mcp_service_key)
+        if context is None:
+            return _error("UNAUTHENTICATED")
+        try:
+            if name == "get_work_order":
+                result = await adapter.get_work_order(DetailArguments(**args), context)
+                return _success(name, result, context)
+            if name == "search_work_orders":
+                arguments = SearchArguments(**args)
+                result = await adapter.search_work_orders(arguments, context)
+            elif name == "get_my_work_orders":
+                arguments = MyWorkOrdersArguments(**args)
+                result = await adapter.get_my_work_orders(arguments, context)
+            else:
+                return _error("INVALID_INPUT")
+            return _success(name, result, context, arguments.limit)
+        except ValidationError:
+            return _error("INVALID_INPUT")
+        except WorkOrderToolError as exc:
+            return _error(str(exc))
+
+    @mcp.tool()
+    async def get_work_order(workOrderId: Annotated[int, Field(gt=0, le=2**63-1, strict=True)], ctx: Context) -> dict[str, Any]:
+        """권한이 있는 개별 작업지시를 조회한다."""
+        return await execute("get_work_order", {"workOrderId": workOrderId}, ctx)
+
+    @mcp.tool()
+    async def search_work_orders(
+        title: Annotated[str, Field(max_length=100)] = "",
+        status: Status | None = None, priority: Priority | None = None,
+        assetId: Annotated[int | None, Field(gt=0, le=2**63-1, strict=True)] = None,
+        limit: Annotated[int, Field(ge=1, le=50, strict=True)] = 10,
+        *, ctx: Context,
+    ) -> dict[str, Any]:
+        """관리자 권한으로 작업지시 목록을 조회한다."""
+        return await execute("search_work_orders", dict(title=title, status=status, priority=priority, assetId=assetId, limit=limit), ctx)
+
+    @mcp.tool()
+    async def get_my_work_orders(
+        title: Annotated[str, Field(max_length=100)] = "",
+        status: Status | None = None, priority: Priority | None = None,
+        assetId: Annotated[int | None, Field(gt=0, le=2**63-1, strict=True)] = None,
+        limit: Annotated[int, Field(ge=1, le=50, strict=True)] = 10,
+        *, ctx: Context,
+    ) -> dict[str, Any]:
+        """기술자 본인에게 배정된 작업지시 목록을 조회한다."""
+        return await execute("get_my_work_orders", dict(title=title, status=status, priority=priority, assetId=assetId, limit=limit), ctx)
