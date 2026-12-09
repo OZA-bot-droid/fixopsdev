@@ -47,9 +47,6 @@ public class MembershipService {
     private boolean active(long org,long member) {
         return Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_members where organization_id=? and member_id=? and status='ACTIVE')",Boolean.class,org,member));
     }
-    private void admin(long org,long actor) {
-        if (!Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from organization_members where organization_id=? and member_id=? and status='ACTIVE' and role='ADMIN')",Boolean.class,org,actor))) throw denied();
-    }
     private void audit(long org,long actor,String op,String target,String before,String after) {
         db.update("insert into audit_logs(actor_id,operation,target_type,target_id,organization_id,before_state,after_state) values (?,?,'membership',?,?,?,?)",actor,op,target,org,before,after);
     }
@@ -66,7 +63,7 @@ public class MembershipService {
     }
     @Transactional
     public List<Map<String,Object>> listMembers(long org,long actor,int page,int size,String q,String role,String status) {
-        lockOrg(org); admin(org,actor);
+        lockOrg(org); AdminPermissionPolicy.require(db,org,actor,null,"MEMBER_READ");
         if (q.length()>200 || !Set.of("", "ADMIN", "TECHNICIAN", "USER").contains(role)
                 || !Set.of("ACTIVE", "INACTIVE", "ALL").contains(status))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
@@ -84,7 +81,9 @@ public class MembershipService {
                 join member_complex_access a on a.organization_member_id=adm.id and a.complex_id=h.complex_id
                 where h.member_id=m.id and h.organization_id=om.organization_id
                   and adm.member_id=? and adm.role='ADMIN' and adm.status='ACTIVE'
-                  and a.access_scope='ADMIN' and a.status='ACTIVE')))
+                  and a.access_scope='ADMIN' and a.status='ACTIVE'
+                  and (exists(select 1 from organization_admin_owners own where own.organization_id=h.organization_id and own.owner_member_id=adm.member_id)
+                    or exists(select 1 from organization_member_permissions g where g.organization_member_id=adm.id and g.complex_id=h.complex_id and g.permission_code='HOUSEHOLD_READ')))))
             order by om.id limit ? offset ?
             """,org,status,status,role,role,q,q,q,actor,size,(long)page*size);
     }
@@ -95,7 +94,7 @@ public class MembershipService {
     }
     @Transactional
     public List<Map<String,Object>> pending(long org,long actor,int page,int size) {
-        lockOrg(org); admin(org,actor);
+        lockOrg(org); AdminPermissionPolicy.requireOwner(db,org,actor);
         return db.queryForList("""
             select j.id,j.member_id,j.status,j.created_at,m.display_name,m.email
             from join_requests j join members m on m.id=j.member_id
@@ -109,7 +108,7 @@ public class MembershipService {
     }
     @Transactional
     public Map<String,Object> decide(long org,long actor,long request,boolean approve) {
-        lockOrg(org); admin(org,actor);
+        lockOrg(org); AdminPermissionPolicy.requireOwner(db,org,actor);
         var rows=db.queryForList("select member_id,status from join_requests where id=? and organization_id=? for update",request,org);
         if(rows.isEmpty()) throw missing();
         var row=rows.getFirst();
@@ -132,9 +131,11 @@ public class MembershipService {
     }
     @Transactional
     public Map<String,Object> invite(long org,long actor,String email,String role,List<Long> complexIds) {
-        var organization=lockOrg(org); admin(org,actor);
+        var organization=lockOrg(org);
         if (role==null || !Set.of("USER","TECHNICIAN","ADMIN").contains(role)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         requirePersonalRole(organization,role);
+        if("TECHNICIAN".equals(role)) AdminPermissionPolicy.require(db,org,actor,null,"TECHNICIAN_INVITE");
+        else AdminPermissionPolicy.requireOwner(db,org,actor);
         if(email==null||email.isBlank()||email.length()>255)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         email=email.trim().toLowerCase(Locale.ROOT);
         if("ADMIN".equals(role)) {
@@ -184,6 +185,13 @@ public class MembershipService {
             // No organization_members write, complex grant, JWT/session elevation or role change.
             return Map.of("organizationId",org,"role","ADMIN","status","PENDING_ACTIVATION");
         }
+        // The issuer must still hold the same authority at acceptance time.
+        long issuer=((Number)row.get("created_by")).longValue();
+        if("TECHNICIAN".equals(role)) AdminPermissionPolicy.require(db,org,issuer,null,"TECHNICIAN_INVITE");
+        else if("USER".equals(role)) AdminPermissionPolicy.requireOwner(db,org,issuer);
+        else throw denied();
+        requireUnaffiliated(actor);
+        if(!Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from members where id=? and account_type='PERSONAL' and email_verified and not platform_admin and lower(email)=lower(?))",Boolean.class,actor,row.get("email"))))throw denied();
         grant(org,actor,role);
         db.update("update invitations set accepted_at=now(),accepted_by=? where id=?",actor,row.get("id"));
         audit(org,actor,"INVITATION_ACCEPT",row.get("id").toString(),null,role);
@@ -238,7 +246,7 @@ public class MembershipService {
     }
     @Transactional
     public Map<String,Object> changeRole(long org,long actor,long target,String role) {
-        var organization=lockOrg(org); admin(org,actor);
+        var organization=lockOrg(org); AdminPermissionPolicy.requireOwner(db,org,actor);
         if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from household_accounts where member_id=? and organization_id=?)",Boolean.class,target,org)))throw denied();
         if (!Set.of("ADMIN","TECHNICIAN","USER").contains(role)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
         requirePersonalRole(organization,role);
@@ -259,11 +267,18 @@ public class MembershipService {
     @Transactional
     public Map<String,Object> deactivate(long org,long actor,long target) {
         lockOrg(org);
-        if(actor!=target)admin(org,actor);
+        // Authorize before reading the target. Organization-wide staff management is explicit.
+        if(actor!=target) AdminPermissionPolicy.require(db,org,actor,null,"TECHNICIAN_MANAGE");
         if(Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from household_accounts where member_id=? and organization_id=?)",Boolean.class,target,org)))throw denied();
-        var rows=db.queryForList("select role,status from organization_members where organization_id=? and member_id=? for update",org,target);
+        var rows=db.queryForList("select om.role,om.status from organization_members om join members m on m.id=om.member_id and m.account_type='PERSONAL' and not m.platform_admin where om.organization_id=? and om.member_id=? for update of om",org,target);
         if(rows.isEmpty())throw missing();
         var row=rows.getFirst();
+        String targetRole=(String)row.get("role");
+        if("ADMIN".equals(targetRole)) {
+            // Admin removal/leave is handled only by the later dedicated lifecycle.
+            throw denied();
+        }
+        if(actor!=target&&!"TECHNICIAN".equals(targetRole)) AdminPermissionPolicy.requireOwner(db,org,actor);
         if("INACTIVE".equals(row.get("status")))return Map.of("memberId",target,"status","INACTIVE");
         protectLastAdmin(org,(String)row.get("role"),target);
         revokeScopes(org,target);

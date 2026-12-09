@@ -119,7 +119,10 @@ public class NotificationIngressService {
             select om.id,om.member_id from organization_members om
             join organizations o on o.id=om.organization_id and o.status='ACTIVE'
             join members m on m.id=om.member_id and m.account_type='PERSONAL' and m.email_verified=true
-            where om.organization_id=? and om.status='ACTIVE' and om.role='ADMIN'
+            where om.organization_id=? and om.status='ACTIVE' and om.role='ADMIN' and not m.platform_admin
+            and (exists(select 1 from organization_admin_owners own where own.organization_id=om.organization_id and own.owner_member_id=om.member_id)
+              or exists(select 1 from organization_member_permissions g where g.organization_member_id=om.id
+                and g.permission_code='REPORT_READ' and g.complex_id is not distinct from cast(? as bigint)))
             and ((o.kind='FACTORY' and cast(? as bigint) is null) or
               (o.kind='BUILDING' and exists(
                 select 1 from member_complex_access a
@@ -127,7 +130,7 @@ public class NotificationIngressService {
                 join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
                 where a.organization_member_id=om.id and a.complex_id=? and a.status='ACTIVE' and a.access_scope='ADMIN'
               )))
-            """,e.organizationId(),e.complexId(),e.complexId());
+            """,e.organizationId(),e.complexId(),e.complexId(),e.complexId());
         for(var r:recipients){
             int changed=db.update("""
                 insert into member_notifications(event_id,recipient_membership_id,recipient_role,complex_id,location_id,event_type,resource_id)

@@ -449,3 +449,115 @@ BEGIN
     IF EXISTS(SELECT 1 FROM organization_member_permissions) THEN RAISE EXCEPTION 'Effective permissions must remain empty'; END IF;
     RAISE NOTICE 'PASS: administrator permission catalog and preparation scope';
 END $$;
+
+-- Phase 6.7.5e-1: SQL mirror of AdminPermissionPolicy.CHECK.
+CREATE FUNCTION pg_temp.check_admin_permission(p_code text,p_complex bigint,p_org bigint,p_actor bigint) RETURNS boolean LANGUAGE sql AS $$
+select exists (
+          select 1 from organization_members om
+          join organizations o on o.id=om.organization_id and o.status='ACTIVE'
+          join members m on m.id=om.member_id and m.account_type='PERSONAL'
+            and m.email_verified and not m.platform_admin
+          join admin_permission_catalog p on p.code=p_code
+          cross join (select cast(p_complex as bigint) as complex_id) requested
+          where om.organization_id=p_org and om.member_id=p_actor and om.role='ADMIN' and om.status='ACTIVE'
+            and ((o.kind='FACTORY' and p.factory_allowed and requested.complex_id is null)
+              or (o.kind='BUILDING' and p.building_scope='ORG' and requested.complex_id is null)
+              or (o.kind='BUILDING' and p.building_scope='COMPLEX' and requested.complex_id is not null
+                and exists (select 1 from member_complex_access a
+                  join complex_managements cm on cm.organization_id=o.id and cm.complex_id=a.complex_id and cm.status='ACTIVE'
+                  join apartment_complexes c on c.id=a.complex_id and c.verification_status='VERIFIED'
+                  where a.organization_member_id=om.id and a.complex_id=requested.complex_id
+                    and a.access_scope='ADMIN' and a.status='ACTIVE')))
+            and (exists (select 1 from organization_admin_owners own
+                  where own.organization_id=o.id and own.owner_member_id=om.member_id)
+              or exists (select 1 from organization_member_permissions g
+                  where g.organization_member_id=om.id and g.permission_code=p.code
+                    and g.complex_id is not distinct from requested.complex_id))
+        );
+$$;
+DO $$
+DECLARE
+  b_org bigint; b_owner bigint; b_complex bigint; b_tech bigint; f_org bigint; f_owner bigint;
+BEGIN
+  SELECT id,applicant_id INTO STRICT b_org,b_owner FROM organizations WHERE name='Fixture building';
+  SELECT complex_id INTO STRICT b_complex FROM household_accounts WHERE location_id=101001;
+  SELECT id INTO STRICT b_tech FROM members WHERE email='tech@example.invalid';
+  SELECT id,applicant_id INTO STRICT f_org,f_owner FROM organizations WHERE name='V28 approved fixture';
+  IF NOT pg_temp.check_admin_permission('ROSTER_READ',b_complex,b_org,b_owner) THEN RAISE EXCEPTION 'Owner valid complex denied'; END IF;
+  IF NOT pg_temp.check_admin_permission('STOCK_READ',NULL,b_org,b_owner) THEN RAISE EXCEPTION 'Owner organization permission denied'; END IF;
+  IF NOT pg_temp.check_admin_permission('ASSET_READ',NULL,f_org,f_owner) THEN RAISE EXCEPTION 'Factory owner denied'; END IF;
+  IF pg_temp.check_admin_permission('ROSTER_READ',NULL,b_org,b_owner)
+     OR pg_temp.check_admin_permission('STOCK_READ',b_complex,b_org,b_owner)
+     OR pg_temp.check_admin_permission('ROSTER_READ',b_complex,b_org,b_tech)
+     OR pg_temp.check_admin_permission('ASSET_READ',NULL,f_org,b_owner)
+     OR pg_temp.check_admin_permission('ROSTER_READ',NULL,f_org,f_owner)
+     OR pg_temp.check_admin_permission('UNKNOWN_CODE',NULL,b_org,b_owner) THEN
+     RAISE EXCEPTION 'Invalid administrative scope accepted';
+  END IF;
+  RAISE NOTICE 'PASS: live administrative permission predicate';
+END $$;
+DROP FUNCTION pg_temp.check_admin_permission(text,bigint,bigint,bigint);
+
+
+-- Phase 6.7.5f-1: SQL mirror of AdminPermissionPolicy.BATCH_CHECK.
+CREATE FUNCTION pg_temp.check_admin_batch(p_codes text,p_complex bigint,p_org bigint,p_actor bigint)
+RETURNS TABLE(membership_id bigint,kind varchar,is_owner boolean) LANGUAGE sql AS $$
+with requested as (
+          select unnest(string_to_array(p_codes, ',')) as code, cast(p_complex as bigint) as complex_id
+        ), actor as (
+          select om.id as membership_id,o.kind,
+            exists(select 1 from organization_admin_owners own
+              where own.organization_id=o.id and own.owner_member_id=om.member_id) as is_owner
+          from organization_members om
+          join organizations o on o.id=om.organization_id and o.status='ACTIVE'
+          join members m on m.id=om.member_id and m.account_type='PERSONAL'
+            and m.email_verified and not m.platform_admin
+          where om.organization_id=p_org and om.member_id=p_actor and om.role='ADMIN' and om.status='ACTIVE'
+        )
+        select a.membership_id,a.kind,a.is_owner from actor a
+        where exists(select 1 from requested)
+          and not exists (
+            select 1 from requested r left join admin_permission_catalog p on p.code=r.code
+            where p.code is null or (
+              ((a.kind='FACTORY' and p.factory_allowed and r.complex_id is null)
+                or (a.kind='BUILDING' and p.building_scope='ORG' and r.complex_id is null)
+                or (a.kind='BUILDING' and p.building_scope='COMPLEX' and r.complex_id is not null
+                  and exists(select 1 from member_complex_access ca
+                    join organization_members om on om.id=ca.organization_member_id
+                    join complex_managements cm on cm.complex_id=ca.complex_id and cm.organization_id=om.organization_id and cm.status='ACTIVE'
+                    join apartment_complexes c on c.id=ca.complex_id and c.verification_status='VERIFIED'
+                    where ca.organization_member_id=a.membership_id and ca.complex_id=r.complex_id
+                      and ca.access_scope='ADMIN' and ca.status='ACTIVE')))
+              and (a.is_owner or exists(select 1 from organization_member_permissions g
+                where g.organization_member_id=a.membership_id and g.permission_code=p.code
+                  and g.complex_id is not distinct from r.complex_id))
+            ) is not true
+          );
+$$;
+DO $$
+DECLARE
+  b_org bigint; b_owner bigint; b_complex bigint; b_tech bigint; f_org bigint; f_owner bigint; other_complex bigint;
+BEGIN
+  SELECT id,applicant_id INTO STRICT b_org,b_owner FROM organizations WHERE name='Fixture building';
+  SELECT complex_id INTO STRICT b_complex FROM household_accounts WHERE location_id=101001;
+  SELECT id INTO STRICT b_tech FROM members WHERE email='tech@example.invalid';
+  SELECT id,applicant_id INTO STRICT f_org,f_owner FROM organizations WHERE name='V28 approved fixture';
+  SELECT id INTO STRICT other_complex FROM apartment_complexes WHERE display_name='V27 other complex';
+  IF NOT EXISTS(SELECT 1 FROM pg_temp.check_admin_batch('ASSET_READ,LOCATION_READ',b_complex,b_org,b_owner) WHERE is_owner)
+     OR NOT EXISTS(SELECT 1 FROM pg_temp.check_admin_batch('PART_READ,STOCK_READ',NULL,b_org,b_owner) WHERE is_owner)
+     OR NOT EXISTS(SELECT 1 FROM pg_temp.check_admin_batch('WORKORDER_READ,WORKORDER_ASSIGN',NULL,f_org,f_owner) WHERE is_owner) THEN
+    RAISE EXCEPTION 'Valid batch denied';
+  END IF;
+  IF EXISTS(SELECT 1 FROM pg_temp.check_admin_batch('ASSET_READ,UNKNOWN_CODE',b_complex,b_org,b_owner))
+     OR EXISTS(SELECT 1 FROM pg_temp.check_admin_batch('ASSET_READ,STOCK_READ',b_complex,b_org,b_owner))
+     OR EXISTS(SELECT 1 FROM pg_temp.check_admin_batch('ASSET_READ,STOCK_READ',NULL,b_org,b_owner))
+     OR EXISTS(SELECT 1 FROM pg_temp.check_admin_batch('ASSET_READ',other_complex,b_org,b_owner))
+     OR EXISTS(SELECT 1 FROM pg_temp.check_admin_batch('ASSET_READ',b_complex,b_org,b_tech))
+     OR EXISTS(SELECT 1 FROM pg_temp.check_admin_batch('ASSET_READ',NULL,f_org,b_owner))
+     OR EXISTS(SELECT 1 FROM pg_temp.check_admin_batch('ASSET_READ,ROSTER_READ',NULL,f_org,f_owner))
+     OR EXISTS(SELECT 1 FROM pg_temp.check_admin_batch('',NULL,b_org,b_owner)) THEN
+    RAISE EXCEPTION 'Invalid or partial batch allowed';
+  END IF;
+  RAISE NOTICE 'PASS: batch administrative permission predicate';
+END $$;
+DROP FUNCTION pg_temp.check_admin_batch(text,bigint,bigint,bigint);

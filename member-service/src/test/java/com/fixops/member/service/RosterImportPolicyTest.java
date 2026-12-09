@@ -17,10 +17,25 @@ class RosterImportPolicyTest {
     private void ready(String mode){
         when(db.queryForList(startsWith("select organization_id from complex_managements"),eq(20L)))
             .thenReturn(List.of(Map.of("organization_id",10L)));
-        when(db.queryForObject(contains("a.access_scope='ADMIN'"),eq(Boolean.class),eq(10L),eq(20L),eq(1L))).thenReturn(true);
+        when(db.queryForObject(eq(AdminPermissionPolicy.CHECK),eq(Boolean.class),eq("ROSTER_WRITE"),eq(20L),eq(10L),eq(1L))).thenReturn(true);
         when(db.queryForList(startsWith("select j.id,j.roster_id,j.base_version"),eq(30L),eq(10L),eq(10L),eq(20L)))
             .thenReturn(List.of(Map.of("id",30L,"roster_id",40L,"base_version",2L,"status","PREVIEW","mode",mode)));
         when(db.queryForObject(startsWith("select version from resident_rosters"),eq(Long.class),eq(40L))).thenReturn(2L);
+    }
+    @Test void uploadRequiresReadInAdditionToWrite(){
+        when(db.queryForList(startsWith("select organization_id from complex_managements"),eq(20L)))
+            .thenReturn(List.of(Map.of("organization_id",10L)));
+        when(db.queryForObject(eq(AdminPermissionPolicy.CHECK),eq(Boolean.class),eq("ROSTER_WRITE"),eq(20L),eq(10L),eq(1L))).thenReturn(true);
+        assertEquals(403,assertThrows(ResponseStatusException.class,()->service.upload(1L,20L,"FULL",null)).getStatusCode().value());
+        verify(db).queryForObject(eq(AdminPermissionPolicy.CHECK),eq(Boolean.class),eq("ROSTER_READ"),eq(20L),eq(10L),eq(1L));
+        verify(db,never()).update(anyString(),any(Object[].class));
+    }
+    @Test void readAloneCannotCommit(){
+        when(db.queryForList(startsWith("select organization_id from complex_managements"),eq(20L)))
+            .thenReturn(List.of(Map.of("organization_id",10L)));
+        assertEquals(403,assertThrows(ResponseStatusException.class,()->service.commit(1L,20L,30L,true)).getStatusCode().value());
+        verify(db).queryForObject(eq(AdminPermissionPolicy.CHECK),eq(Boolean.class),eq("ROSTER_WRITE"),eq(20L),eq(10L),eq(1L));
+        verify(db,never()).update(anyString(),any(Object[].class));
     }
     @Test void fullImportMissingRowsRequireAcknowledgement(){
         ready("FULL");

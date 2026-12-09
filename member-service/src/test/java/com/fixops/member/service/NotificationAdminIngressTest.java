@@ -23,10 +23,11 @@ class NotificationAdminIngressTest {
         var e=event("WORK_ORDER_REPORTED",null,30L);
         when(db.update(contains("notification_event_receipts"),eq(e.eventId()))).thenReturn(1);
         when(db.queryForList(contains("om.role='USER'"),eq(50L),eq(20L),eq(30L))).thenReturn(List.of());
-        when(db.queryForList(contains("om.role='ADMIN'"),eq(20L),eq(30L),eq(30L)))
+        when(db.queryForList(contains("om.role='ADMIN'"),eq(20L),eq(30L),eq(30L),eq(30L)))
             .thenReturn(List.of(Map.of("id",61L,"member_id",71L),Map.of("id",62L,"member_id",72L)));
         when(db.update(contains("values (?,?,'ADMIN'"),eq(e.eventId()),any(),eq(30L),eq(40L),eq(e.eventType()),eq(10L))).thenReturn(1);
         assertEquals("ACCEPTED",service.receiveBroker(e));
+        verify(db).queryForList(contains("g.permission_code='REPORT_READ'"),eq(20L),eq(30L),eq(30L),eq(30L));
         verify(signals).publishEvent(new NotificationSignals.Changed(71L));
         verify(signals).publishEvent(new NotificationSignals.Changed(72L));
         verify(signals,never()).publishEvent(new NotificationSignals.Changed(50L));
@@ -45,7 +46,7 @@ class NotificationAdminIngressTest {
         when(db.update(contains("notification_event_receipts"),eq(e.eventId()))).thenReturn(1);
         when(db.queryForList(contains("om.role='USER'"),eq(50L),eq(20L),isNull())).thenReturn(List.of());
         assertEquals("ACCEPTED",service.receiveBroker(e));
-        verify(db,never()).queryForList(contains("om.role='ADMIN'"),any(),any(),any());
+        verify(db,never()).queryForList(contains("om.role='ADMIN'"),any(),any(),any(),any());
         verifyNoInteractions(signals);
     }
     @Test void factoryReporterStillReceivesPersonalNotification(){

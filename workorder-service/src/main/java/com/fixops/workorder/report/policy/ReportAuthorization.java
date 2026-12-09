@@ -34,7 +34,7 @@ public class ReportAuthorization {
     // 관리자 신고 목록 접근 권한
     public AuthorizationDecision requireAdmin(String bearer, Long organizationId, Long complexId) {
 
-        return authorizationService.requireAdmin(bearer, organizationId, complexId);
+        return authorizationService.requireReportOperation(bearer, organizationId, complexId, "REPORT_MANAGE");
     }
 
 
@@ -47,7 +47,7 @@ public class ReportAuthorization {
     // 관리자 및 기술자 신고 목록 조회 권한
     public AuthorizationDecision requireStaffRead(String bearer, Long organizationId, Long complexId) {
 
-        return authorizationService.requireStaff(bearer, organizationId, complexId);
+        return authorizationService.requireReportOperation(bearer, organizationId, complexId, "REPORT_READ");
     }
 
 

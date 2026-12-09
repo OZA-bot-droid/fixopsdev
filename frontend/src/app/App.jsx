@@ -202,14 +202,16 @@ export default function App() {
                   <Route path="/households/manage" element={<HouseholdManagementPage />} />
                   <Route path="/roster" element={<RosterManagementPage />} />
                 </Route>
-                <Route element={<RoleGuard roles={["ADMIN"]} />}>
+                <Route element={<RoleGuard roles={["ADMIN"]} memberPermission="/members/manage" />}>
                   <Route
                     path="/members/manage"
                     element={<MemberManagementPage />}
                   />
+                </Route>
+                <Route element={<RoleGuard roles={["ADMIN"]} />}>
                   <Route path="/audit" element={<AuditLogPage />} />
                 </Route>
-                <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} />}>
+                <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} requireComplex aiPermission />}>
                   <Route
                     path="/ai"
                     element={<AIChatPage name="AI 점검센터" />}
@@ -221,6 +223,8 @@ export default function App() {
                   }
                 >
                   <Route path="/asset" element={<LocationManagementPage />} />
+                </Route>
+                <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} requireComplex inventoryPermission />}>
                   <Route path="/inventory" element={<InventoryPage />} />
                 </Route>
                 <Route

@@ -1,3 +1,7 @@
+import { allowsBusinessRoute } from "../../features/member/businessPermissionPolicy.mjs";
+import { memberRouteAllowed } from "../../features/member/memberManagementPolicy.mjs";
+import { canAccessAI } from "../../features/ai/aiPermissionPolicy.mjs";
+import { canAccessInventory } from "../../features/inventory/inventoryPermissionPolicy.mjs";
 import NotificationBell from "./NotificationBell";
 import { ToastProvider } from "../ui/ToastProvider";
 import { canSeeNavigation, isHousehold } from "../../features/member/onboardingPolicy";
@@ -60,10 +64,13 @@ function LayoutContent() {
     activeComplexId,
     activeOrganizationKind,
     activeOrganizationName,
-    complexes,
+    complexes, adminKind, hasAdminPermission, adminPermissionsLoading, adminPermissionsError,
   } = useOrganization();
   const visibleNav = nav.filter((item) =>
-    canSeeNavigation(
+    allowsBusinessRoute({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,adminKind,hasAdminPermission,adminPermissionsLoading,adminPermissionsError},item.url) &&
+    memberRouteAllowed({activeRole,activeOrganizationId,adminKind,hasAdminPermission,adminPermissionsLoading,adminPermissionsError},item.url) &&
+    (item.url !== "/ai" || canAccessAI({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,hasAdminPermission,adminPermissionsLoading,adminPermissionsError})) &&
+    (item.url !== "/inventory" || canAccessInventory({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,hasAdminPermission,adminPermissionsLoading,adminPermissionsError})) && canSeeNavigation(
       user,
       item,
       { activeRole, activeOrganizationId, activeOrganizationKind, activeComplexId },

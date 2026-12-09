@@ -166,6 +166,8 @@ services:
       WORKORDER_GRPC_HOST: 0.0.0.0
       WORKORDER_GRPC_PORT: 9093
       WORKORDER_GRPC_SERVICE_KEY: ${WORKORDER_GRPC_SERVICE_KEY:-}
+      AI_WORKORDER_READ_KEY: ${AI_WORKORDER_READ_KEY:-}
+      INVENTORY_WORKORDER_SERVICE_KEY: ${INVENTORY_WORKORDER_SERVICE_KEY:-}
     depends_on:
       postgres: { condition: service_healthy }
     restart: on-failure
@@ -180,7 +182,8 @@ services:
       DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?required}
       MEMBER_SERVICE_URL: http://member:8081 # 권한 확인 (Asset 과 같은 방식, D13)
       INVENTORY_AUTHZ_KEY: ${INVENTORY_AUTHZ_KEY:-} # Member 에게 보여 주는 서비스 열쇠 (.env 값)
-      WORKORDER_SERVICE_URL: http://workorder:8083 # 부품 사용 시 작업 상태 확인 (D11)
+      WORKORDER_SERVICE_URL: http://workorder:8083 # direct internal endpoint
+      INVENTORY_WORKORDER_SERVICE_KEY: ${INVENTORY_WORKORDER_SERVICE_KEY:-}
     depends_on:
       postgres: { condition: service_healthy }
     restart: on-failure
@@ -206,8 +209,13 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:?required}
       OPENAI_MODEL: ${OPENAI_MODEL:?required}
       MCP_SERVER_URL: http://mcp:8090/mcp
+      MCP_TOOLS_ENABLED: ${MCP_TOOLS_ENABLED:-false}
+      BOOKING_TOOLS_ENABLED: ${BOOKING_TOOLS_ENABLED:-false}
+      MCP_SERVICE_KEY: ${MCP_SERVICE_KEY:-}
       MEMBER_SERVICE_URL: http://member:8081
       AI_AUTHZ_KEY: ${AI_AUTHZ_KEY:?required}
+      AI_WORKORDER_READ_KEY: ${AI_WORKORDER_READ_KEY:-}
+      WORKORDER_SERVICE_URL: http://workorder:8083
       JWT_PUBLIC_KEY_PATH: /app/keys/public_key.pem
       JWT_ISSUER: fixops-auth
       JWT_AUDIENCE: fixops-api
@@ -227,11 +235,15 @@ services:
       PORT: 8090
       MCP_PORT: 8090
       MCP_BIND_HOST: 0.0.0.0
+      BOOKING_TOOLS_ENABLED: ${BOOKING_TOOLS_ENABLED:-false}
+      MCP_SERVICE_KEY: ${MCP_SERVICE_KEY:-}
       MEMBER_SERVICE_URL: http://member:8081
       ASSET_SERVICE_URL: http://asset:8082
       WORKORDER_SERVICE_URL: http://workorder:8083
       INVENTORY_SERVICE_URL: http://inventory:8084
       WORKORDER_GRPC_TARGET: workorder:9093
+      WORKORDER_GRPC_ENABLED: ${WORKORDER_GRPC_ENABLED:-false}
+      WORKORDER_GRPC_SERVICE_KEY: ${WORKORDER_GRPC_SERVICE_KEY:-}
     depends_on:
       member: { condition: service_started }
       asset: { condition: service_started }

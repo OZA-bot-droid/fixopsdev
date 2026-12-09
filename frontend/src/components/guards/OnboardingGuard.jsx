@@ -1,3 +1,5 @@
+import {useOrganization} from "../../features/member/OrganizationProvider";
+import {allowsBuildingOnboarding} from "../../features/member/businessPermissionPolicy.mjs";
 import { Link, Outlet } from "react-router-dom";
 import { useAuth } from "../../features/member/AuthProvider";
 import { useOnboardingAccess } from "../../features/member/OnboardingAccessProvider";
@@ -8,6 +10,7 @@ import {
 import { Alert, Button, Card } from "../ui";
 export default function OnboardingGuard({ feature }) {
   const { user } = useAuth();
+  const scope=useOrganization();
   const { eligible, loading, error, reload } = useOnboardingAccess();
   if (feature === "building" && !eligible.size && loading)
     return (
@@ -24,7 +27,7 @@ export default function OnboardingGuard({ feature }) {
     );
   const allowed =
     feature === "building"
-      ? eligible.size > 0
+      ? allowsBuildingOnboarding(scope,eligible)
       : feature === "apply"
         ? canApplyOrganization(user)
         : feature === "join"

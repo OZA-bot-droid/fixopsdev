@@ -47,7 +47,7 @@ public class AssetController {
             @RequestHeader(value = "Authorization", required = false) String bearer,
             @RequestParam @Positive Long organizationId,
             @RequestParam(required = false) @Positive Long complexId) {
-        authorization.requireRead(bearer, organizationId, complexId);
+        authorization.requireAssetRead(bearer, organizationId, complexId);
         return assets.list(organizationId, complexId);
     }
 
@@ -80,7 +80,7 @@ public class AssetController {
             @RequestParam(required = false) @Positive Long complexId,
             @RequestParam IndustryType industryType) {
         // 공동주택은 Member가 단지 관리 범위까지 확인하므로 선택된 complexId를 전달한다.
-        var decision = authorization.requireRead(bearer, organizationId, complexId);
+        var decision = authorization.requireAssetRead(bearer, organizationId, complexId);
         authorization.requireIndustry(decision, industryType);
         return assets.categories(organizationId, industryType);
     }
@@ -144,7 +144,7 @@ public class AssetController {
     public ResponseEntity<AssetResponse> create(
             @RequestHeader(value = "Authorization", required = false) String bearer,
             @Valid @RequestBody AssetCreateRequest request) {
-        var decision = authorization.requireWrite(bearer, request.organizationId(), request.complexId());
+        var decision = authorization.requireAssetWrite(bearer, request.organizationId(), request.complexId());
         AssetResponse created = assets.create(request, authorization.organizationIndustry(decision));
         return ResponseEntity.created(URI.create("/api/assets/" + created.id())).body(created);
     }
@@ -154,7 +154,7 @@ public class AssetController {
     public ResponseEntity<List<AssetResponse>> createBulk(
             @RequestHeader(value = "Authorization", required = false) String bearer,
             @Valid @RequestBody AssetBulkCreateRequest request) {
-        var decision = authorization.requireWrite(bearer, request.organizationId(), request.complexId());
+        var decision = authorization.requireAssetWrite(bearer, request.organizationId(), request.complexId());
         List<AssetResponse> created = assets.createBulk(request, authorization.organizationIndustry(decision));
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
@@ -166,7 +166,7 @@ public class AssetController {
             @RequestParam @Positive Long organizationId,
             @RequestParam(required = false) @Positive Long complexId,
             @Valid @RequestBody AssetUpdateRequest request) {
-        authorization.requireWrite(bearer, organizationId, complexId);
+        authorization.requireAssetWrite(bearer, organizationId, complexId);
         return assets.update(id, organizationId, complexId, request);
     }
 }

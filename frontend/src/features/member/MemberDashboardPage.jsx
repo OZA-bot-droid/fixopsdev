@@ -1,3 +1,9 @@
+import AdminStatisticsAuditPanel from "./AdminStatisticsAuditPanel";
+import {allowsStatisticsAudit} from "./statisticsAuditPolicy.mjs";
+import {memberRouteAllowed} from "./memberManagementPolicy.mjs";
+import {allowsBusinessRoute} from "./businessPermissionPolicy.mjs";
+import AdminStatisticsPanel from "./AdminStatisticsPanel";
+import { allowsAdminOperation } from "./businessPermissionPolicy.mjs";
 import LinkButton from "../../components/ui/LinkButton";
 import { isHousehold } from "./onboardingPolicy";
 import { useAuth } from "./AuthProvider";
@@ -85,6 +91,8 @@ export default function MemberDashboardPage() {
           </Card>
         ))}
       </div>
+      {!platform && verified && allowsAdminOperation(scope,"STATISTICS_READ") && <AdminStatisticsPanel key={JSON.stringify([scope.activeOrganizationId,scope.activeComplexId])} organizationId={scope.activeOrganizationId} complexId={building?scope.activeComplexId:null}/>}
+      {!platform && verified && !household && allowsStatisticsAudit(scope) && <AdminStatisticsAuditPanel key={JSON.stringify([user?.id,scope.activeOrganizationId,scope.activeComplexId])} organizationId={scope.activeOrganizationId} complexId={building?scope.activeComplexId:null}/>}
       <div className="grid gap-4 lg:grid-cols-2">
         {platform && (
           <>
@@ -118,7 +126,7 @@ export default function MemberDashboardPage() {
             label="서비스 도입 신청"
           />
         )}
-        {!platform && verified && active && role === "ADMIN" && (
+        {!platform && verified && active && role === "ADMIN" && memberRouteAllowed(scope,"/members/manage") && (
           <ActionCard
             title="구성원 관리"
             description="구성원 초대, 검색 및 역할 변경을 진행합니다."
@@ -133,13 +141,13 @@ export default function MemberDashboardPage() {
           building &&
           scope.activeComplexId != null && (
             <>
-              <ActionCard title="세대 계정 관리" description="세대 계정 발급 및 활성화 정보를 관리합니다." to="/households/manage" label="세대 계정 관리" />
-              <ActionCard
+              {allowsBusinessRoute(scope,"/households/manage")&&<ActionCard title="세대 계정 관리" description="세대 계정 발급 및 활성화 정보를 관리합니다." to="/households/manage" label="세대 계정 관리" />}
+              {allowsBusinessRoute(scope,"/roster")&&<ActionCard
                 title="입주자 명부"
                 description="선택된 단지의 명부 업로드 및 검증을 진행합니다."
                 to="/roster"
                 label="명부 관리"
-              />
+              />}
             </>
           )}
         {!household && <ActionCard
