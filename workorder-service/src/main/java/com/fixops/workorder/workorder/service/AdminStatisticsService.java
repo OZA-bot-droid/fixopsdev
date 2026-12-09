@@ -14,18 +14,11 @@ import java.time.Instant;
 public class AdminStatisticsService {
     private final JdbcTemplate db;
     private final MemberAuthorizationService authorization;
-    public AdminStatisticsService(JdbcTemplate db,MemberAuthorizationService authorization){this.db=db;this.authorization=authorization;}
+    private final StatisticsAuditService audit;
+    public AdminStatisticsService(JdbcTemplate db,MemberAuthorizationService authorization,StatisticsAuditService audit){this.db=db;this.authorization=authorization;this.audit=audit;}
     public record Activity(String actorId,long created,long assignments,long statusChanges){}
     public record Result(String organizationId,String complexId,int days,Instant checkedAt,List<Activity> items,boolean truncated){}
-    private static final org.slf4j.Logger AUDIT=org.slf4j.LoggerFactory.getLogger("fixops.audit.statistics");
-    @Transactional(readOnly=true)
-    public Result read(String bearer,Long org,Long complex,int days){
-        Long actor=null;
-        try {
-        if(org==null||org<=0||(complex!=null&&complex<=0)||!List.of(7,30,90).contains(days))throw new BusinessException(ErrorCode.INVALID_INPUT);
-        actor=authorize(bearer,org,complex).memberId();
-        Instant checked=Instant.now();
-        var rows=db.query("""
+    static final String AGGREGATE_SQL="""
             with scoped as (
               select id,reported_by,created_at from work_order
               where organization_id=? and complex_id is not distinct from cast(? as bigint)
@@ -41,22 +34,40 @@ public class AdminStatisticsService {
             )
             select actor,sum(created) as created,sum(assignments) as assignments,sum(changes) as changes
             from events group by actor order by actor limit 101
-            """,(r,n)->new Activity(Long.toString(r.getLong("actor")),r.getLong("created"),r.getLong("assignments"),r.getLong("changes")),
+            """;
+    private static final org.slf4j.Logger AUDIT=org.slf4j.LoggerFactory.getLogger("fixops.audit.statistics");
+    @Transactional(readOnly=true)
+    public Result read(String bearer,Long org,Long complex,int days){
+        Long actor=null;
+        Long membership=null;
+        try {
+        if(org==null||org<=0||(complex!=null&&complex<=0)||!List.of(7,30,90).contains(days))throw new BusinessException(ErrorCode.INVALID_INPUT);
+        var initial=authorize(bearer,org,complex);
+        actor=initial.memberId();membership=initial.membershipId();
+        Instant checked=Instant.now();
+        var rows=db.query(AGGREGATE_SQL,
+(r,n)->new Activity(Long.toString(r.getLong("actor")),r.getLong("created"),r.getLong("assignments"),r.getLong("changes")),
             org,complex,java.sql.Timestamp.from(checked.minusSeconds(days*86400L)),java.sql.Timestamp.from(checked),
             java.sql.Timestamp.from(checked.minusSeconds(days*86400L)),java.sql.Timestamp.from(checked),
             java.sql.Timestamp.from(checked.minusSeconds(days*86400L)),java.sql.Timestamp.from(checked));
         var confirmed=authorize(bearer,org,complex);
-        if(!java.util.Objects.equals(actor,confirmed.memberId()))throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        if(!java.util.Objects.equals(actor,confirmed.memberId())||!java.util.Objects.equals(membership,confirmed.membershipId()))throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        audit.record(actor,membership,org,complex,days,true,null);
         AUDIT.info("STATISTICS_READ outcome=SUCCESS actor={} org={} complex={} days={}",actor,org,complex,days);
         return new Result(org.toString(),complex==null?null:complex.toString(),days,checked,List.copyOf(rows.subList(0,Math.min(100,rows.size()))),rows.size()>100);
         } catch(RuntimeException ex){
+            try { audit.record(actor,membership,org,complex,days,false,ex.getClass().getSimpleName()); }
+            catch(RuntimeException auditFailure){ AUDIT.error("STATISTICS_READ durable audit unavailable"); ex.addSuppressed(auditFailure); }
             AUDIT.warn("STATISTICS_READ outcome=FAILED actor={} org={} complex={} days={} errorType={}",actor,org,complex,days,ex.getClass().getSimpleName());
             throw ex;
         }
     }
     private com.fixops.workorder.common.security.dto.AuthorizationDecision authorize(String bearer,Long org,Long complex){
         var decision=authorization.requireWorkOrderOperation(bearer,org,complex,"STATISTICS_READ");
-        if(decision==null||!Boolean.TRUE.equals(decision.allowed())||decision.role()!=MemberRole.ADMIN)
+        if(decision==null||!Boolean.TRUE.equals(decision.allowed())||decision.role()!=MemberRole.ADMIN
+            ||decision.memberId()==null||decision.memberId()<=0||decision.membershipId()==null||decision.membershipId()<=0
+            ||!"PERSONAL".equals(decision.accountType())||decision.occupancyVersion()!=null||decision.homeLocationId()!=null||decision.locationId()!=null
+            ||!java.util.Objects.equals(org,decision.organizationId())||!java.util.Objects.equals(complex,decision.complexId()))
             throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         return decision;
     }
