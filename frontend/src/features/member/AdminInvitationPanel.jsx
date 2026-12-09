@@ -29,7 +29,7 @@ export default function AdminInvitationPanel({orgId,kind,complexes=[]}){
  <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">위임 관리자 관리</h2><Button disabled={busy||loading||!catalog} onClick={()=>setInviteOpen(true)}>관리자 초대</Button></div>
  <Alert>{lifecycleError?"활성화 상태 조회 실패 · 새로고침으로 다시 확인하세요.":lifecycle?.enabled===true?"위임 관리자 활성화 가능":lifecycle?.enabled===false?"위임 관리자 활성화 비활성화 (FIXOPS_DELEGATED_ADMIN_ENABLED=false)":"활성화 상태 확인 중…"} · 대표 이전은 지원하지 않습니다.</Alert>
  
- <Alert>초대 수락 후 OWNER가 업무 권한을 저장하고 관리자 활성화를 실행해야 실제 권한이 부여됩니다.</Alert>
+ <Alert>신규 초대에는 기본 조회 권한이 설정됩니다. OWNER가 권한을 검토·변경한 뒤 관리자 활성화를 실행하면 실제 권한이 부여됩니다.</Alert>
  {error&&<Alert tone="error">{error}</Alert>}
  <Modal open={inviteOpen} title="관리자 초대" onClose={()=>{if(!busy){setInviteOpen(false);setToken(null)}}}><form className="grid gap-3" onSubmit={e=>{e.preventDefault();run(async()=>{const r=await api.issueAdminInvitation(orgId,email.trim(),ids);if(mounted.current){setToken(r);setEmail("");setIds([]);setRev(v=>v+1)}})}}>
  <Field label="관리자 이메일" type="email" required maxLength={255} value={email} onChange={e=>setEmail(e.target.value)}/>
