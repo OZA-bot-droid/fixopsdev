@@ -19,6 +19,14 @@ class CredentialTest(unittest.TestCase):
         self.assertEqual(validate(values), [])
         self.assertTrue(validate({**values, "WORKORDER_GRPC_ENABLED": "true"}))
         self.assertTrue(validate({**self.values, "WORKORDER_GRPC_SERVICE_KEY": self.values["WORKORDER_AUTHZ_KEY"]}))
+    def test_booking_enablement_requires_all_flags_and_distinct_keys(self):
+        enabled={**self.values,"MCP_TOOLS_ENABLED":"true","BOOKING_TOOLS_ENABLED":"true","WORKORDER_GRPC_ENABLED":"true"}
+        self.assertEqual(validate(enabled),[])
+        for flag in ("MCP_TOOLS_ENABLED","WORKORDER_GRPC_ENABLED"):
+            self.assertTrue(validate({**enabled,flag:"false"}))
+        for key in ("MCP_SERVICE_KEY","AI_WORKORDER_READ_KEY","WORKORDER_GRPC_SERVICE_KEY"):
+            self.assertTrue(validate({**enabled,key:""}))
+        self.assertTrue(validate({**enabled,"MCP_SERVICE_KEY":enabled["WORKORDER_GRPC_SERVICE_KEY"]}))
     def test_scoped_environment_removes_inherited_keys(self):
         parent = {**{k:"inherited" for k in MANAGED}, "PATH":"fixture"}
         for service in ("member","workorder","inventory","asset","ai","mcp","gateway","frontend"):

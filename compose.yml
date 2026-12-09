@@ -235,6 +235,7 @@ services:
       PORT: 8090
       MCP_PORT: 8090
       MCP_BIND_HOST: 0.0.0.0
+      BOOKING_TOOLS_ENABLED: ${BOOKING_TOOLS_ENABLED:-false}
       MCP_SERVICE_KEY: ${MCP_SERVICE_KEY:-}
       MEMBER_SERVICE_URL: http://member:8081
       ASSET_SERVICE_URL: http://asset:8082

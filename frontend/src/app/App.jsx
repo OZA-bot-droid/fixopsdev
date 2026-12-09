@@ -209,7 +209,7 @@ export default function App() {
                   />
                   <Route path="/audit" element={<AuditLogPage />} />
                 </Route>
-                <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} />}>
+                <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} requireComplex aiPermission />}>
                   <Route
                     path="/ai"
                     element={<AIChatPage name="AI 점검센터" />}

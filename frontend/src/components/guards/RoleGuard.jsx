@@ -1,3 +1,4 @@
+import { canAccessAI } from "../../features/ai/aiPermissionPolicy.mjs";
 import { canAccessInventory } from "../../features/inventory/inventoryPermissionPolicy.mjs";
 import { useAuth } from "../../features/member/AuthProvider";
 import {
@@ -16,6 +17,7 @@ export default function RoleGuard({
   requireComplex = false,
   buildingOnly = false,
   inventoryPermission = false,
+  aiPermission = false,
 }) {
   const { user } = useAuth();
 
@@ -122,12 +124,15 @@ export default function RoleGuard({
   if (!canUseOrganizationFeature(user,{activeOrganizationId,activeRole,activeOrganizationKind,activeComplexId},{roles,buildingOnly}))
     return <Card className="p-7"><Alert tone="error">이 업무에 접근할 권한이 없습니다.</Alert></Card>;
 
-  if (inventoryPermission && activeRole === "ADMIN") {
+  if ((inventoryPermission || aiPermission) && activeRole === "ADMIN") {
     if (adminPermissionsLoading) return <Card className="p-7"><p role="status">관리자 업무 권한을 확인하고 있습니다…</p></Card>;
     if (adminPermissionsError) return <Card className="grid gap-4 p-7"><Alert tone="error">{adminPermissionsError}</Alert><Button variant="secondary" onClick={reloadAdminPermissions}>다시 조회</Button></Card>;
   }
   if (inventoryPermission && !canAccessInventory({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,hasAdminPermission,adminPermissionsLoading,adminPermissionsError}))
     return <Card className="p-7"><Alert tone="error">부품·재고 업무에 접근할 권한이 없습니다.</Alert></Card>;
+
+  if (aiPermission && !canAccessAI({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,hasAdminPermission,adminPermissionsLoading,adminPermissionsError}))
+    return <Card className="p-7"><Alert tone="error">AI 점검센터에 접근할 권한이 없습니다.</Alert></Card>;
 
   return (
     <Outlet

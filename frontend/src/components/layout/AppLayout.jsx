@@ -1,3 +1,4 @@
+import { canAccessAI } from "../../features/ai/aiPermissionPolicy.mjs";
 import { canAccessInventory } from "../../features/inventory/inventoryPermissionPolicy.mjs";
 import NotificationBell from "./NotificationBell";
 import { ToastProvider } from "../ui/ToastProvider";
@@ -64,6 +65,7 @@ function LayoutContent() {
     complexes, hasAdminPermission, adminPermissionsLoading, adminPermissionsError,
   } = useOrganization();
   const visibleNav = nav.filter((item) =>
+    (item.url !== "/ai" || canAccessAI({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,hasAdminPermission,adminPermissionsLoading,adminPermissionsError})) &&
     (item.url !== "/inventory" || canAccessInventory({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,hasAdminPermission,adminPermissionsLoading,adminPermissionsError})) && canSeeNavigation(
       user,
       item,

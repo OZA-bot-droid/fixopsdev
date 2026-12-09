@@ -212,6 +212,7 @@ def env_for(service,integrate=False):
             ),
         )
     if service == 'mcp':
+        env['BOOKING_TOOLS_ENABLED']=vals.get('BOOKING_TOOLS_ENABLED','false')
 #         env.update(
 #             MCP_PORT='8090',
 #             MCP_BIND_HOST='127.0.0.1',

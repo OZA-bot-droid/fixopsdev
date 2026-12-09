@@ -19,7 +19,7 @@ async def execute_booking(work_order_id, target_date, headers):
     context = parse_delegation(headers, settings.mcp_service_key)
     if context is None:
         return _error("UNAUTHENTICATED")
-    if not settings.workorder_grpc_enabled:
+    if not settings.workorder_grpc_enabled or not getattr(settings, "booking_tools_enabled", False):
         return _error("DEPENDENCY_UNAVAILABLE")
     if (type(work_order_id) is not int or not 0 < work_order_id <= 2**63-1
             or not isinstance(target_date, str)

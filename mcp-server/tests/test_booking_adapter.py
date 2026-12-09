@@ -6,12 +6,13 @@ from app.schemas.tool_result import build_tool_success, build_tool_failure
 
 HEADERS={"Authorization":"Bearer fixture","X-FixOps-MCP-Key":"a"*48,"X-Organization-Id":"20","X-Complex-Id":"30"}
 def settings(**kw):
-    return SimpleNamespace(**(dict(mcp_service_key="a"*48,workorder_grpc_enabled=True,
+    return SimpleNamespace(**(dict(mcp_service_key="a"*48,workorder_grpc_enabled=True,booking_tools_enabled=True,
         workorder_grpc_service_key="b"*48,workorder_grpc_target="workorder:9093")|kw))
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("changes,headers,code",[
     ({},{},"UNAUTHENTICATED"),({"workorder_grpc_enabled":False},HEADERS,"DEPENDENCY_UNAVAILABLE"),
+    ({"booking_tools_enabled":False},HEADERS,"DEPENDENCY_UNAVAILABLE"),
     ({"workorder_grpc_target":"evil.example:9093"},HEADERS,"DEPENDENCY_UNAVAILABLE"),
     ({"workorder_grpc_service_key":""},HEADERS,"DEPENDENCY_UNAVAILABLE")])
 async def test_no_rpc_on_invalid_settings(monkeypatch,changes,headers,code):
