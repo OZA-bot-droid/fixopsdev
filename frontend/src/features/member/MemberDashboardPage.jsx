@@ -1,3 +1,5 @@
+import AdminStatisticsAuditPanel from "./AdminStatisticsAuditPanel";
+import {allowsStatisticsAudit} from "./statisticsAuditPolicy.mjs";
 import {memberRouteAllowed} from "./memberManagementPolicy.mjs";
 import {allowsBusinessRoute} from "./businessPermissionPolicy.mjs";
 import AdminStatisticsPanel from "./AdminStatisticsPanel";
@@ -90,6 +92,7 @@ export default function MemberDashboardPage() {
         ))}
       </div>
       {!platform && verified && allowsAdminOperation(scope,"STATISTICS_READ") && <AdminStatisticsPanel key={JSON.stringify([scope.activeOrganizationId,scope.activeComplexId])} organizationId={scope.activeOrganizationId} complexId={building?scope.activeComplexId:null}/>}
+      {!platform && verified && !household && allowsStatisticsAudit(scope) && <AdminStatisticsAuditPanel key={JSON.stringify([user?.id,scope.activeOrganizationId,scope.activeComplexId])} organizationId={scope.activeOrganizationId} complexId={building?scope.activeComplexId:null}/>}
       <div className="grid gap-4 lg:grid-cols-2">
         {platform && (
           <>

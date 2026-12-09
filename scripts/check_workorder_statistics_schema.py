@@ -52,6 +52,17 @@ try:
     assert query("NULL")=="7|1|0|0"
     assert sql("select count(*) from work_order_history where actor_role is null")=="1"
     assert sql("select count(*) from work_order_statistics_audit")=="2"
+    sql("insert into work_order_statistics_audit(organization_id,complex_id,requested_days,outcome,failure_type) values(11,20,30,'FAILED','BusinessException'),(10,21,30,'FAILED','BusinessException'),(10,null,30,'FAILED','BusinessException');")
+    audit_query=source.split("public AuditPage readAudit",1)[1].split('db.query("""',1)[1].split('"""',1)[0]
+    def audit_ids(complex_id,before):
+        q=audit_query
+        for value in ["10",complex_id,before,before,"2"]:
+            q=q.replace("?",value,1)
+        assert "?" not in q
+        return [row.split("|")[0] for row in sql(q).splitlines()]
+    assert audit_ids("20","NULL")==["2","1"]
+    assert audit_ids("20","2")==["1"]
+    assert audit_ids("NULL","NULL")==["5"]
     sql("""do $$ begin
       begin
         insert into work_order_history(work_order_id,to_status,changed_by,actor_role) values(1,'REPORTED',5,'OWNER');
