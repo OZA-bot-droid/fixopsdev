@@ -259,6 +259,8 @@ public class MemberAuthorizationClient {
         boolean tech=d.role()==com.fixops.workorder.common.security.domain.MemberRole.TECHNICIAN
             && d.adminKind()==null&&java.util.Set.of("WORKORDER_READ","WORKORDER_CREATE","WORKORDER_CREATE_FROM_REPORT","WORKORDER_START","WORKORDER_COMPLETE","STOCK_USAGE_CHECK").contains(operation);
         if(!admin&&!tech)throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        if("STATISTICS_AUDIT_READ".equals(operation)&&(!admin||!"OWNER".equals(d.adminKind())))
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         return new AuthorizationDecision(d.memberId(),d.membershipId(),d.organizationId(),d.role(),true,"PERSONAL",null,complex,null);
     }
 
