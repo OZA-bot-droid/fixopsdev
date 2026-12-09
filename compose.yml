@@ -68,7 +68,7 @@ services:
       - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
       - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
     # Refuse to start with missing/placeholder credentials; existing volumes retain credentials.
-    command: ["sh", "-ec", 'test "${#RABBITMQ_DEFAULT_PASS}" -ge 32 && test "$RABBITMQ_DEFAULT_USER" != guest && exec rabbitmq-server']
+    command: ["sh", "-ec", 'test "$${#RABBITMQ_DEFAULT_PASS}" -ge 32 && test "$$RABBITMQ_DEFAULT_USER" != guest && exec rabbitmq-server']
 
   member:
     build: { context: ./member-service }
