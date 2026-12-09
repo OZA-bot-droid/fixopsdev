@@ -1,3 +1,4 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import { memberCapabilities, canEditStaff } from "./memberManagementPolicy.mjs";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -88,7 +89,7 @@ export default function MemberManagementPage() {
   const [email, setEmail] = useState("");
   const [invitation, setInvitation] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
+  const {notify}=useToast();
   const [error, setError] = useState("");
   const pending = useRef(false);
   const mounted = useRef(false);
@@ -107,7 +108,6 @@ export default function MemberManagementPage() {
     if(!allowedAction(next))return;
     if (next.item?.account_type === "HOUSEHOLD" && (next.type === "role" || next.type === "remove")) return;
     setError("");
-    setNotice("");
     setInvitation(null);
     setEmail("");
     const allowed = next.type === "invite" ? inviteRoles : personalRoles;
@@ -134,7 +134,6 @@ export default function MemberManagementPage() {
     pending.current = true;
     setBusy(true);
     setError("");
-    setNotice("");
     const current = action;
     try {
       if (current.type === "invite") {
@@ -158,7 +157,7 @@ export default function MemberManagementPage() {
         return;
       }
       setAction(null);
-      setNotice("변경사항을 반영했습니다.");
+      notify("변경사항을 반영했습니다.",{tone:"success"});
       setRevision((v) => v + 1);
     } catch (e) {
       if (mounted.current)
@@ -193,7 +192,7 @@ export default function MemberManagementPage() {
           </Button>
         }
       />
-      {notice && <Alert tone="success">{notice}</Alert>}
+      
       {building && <Alert>공동주택 입주민은 세대 계정 관리에서 발급·활성화·퇴거 처리합니다. 개인 업무 계정은 관리자와 기술자 역할만 사용할 수 있습니다.</Alert>}
       <div className="grid gap-6">
 
@@ -397,13 +396,13 @@ export default function MemberManagementPage() {
                     onClick={() => {
                       navigator.clipboard
                         ?.writeText(invitation.token)
-                        .then(() => setNotice("초대 코드를 복사했습니다."))
+                        .then(() => notify("초대 코드를 복사했습니다.",{tone:"success"}))
                         .catch(() => setError("직접 선택하여 복사해 주세요."));
                     }}
                   >
                     복사
                   </Button>
-                  {notice && <Alert tone="success">{notice}</Alert>}
+                  
                 </>
               ) : (
                 <>
