@@ -1,4 +1,4 @@
-import { allowsBusinessRoute } from "../../features/member/businessPermissionPolicy.mjs";
+import { allowsBusinessRoute, allowsBuildingOnboarding } from "../../features/member/businessPermissionPolicy.mjs";
 import { memberRouteAllowed } from "../../features/member/memberManagementPolicy.mjs";
 import { canAccessAI } from "../../features/ai/aiPermissionPolicy.mjs";
 import { canAccessInventory } from "../../features/inventory/inventoryPermissionPolicy.mjs";
@@ -49,7 +49,7 @@ export default function AppLayout() {
   );
 }
 function LayoutContent() {
-  const { applications } = useOnboardingAccess();
+  const { applications, eligible } = useOnboardingAccess();
   const { user, signOut, signingOut } = useAuth();
   const loc = useLocation();
   const [open, setOpen] = useState(false);
@@ -66,7 +66,7 @@ function LayoutContent() {
     activeOrganizationName,
     complexes, adminKind, hasAdminPermission, adminPermissionsLoading, adminPermissionsError,
   } = useOrganization();
-  const visibleNav = nav.filter((item) =>
+  const visibleNav = nav.filter((item) => item.buildingManagement ? allowsBuildingOnboarding({activeRole,activeOrganizationId,activeOrganizationKind,adminKind,adminPermissionsLoading,adminPermissionsError},eligible,"manage") :
     allowsBusinessRoute({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,adminKind,hasAdminPermission,adminPermissionsLoading,adminPermissionsError},item.url) &&
     memberRouteAllowed({activeRole,activeOrganizationId,adminKind,hasAdminPermission,adminPermissionsLoading,adminPermissionsError},item.url) &&
     (item.url !== "/ai" || canAccessAI({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,hasAdminPermission,adminPermissionsLoading,adminPermissionsError})) &&

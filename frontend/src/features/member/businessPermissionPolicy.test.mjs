@@ -9,4 +9,15 @@ test("factory and nonadmin admission preserved",()=>{assert.equal(allowsBusiness
 
 test("individual admin operations are independent and fail closed",()=>{assert.equal(staffOperation({role:"ADMIN",hasOperation:c=>c==="BOOKING_READ"},"BOOKING_WRITE"),false);assert.equal(staffOperation({role:"ADMIN",hasOperation:c=>c==="WORKORDER_ASSIGN"},"WORKORDER_ASSIGN"),true);assert.equal(staffOperation({role:"ADMIN"},"HOUSEHOLD_RESET"),false);assert.equal(staffOperation({role:"TECHNICIAN"},"BOOKING_WRITE"),true)});
 
-test("building onboarding requires live owner and exact eligible organization",()=>{const owner=s([],{adminKind:"OWNER"});assert.equal(allowsBuildingOnboarding(owner,new Set(["1"])),true);assert.equal(allowsBuildingOnboarding(owner,new Set(["2"])),false);assert.equal(allowsBuildingOnboarding(s(),new Set(["1"])),false);assert.equal(allowsBuildingOnboarding({...owner,adminPermissionsError:"offline"},new Set(["1"])),false)});
+test("building onboarding uses the actual Map contract and exact scope",()=>{
+ const owner=s([],{adminKind:"OWNER"}), active=new Map([["1",{id:1,status:"ACTIVE"}]]), pending=new Map([["2",{id:2,status:"PENDING_APPROVAL"}]]);
+ assert.equal(allowsBuildingOnboarding(owner,active,"register"),true);
+ assert.equal(allowsBuildingOnboarding(owner,new Map([["2",{id:2,status:"ACTIVE"}]])),false);
+ assert.equal(allowsBuildingOnboarding(owner,new Set(["1"])),false);
+ assert.equal(allowsBuildingOnboarding(s(),active,"register"),false);
+ assert.equal(allowsBuildingOnboarding(s(),active,"manage"),true);
+ assert.equal(allowsBuildingOnboarding({},pending,"register"),true);
+ assert.equal(allowsBuildingOnboarding({},pending,"manage"),true);
+ assert.equal(allowsBuildingOnboarding({...owner,adminPermissionsError:"offline"},active),false);
+ assert.equal(allowsBuildingOnboarding({...owner,adminPermissionsLoading:true},active),false);
+});
