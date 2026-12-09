@@ -1,3 +1,5 @@
+import { memberCapabilities, canEditStaff } from "./memberManagementPolicy.mjs";
+import AdminInvitationPanel from "./AdminInvitationPanel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
 import { useOrganization } from "./OrganizationProvider";
@@ -21,10 +23,11 @@ const ROLE_LABELS = {
   TECHNICIAN: "현장 기술자",
   USER: "일반 사용자",
 };
-function usePage(load, orgId, revision) {
+function usePage(load, orgId, revision, enabled = true) {
   const [page, setPage] = useState(0);
   const [result, setResult] = useState({ items: [], loading: true, error: "" });
   useEffect(() => {
+    if (!enabled) { setResult({items:[],loading:false,error:""}); return; }
     const controller = new AbortController();
     setResult({ items: [], loading: true, error: "" });
     load(orgId, page, SIZE, controller.signal)
@@ -37,8 +40,8 @@ function usePage(load, orgId, revision) {
           setResult({ items: [], loading: false, error: explainError(e) });
       });
     return () => controller.abort();
-  }, [load, orgId, page, revision]);
-  return { ...result, page, setPage };
+  }, [load, orgId, page, revision, enabled]);
+  return { ...(enabled?result:{items:[],loading:false,error:""}), page, setPage };
 }
 function Pager({ data, busy }) {
   return (
@@ -63,11 +66,12 @@ function Pager({ data, busy }) {
 }
 export default function MemberManagementPage() {
   const { user, clearAuth } = useAuth();
-  const { activeOrganizationId: orgId, activeOrganizationName, activeOrganizationKind } =
-    useOrganization();
+  const scope = useOrganization();
+  const { activeOrganizationId: orgId, activeOrganizationName, activeOrganizationKind } = scope;
+  const caps=memberCapabilities(scope);
   const building = activeOrganizationKind === "BUILDING";
-  const inviteRoles = building ? ["TECHNICIAN"] : ["USER", "TECHNICIAN"];
-  const personalRoles = building ? ["ADMIN", "TECHNICIAN"] : ["ADMIN", "TECHNICIAN", "USER"];
+  const inviteRoles = [...(!building&&caps.owner?["USER"]:[]), ...(caps.invite?["TECHNICIAN"]:[])];
+  const personalRoles = building ? ["TECHNICIAN"] : ["TECHNICIAN", "USER"];
   const [revision, setRevision] = useState(0);
   const [draftQuery, setDraftQuery] = useState("");
   const [filters, setFilters] = useState({ q: "", role: "", status: "ACTIVE" });
@@ -76,8 +80,8 @@ export default function MemberManagementPage() {
       api.listMembers(id, page, size, signal, filters),
     [filters],
   );
-  const members = usePage(loadMembers, orgId, revision);
-  const requests = usePage(api.pendingJoinRequests, orgId, revision);
+  const members = usePage(loadMembers, orgId, revision, caps.read);
+  const requests = usePage(api.pendingJoinRequests, orgId, revision, caps.owner);
   const [action, setAction] = useState(null);
   const [detailMember, setDetailMember] = useState(null);
   const [role, setRole] = useState("USER");
@@ -94,7 +98,13 @@ export default function MemberManagementPage() {
       mounted.current = false;
     };
   }, []);
+  function allowedAction(a){
+    if(a.type==="invite")return inviteRoles.length>0;
+    if(a.type==="decision")return caps.owner&&!a.approve;
+    return canEditStaff(caps,a.item,a.type);
+  }
   function open(next, initialRole = "USER") {
+    if(!allowedAction(next))return;
     if (next.item?.account_type === "HOUSEHOLD" && (next.type === "role" || next.type === "remove")) return;
     setError("");
     setNotice("");
@@ -113,7 +123,7 @@ export default function MemberManagementPage() {
   }
   async function confirm(e) {
     e?.preventDefault();
-    if (pending.current || !action) return;
+    if (pending.current || !action || !allowedAction(action)) return;
     if (String(action.organizationId) !== String(orgId)) {
       setError("조직이 변경되었습니다. 창을 닫고 다시 선택해 주세요.");
       return;
@@ -178,7 +188,7 @@ export default function MemberManagementPage() {
         title="회원·역할 관리"
         description={activeOrganizationName || "조직 #" + orgId}
         action={
-          <Button disabled={busy} onClick={() => open({ type: "invite" })}>
+          <Button disabled={busy || !inviteRoles.length} onClick={() => open({ type: "invite" })}>
             구성원 초대
           </Button>
         }
@@ -186,8 +196,8 @@ export default function MemberManagementPage() {
       {notice && <Alert tone="success">{notice}</Alert>}
       {building && <Alert>공동주택 입주민은 세대 계정 관리에서 발급·활성화·퇴거 처리합니다. 개인 업무 계정은 관리자와 기술자 역할만 사용할 수 있습니다.</Alert>}
       <div className="grid gap-6">
-
-        <Card className="grid gap-4 p-6">
+        {caps.owner && <AdminInvitationPanel key={String(orgId)} orgId={orgId} kind={activeOrganizationKind} complexes={scope.complexes}/>}
+        {caps.owner && <Card className="grid gap-4 p-6">
           <div className="flex items-center justify-between">
             <h2 className="font-bold">가입 승인 대기</h2>
             <Button
@@ -218,7 +228,7 @@ export default function MemberManagementPage() {
               </div>
               <div className="flex gap-2">
                 <Button
-                  disabled={busy}
+                  disabled={true}
                   onClick={() =>
                     open({ type: "decision", item, approve: true })
                   }
@@ -238,8 +248,8 @@ export default function MemberManagementPage() {
             </div>
           ))}
           <Pager data={requests} busy={busy} />
-        </Card>
-        <Card className="grid gap-4 p-6">
+        </Card>}
+        {caps.read && <Card className="grid gap-4 p-6">
           <h2 className="font-bold">구성원 조회</h2>
           <form
             className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_auto]"
@@ -336,7 +346,7 @@ export default function MemberManagementPage() {
                   <>
                     <Button
                       variant="secondary"
-                      disabled={busy}
+                      disabled={busy || !canEditStaff(caps,item,"role")}
                       onClick={() => open({ type: "role", item }, item.role)}
                     >
                       역할 변경
@@ -344,7 +354,7 @@ export default function MemberManagementPage() {
                     <Button
                       variant="danger"
                       disabled={
-                        busy || String(item.member_id) === String(user.id)
+                        busy || !canEditStaff(caps,item,"remove") || String(item.member_id) === String(user.id)
                       }
                       onClick={() => open({ type: "remove", item })}
                     >
@@ -356,9 +366,9 @@ export default function MemberManagementPage() {
             </div>
           ))}
           <Pager data={members} busy={busy} />
-        </Card>
+        </Card>}
       </div>
-      {detailMember != null && (
+      {caps.read && detailMember != null && (
         <MemberDetailModal
           key={`${orgId}:${detailMember}`}
           orgId={orgId}
@@ -366,7 +376,7 @@ export default function MemberManagementPage() {
           onClose={() => setDetailMember(null)}
         />
       )}
-      <Modal open={!!action} title={title} onClose={close}>
+      <Modal open={!!action && allowedAction(action)} title={title} onClose={close}>
         {action && (
           <form className="grid gap-4" onSubmit={confirm}>
             {action.type === "invite" &&

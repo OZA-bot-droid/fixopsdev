@@ -202,11 +202,13 @@ export default function App() {
                   <Route path="/households/manage" element={<HouseholdManagementPage />} />
                   <Route path="/roster" element={<RosterManagementPage />} />
                 </Route>
-                <Route element={<RoleGuard roles={["ADMIN"]} />}>
+                <Route element={<RoleGuard roles={["ADMIN"]} memberPermission="/members/manage" />}>
                   <Route
                     path="/members/manage"
                     element={<MemberManagementPage />}
                   />
+                </Route>
+                <Route element={<RoleGuard roles={["ADMIN"]} />}>
                   <Route path="/audit" element={<AuditLogPage />} />
                 </Route>
                 <Route element={<RoleGuard roles={["ADMIN", "TECHNICIAN"]} requireComplex aiPermission />}>
