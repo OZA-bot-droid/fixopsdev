@@ -393,6 +393,9 @@ public class BookingAccessPolicy {
         validateScheduleRole(decision, workOrder, schedule);
 
 
+        if (decision.role() == MemberRole.TECHNICIAN && !Objects.equals(workOrder.getAssignedTo(), userId)) {
+            throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+        }
         validateCancelSchedule(workOrder, schedule, userId);
 
 
@@ -403,7 +406,8 @@ public class BookingAccessPolicy {
     // 방문 완료 권한
     public Long requireCompleteSchedule(String bearer, WorkOrder workOrder, MaintenanceSchedule schedule) {
 
-        AuthorizationDecision decision = requireScope(bearer, workOrder, Set.of(MemberRole.TECHNICIAN));
+        AuthorizationDecision decision = authorizationService.requireBookingOperation(bearer, workOrder.getOrganizationId(),
+                workOrder.getComplexId(), workOrder.getLocationId(), "BOOKING_APPROVE", Set.of(MemberRole.TECHNICIAN));
 
 
         Long userId = decision.memberId();

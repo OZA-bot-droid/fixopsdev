@@ -92,7 +92,9 @@ public class MemberAuthorizationService {
     public AuthorizationDecision requireBookingOperation(String bearer,Long org,Long complex,Long location,String operation,Set<MemberRole> roles){
         var decision=authorizationClient.checkBookingOperation(bearer,org,complex,location,operation);
         if(decision==null||!Boolean.TRUE.equals(decision.allowed())||roles==null||!roles.contains(decision.role())
-            ||!decision.matchesResource(new AuthorizationScope(org,complex,location)))throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
+            ||!decision.matchesResource(new AuthorizationScope(org,complex,location))
+            ||!java.util.Objects.equals(complex,decision.complexId())
+            ||!java.util.Objects.equals(location,decision.locationId()))throw new BusinessException(ErrorCode.ORG_ACCESS_DENIED);
         return decision;
     }
 
