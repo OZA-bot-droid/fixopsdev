@@ -1,6 +1,7 @@
 """Staged schedule RPC client; identity comes only from delegated context."""
 import re
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.delegation import DelegatedContext
 from fixops.schedule.v1 import schedule_pb2, schedule_pb2_grpc
@@ -37,6 +38,52 @@ def build_metadata(context: DelegatedContext, service_key: str):
     return tuple(metadata)
 
 
+MAX_SLOTS = 1440
+
+
+def _instant(value: str) -> datetime:
+    if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|\+00:00)", value):
+        raise ValueError("Invalid schedule timestamp")
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def validate_response(response, work_order_id: int, target_date: str):
+    if (not isinstance(response, schedule_pb2.AvailabilityResponse)
+            or response.work_order_id != work_order_id or response.date != target_date):
+        raise ValueError("Invalid schedule response scope")
+    try:
+        zone = ZoneInfo(response.time_zone)
+        day = date.fromisoformat(target_date)
+        checked = _instant(response.checked_at)
+        duration = response.duration_minutes
+        interval = response.slot_interval_minutes
+        if not (0 < interval <= 1440 and interval <= duration <= 1440
+                and duration % interval == 0):
+            raise ValueError()
+        if len(response.slots) > MAX_SLOTS or len(response.unavailable_reason) > 200:
+            raise ValueError()
+        if bool(response.slots) == bool(response.unavailable_reason.strip()):
+            raise ValueError()
+        ids, starts = set(), set()
+        previous = None
+        for slot in response.slots:
+            start, end = _instant(slot.start_at), _instant(slot.end_at)
+            if (not slot.slot_id.strip() or len(slot.slot_id) > 128 or slot.slot_id in ids
+                    or start in starts or start <= checked
+                    or start.astimezone(zone).date() != day or end.astimezone(zone).date() != day
+                    or end - start != timedelta(minutes=duration)
+                    or (previous is not None and (start <= previous or
+                        (start - previous) % timedelta(minutes=interval) != timedelta(0)))):
+                raise ValueError()
+            ids.add(slot.slot_id)
+            starts.add(start)
+            previous = start
+    except (ValueError, TypeError, OverflowError, ZoneInfoNotFoundError) as exc:
+        raise ValueError("Invalid schedule response") from None
+    return response
+
+
 class ScheduleGrpcClient:
     def __init__(self, stub: schedule_pb2_grpc.ScheduleQueryServiceStub) -> None:
         self.stub = stub
@@ -61,8 +108,4 @@ class ScheduleGrpcClient:
         response = await self.stub.GetAvailableSlots(
             request, timeout=2.0, metadata=metadata,
         )
-        if (not isinstance(response, schedule_pb2.AvailabilityResponse)
-                or response.work_order_id != work_order_id
-                or response.date != target_date):
-            raise ValueError("Invalid schedule response scope")
-        return response
+        return validate_response(response, work_order_id, target_date)

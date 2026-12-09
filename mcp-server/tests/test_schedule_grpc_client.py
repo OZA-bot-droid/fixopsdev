@@ -13,7 +13,9 @@ KEY = "g" * 48
 def mock_stub():
     stub = type("MockStub", (), {})()
     stub.GetAvailableSlots = AsyncMock(return_value=schedule_pb2.AvailabilityResponse(
-        work_order_id=100, date="2026-12-01", checked_at="2026-11-22T08:00:00Z"))
+        work_order_id=100, date="2026-12-01", checked_at="2026-11-22T08:00:00Z",
+        time_zone="Asia/Seoul", duration_minutes=60, slot_interval_minutes=30,
+        unavailable_reason="No slots"))
     return stub
 
 
@@ -73,3 +75,44 @@ async def test_response_scope_mismatch(mock_stub,changes):
     with pytest.raises(ValueError,match="Invalid schedule response scope"):
         await ScheduleGrpcClient(mock_stub).get_available_slots(
             work_order_id=100,target_date="2026-12-01",context=CONTEXT,service_key=KEY)
+
+
+@pytest.mark.parametrize("changes", [
+    {"time_zone":"Invalid/Zone"}, {"duration_minutes":0}, {"slot_interval_minutes":0},
+    {"duration_minutes":45}, {"checked_at":"2026-11-22T08:00:00"},
+    {"unavailable_reason":""}, {"unavailable_reason":"x"*201},
+])
+def test_invalid_schedule_response_metadata(changes):
+    from app.clients.schedule_grpc_client import validate_response
+    response=schedule_pb2.AvailabilityResponse(**(dict(
+        work_order_id=100,date="2026-12-01",checked_at="2026-11-22T08:00:00Z",
+        time_zone="Asia/Seoul",duration_minutes=60,slot_interval_minutes=30,
+        unavailable_reason="No slots")|changes))
+    with pytest.raises(ValueError,match="Invalid schedule response"):
+        validate_response(response,100,"2026-12-01")
+
+
+@pytest.mark.parametrize("variant",["valid","overlap","duplicate_id","duplicate_start","duration",
+                                    "wrong_day","non_utc","reason","too_many"])
+def test_slots_independently_validated(variant):
+    from app.clients.schedule_grpc_client import validate_response
+    slot=dict(slot_id="a",start_at="2026-12-01T00:00:00Z",end_at="2026-12-01T01:00:00Z")
+    slots=[slot]
+    if variant in ("overlap","duplicate_id","duplicate_start"):
+        second=dict(slot_id="b",start_at="2026-12-01T00:30:00Z",end_at="2026-12-01T01:30:00Z")
+        if variant=="duplicate_id": second["slot_id"]="a"
+        if variant=="duplicate_start": second=slot|{"slot_id":"b"}
+        slots.append(second)
+    if variant=="duration": slots=[slot|{"end_at":"2026-12-01T00:30:00Z"}]
+    if variant=="wrong_day": slots=[slot|{"start_at":"2026-12-02T00:00:00Z","end_at":"2026-12-02T01:00:00Z"}]
+    if variant=="non_utc": slots=[slot|{"start_at":"2026-12-01T09:00:00+09:00"}]
+    if variant=="too_many": slots=[slot]*1441
+    response=schedule_pb2.AvailabilityResponse(work_order_id=100,date="2026-12-01",
+        checked_at="2026-11-22T08:00:00Z",time_zone="Asia/Seoul",
+        duration_minutes=60,slot_interval_minutes=30,slots=slots,
+        unavailable_reason="No slots" if variant=="reason" else "")
+    if variant in ("valid","overlap"):
+        assert validate_response(response,100,"2026-12-01")==response
+    else:
+        with pytest.raises(ValueError,match="Invalid schedule response"):
+            validate_response(response,100,"2026-12-01")

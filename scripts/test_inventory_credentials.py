@@ -14,6 +14,11 @@ class CredentialTest(unittest.TestCase):
         errors = validate(values)
         self.assertTrue(errors)
         self.assertNotIn(values["INVENTORY_AUTHZ_KEY"], " ".join(errors))
+    def test_grpc_key_required_only_when_enabled(self):
+        values = {**self.values, "WORKORDER_GRPC_SERVICE_KEY": ""}
+        self.assertEqual(validate(values), [])
+        self.assertTrue(validate({**values, "WORKORDER_GRPC_ENABLED": "true"}))
+        self.assertTrue(validate({**self.values, "WORKORDER_GRPC_SERVICE_KEY": self.values["WORKORDER_AUTHZ_KEY"]}))
     def test_scoped_environment_removes_inherited_keys(self):
         parent = {**{k:"inherited" for k in MANAGED}, "PATH":"fixture"}
         for service in ("member","workorder","inventory","asset","ai","mcp","gateway","frontend"):

@@ -102,8 +102,14 @@ def env_for(service,integrate=False):
         env['DATABASE_URL']=f'postgresql://{ROLES[service]}:{vals[service.upper()+"_DB_PASSWORD"]}@{host}:5432/{name}'
     for name in ('member','asset','workorder','inventory','ai'):
         env[name.upper()+'_SERVICE_URL']=f'http://127.0.0.1:{dict(member=8081,asset=8082,workorder=8083,inventory=8084,ai=8085)[name]}'
-#     env['WORKORDER_GRPC_TARGET']='127.0.0.1:9093'
-    env['WORKORDER_GRPC_TARGET'] = vals.get('WORKORDER_GRPC_TARGET', '127.0.0.1:9093')
+    for key in ('WORKORDER_GRPC_TARGET','WORKORDER_GRPC_ENABLED','WORKORDER_GRPC_HOST','WORKORDER_GRPC_PORT'):
+        env.pop(key,None)
+    if service == 'mcp':
+        env['WORKORDER_GRPC_TARGET'] = vals.get('WORKORDER_GRPC_TARGET', '127.0.0.1:9093')
+        env['WORKORDER_GRPC_ENABLED'] = vals.get('WORKORDER_GRPC_ENABLED', 'false')
+        if env['WORKORDER_GRPC_ENABLED'].lower() == 'true':
+            errors = validate(vals, {'WORKORDER_GRPC_SERVICE_KEY'})
+            if errors: die('; '.join(errors))
     env['MCP_SERVER_URL']='http://127.0.0.1:8090/mcp'
     member_keys=(
         'PLATFORM_ADMIN_EMAIL',

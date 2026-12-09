@@ -8,6 +8,7 @@ RECIPIENTS = {
 }
 OPTIONAL_RECIPIENTS = {
     "AI_WORKORDER_READ_KEY": frozenset(("ai", "workorder")),
+    "WORKORDER_GRPC_SERVICE_KEY": frozenset(("workorder", "mcp")),
 }
 SCOPED_RECIPIENTS = {**RECIPIENTS, **OPTIONAL_RECIPIENTS}
 MANAGED = {
@@ -16,11 +17,13 @@ MANAGED = {
     "AI_AUTHZ_KEY": frozenset(("member", "ai")),
     "ASSET_PROVISION_KEY": frozenset(("member", "asset")),
     "MEMBER_UNIT_INTERNAL_KEY": frozenset(("member", "asset")),
-    "WORKORDER_GRPC_SERVICE_KEY": frozenset(("workorder", "mcp")),
 }
 
 def validate(values, required=RECIPIENTS):
     errors = []
+    required = set(required)
+    if str(values.get("WORKORDER_GRPC_ENABLED", "false")).lower() == "true":
+        required.add("WORKORDER_GRPC_SERVICE_KEY")
     seen = {}
     for key in MANAGED:
         value = values.get(key, "")

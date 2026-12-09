@@ -237,6 +237,8 @@ services:
       WORKORDER_SERVICE_URL: http://workorder:8083
       INVENTORY_SERVICE_URL: http://inventory:8084
       WORKORDER_GRPC_TARGET: workorder:9093
+      WORKORDER_GRPC_ENABLED: ${WORKORDER_GRPC_ENABLED:-false}
+      WORKORDER_GRPC_SERVICE_KEY: ${WORKORDER_GRPC_SERVICE_KEY:-}
     depends_on:
       member: { condition: service_started }
       asset: { condition: service_started }
