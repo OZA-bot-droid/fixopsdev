@@ -71,6 +71,9 @@ class InternalAuthorizationHttpTest {
         db=context.getBean(JdbcTemplate.class);sessions=context.getBean(AuthSessionCache.class);
         encoder=context.getBean(JwtEncoder.class);
         when(sessions.isActive(SID,5L)).thenReturn(true);
+        // Context/MockMvc initialization may inspect mock beans. Keep stubs, but
+        // start HTTP interaction accounting only after the fixture is ready.
+        clearInvocations(db, sessions);
     }
     @AfterEach void stop(){if(context!=null)context.close();}
     private String token(JwtEncoder signer,String issuer,String audience,Instant issued,Instant expires){
@@ -102,13 +105,19 @@ class InternalAuthorizationHttpTest {
         String jwt=valid();when(sessions.isActive(SID,5L)).thenReturn(false);
         mvc.perform(request(AUDIT,"STATISTICS_AUDIT_READ",jwt,"workorder",KEY)).andExpect(status().isUnauthorized());
         mvc.perform(request(BOOKING,"BOOKING_APPROVE",jwt,"workorder",KEY)).andExpect(status().isUnauthorized());
+        verify(sessions,times(2)).isActive(SID,5L);
+        verifyNoInteractions(db);
         when(sessions.isActive(SID,5L)).thenReturn(true);
+        // Separate the revoked-session and forged-credential request phases.
+        // Do not clear DB interactions: a forbidden DB access must still fail.
+        clearInvocations(sessions);
         for(String key:new String[]{null,""," ",KEY.substring(1),ASSET,AI}){
             mvc.perform(request(AUDIT,"STATISTICS_AUDIT_READ",jwt,"workorder",key)).andExpect(status().isForbidden());
             mvc.perform(request(BOOKING,"BOOKING_APPROVE",jwt,"workorder",key)).andExpect(status().isForbidden());
         }
         mvc.perform(request(AUDIT,"STATISTICS_AUDIT_READ",jwt,"ai",AI)).andExpect(status().isForbidden());
         mvc.perform(request(BOOKING,"BOOKING_APPROVE",jwt,"asset",ASSET)).andExpect(status().isForbidden());
+        verify(sessions,times(14)).isActive(SID,5L);
         verifyNoInteractions(db);
     }
     @Test void ownerAuditPositiveControlAndLiveGrantRevocation() throws Exception {
