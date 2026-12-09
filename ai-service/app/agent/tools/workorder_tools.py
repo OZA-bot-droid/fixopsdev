@@ -1,4 +1,4 @@
-"""Unregistered request-scoped WorkOrder tools with independent live authorization."""
+"""Request-scoped WorkOrder tools with independent live authorization."""
 import json
 import re
 from datetime import datetime
@@ -86,7 +86,7 @@ def validate_workorder_result(name, arguments, payload, organization_id, complex
 
 
 def create_workorder_tools(*, user, complex_id, access_token, sources):
-    """Not registered with the Agent or transport allowlist in this phase."""
+    """Expose only role-specific read tools and retain private dependencies."""
     settings = get_settings()
     if not settings.mcp_tools_enabled or user.account_type != "PERSONAL" or user.role not in ("ADMIN", "TECHNICIAN"):
         return []

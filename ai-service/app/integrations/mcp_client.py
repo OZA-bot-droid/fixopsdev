@@ -12,7 +12,7 @@ from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
-ALLOWED_TOOLS = frozenset({"mcp_server_ping", "get_part_stock", "get_low_stock_parts", "search_parts", "get_asset_info", "search_assets"})
+ALLOWED_TOOLS = frozenset({"mcp_server_ping", "get_part_stock", "get_low_stock_parts", "search_parts", "get_asset_info", "search_assets", "get_work_order", "search_work_orders", "get_my_work_orders"})
 
 ERROR_CODES = {
     "INVALID_INPUT", "UNAUTHENTICATED", "ORG_ACCESS_DENIED",

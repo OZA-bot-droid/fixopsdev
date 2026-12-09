@@ -33,3 +33,12 @@ async def test_unapproved_tool_rejected_before_settings_or_transport(monkeypatch
         await mcp_client.invoke_tool("delete_asset", {}, headers={})
     assert exc.value.status_code == 403
     settings.assert_not_called()
+
+
+def test_workorder_allowlist_preserves_existing_reads_only():
+    from app.integrations.mcp_client import ALLOWED_TOOLS
+    assert ALLOWED_TOOLS == frozenset({
+        "mcp_server_ping", "get_part_stock", "get_low_stock_parts", "search_parts",
+        "get_asset_info", "search_assets", "get_work_order", "search_work_orders",
+        "get_my_work_orders",
+    })

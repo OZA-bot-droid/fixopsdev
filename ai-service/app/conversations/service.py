@@ -13,6 +13,7 @@ from app.api.dependencies.authorization import authorize_household_chat, authori
 from app.agent.tools.document_tools import create_document_tools
 from app.agent.tools.inventory_tools import create_inventory_tools
 from app.agent.tools.asset_tools import create_asset_tools
+from app.agent.tools.workorder_tools import create_workorder_tools
 from app.conversations.access import (
     filter_history_messages,
     effective_document_role,
@@ -448,7 +449,7 @@ async def send_conversation_message(
             body.message,
             user,
             history,
-            **({"on_event": on_event} if on_event is not None and user.account_type != "HOUSEHOLD" and user.role != "ADMIN" and not has_workorder_dependency(sources) else {}),
+            **({"on_event": on_event} if on_event is not None and user.account_type != "HOUSEHOLD" and user.role == "USER" and not has_workorder_dependency(sources) else {}),
             extra_tools=[
                 *document_tools,
                 *create_inventory_tools(
@@ -458,6 +459,8 @@ async def send_conversation_message(
                     sources=sources,
                 ),
                 *create_asset_tools(user=user, complex_id=conversation["complex_id"],
+                    access_token=access_token, sources=sources),
+                *create_workorder_tools(user=user, complex_id=conversation["complex_id"],
                     access_token=access_token, sources=sources),
             ],
         )
@@ -659,7 +662,7 @@ async def start_conversation_message(
             body.message,
             user,
             [],
-            **({"on_event": on_event} if on_event is not None and user.account_type != "HOUSEHOLD" and user.role != "ADMIN" else {}),
+            **({"on_event": on_event} if on_event is not None and user.account_type != "HOUSEHOLD" and user.role == "USER" else {}),
             extra_tools=[
                 *document_tools,
                 *create_inventory_tools(
@@ -670,6 +673,8 @@ async def start_conversation_message(
                 ),
                 *create_asset_tools(user=user, complex_id=body.complex_id,
                     access_token=access_token, sources=sources),
+                *create_workorder_tools(user=user, complex_id=body.complex_id,
+                    access_token=access_token, sources=sources),
             ],
         )
 
@@ -677,6 +682,7 @@ async def start_conversation_message(
         await require_inventory_sources(user, body.complex_id, access_token, sources)
         await require_asset_sources(user, body.complex_id, access_token, sources)
         await require_document_sources(user, body.complex_id, access_token, sources)
+        await require_workorder_sources(user, body.complex_id, access_token, sources)
         # 4. 짧은 DB 트랜잭션에서 최종 저장
         def persist():
             with connect_database() as connection:
@@ -706,6 +712,7 @@ async def start_conversation_message(
         await require_inventory_sources(user, body.complex_id, access_token, sources)
         await require_asset_sources(user, body.complex_id, access_token, sources)
         await require_document_sources(user, body.complex_id, access_token, sources)
+        await require_workorder_sources(user, body.complex_id, access_token, sources)
         await _recheck_chat_permission(user, body.complex_id, access_token)
         if has_workorder_dependency(sources):
             decision = await resolve_workorder_access(user, body.complex_id, access_token, sources)

@@ -484,3 +484,78 @@ def test_my_marker_strict_and_hidden_from_model():
     with pytest.raises(ValueError):
         access.parse_workorder_marker(marker|{"memberId":1})
     assert build_conversation_history([{"role":"assistant","content":"none","sources":[marker]}])[0].content=="none"
+
+
+@pytest.mark.parametrize("user,expected,forbidden", [
+    (ADMIN, "search_work_orders", "get_my_work_orders"),
+    (TECH, "get_my_work_orders", "search_work_orders"),
+])
+def test_active_workorder_prompt_is_role_specific(monkeypatch,user,expected,forbidden):
+    from app.agent.orchestrator import build_system_message
+    monkeypatch.setattr(wt,"get_settings",lambda:SimpleNamespace(mcp_tools_enabled=True,mcp_service_key="x"*43))
+    names={t.name for t in wt.create_workorder_tools(user=user,complex_id=3,access_token="fixture",sources=[])}
+    message=build_system_message(user=user,available_tool_names=names | {"search_parts","search_facility_manuals"})
+    assert expected in message["content"] and forbidden not in message["content"]
+    assert "get_work_order" in message["content"]
+    assert "search_parts" in message["content"] and "search_facility_manuals" in message["content"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("revoked",[False,True])
+async def test_active_start_workorder_dependency_before_persist(monkeypatch,revoked):
+    import asyncio
+    from contextlib import contextmanager
+    from uuid import uuid4
+    from unittest.mock import Mock
+    from app.conversations import service
+    from app.api.dependencies import authorization
+    from app.integrations import workorder_authorization
+    marker={"kind":"workorder_my_read"}
+    body=SimpleNamespace(complex_id=3,message="mine",top_k=3)
+    monkeypatch.setattr(service,"claim_request",lambda **kw:("owner",None))
+    monkeypatch.setattr(service,"_recheck_chat_permission",AsyncMock())
+    monkeypatch.setattr(service,"_maintain_request_lease",AsyncMock())
+    monkeypatch.setattr(service,"_stop_lease_task",AsyncMock())
+    monkeypatch.setattr(service,"release_request",Mock())
+    for name in ("create_document_tools","create_inventory_tools","create_asset_tools"):
+        monkeypatch.setattr(service,name,lambda **kw:[])
+    monkeypatch.setattr(wt,"get_settings",lambda:SimpleNamespace(mcp_tools_enabled=True,mcp_service_key="x"*43))
+    monkeypatch.setattr(wt,"authorize_workorder_my_read",AsyncMock())
+    payload=tool_payload("get_my_work_orders")
+    payload["data"]={"items":[],"count":0,"truncated":False}
+    payload["meta"]["resourceIds"]=[]
+    monkeypatch.setattr(wt,"invoke_tool",AsyncMock(return_value=payload))
+    async def run(*args,**kw):
+        assert "on_event" not in kw
+        tool=next(t for t in kw["extra_tools"] if t.name=="get_my_work_orders")
+        await tool.ainvoke({})
+        return "none"
+    monkeypatch.setattr(service,"run_chat",run)
+    check=AsyncMock(side_effect=HTTPException(403) if revoked else None)
+    monkeypatch.setattr(authorization,"authorize_workorder_my_read",check)
+    @contextmanager
+    def db():
+        yield None
+    monkeypatch.setattr(service,"connect_database",db)
+    def save(connection,**kw):
+        assert check.await_count>=1 and kw["sources"]==[marker]
+        return {"assistant_message":{"role":"assistant","content":"none","sources":list(kw["sources"])}}
+    persist=Mock(side_effect=save)
+    monkeypatch.setattr(service.repo,"save_started_conversation",persist)
+    monkeypatch.setattr(service,"_sanitize_response",lambda response,**kw:
+        access.mask_cached_response(response,None,**kw))
+    raw=Mock()
+    if revoked:
+        with pytest.raises(HTTPException) as exc:
+            await service.start_conversation_message(body=body,user=TECH,access_token="fixture",
+                request_key=uuid4(),on_event=AsyncMock(),on_document_sources=raw)
+        assert exc.value.status_code==403
+        persist.assert_not_called()
+        raw.assert_not_called()
+    else:
+        result=await service.start_conversation_message(body=body,user=TECH,access_token="fixture",
+            request_key=uuid4(),on_event=AsyncMock(),on_document_sources=raw)
+        assert result["assistant_message"]["content"]=="none"
+        assert result["assistant_message"]["sources"]==[]
+        persist.assert_called_once()
+        raw.assert_called_once_with([marker])
