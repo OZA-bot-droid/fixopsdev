@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
 from app.agent.service import run_chat
-from app.api.dependencies.authorization import authorize_household_chat, authorize_admin_permission
+from app.api.dependencies.authorization import authorize_household_chat, authorize_admin_permission, authorize_document_access
 from app.agent.tools.document_tools import create_document_tools
 from app.agent.tools.inventory_tools import create_inventory_tools
 from app.agent.tools.asset_tools import create_asset_tools
@@ -67,6 +67,8 @@ async def _recheck_chat_permission(user, complex_id, access_token):
     elif user.role == "ADMIN":
         await authorize_admin_permission(user=user, complex_id=complex_id,
                                          access_token=access_token, permission_code="AI_CHAT")
+    elif user.role == "TECHNICIAN":
+        await authorize_document_access(user=user, complex_id=complex_id, access_token=access_token)
 
 
 async def _maintain_request_lease(**identity) -> None:

@@ -198,3 +198,27 @@ async def test_registered_empty_factory_list(monkeypatch):
     assert result["ok"] is True and result["meta"]["resourceIds"]==[]
     assert result["meta"]["visibility"]=="organization"
     assert result["data"]=={"items":[],"count":0,"truncated":False}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method,model", [("search_work_orders",SearchArguments),("get_my_work_orders",MyWorkOrdersArguments)])
+async def test_inconsistent_first_page_fails_closed(method,model):
+    data={"content":[row(assignedTo=9)],"number":0,"totalElements":3}
+    with pytest.raises(WorkOrderToolError,match="DEPENDENCY_UNAVAILABLE"):
+        await getattr(adapter(data),method)(model(limit=2),CTX)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("origin",["http://user:secret@workorder","http://workorder/path","http://workorder?x=1","http://workorder#fragment"])
+async def test_invalid_workorder_origin_never_sends_credentials(origin):
+    def handle(request):
+        pytest.fail("invalid origin must not receive credentials")
+    target=WorkOrderRestAdapter(origin,httpx.MockTransport(handle))
+    with pytest.raises(WorkOrderToolError,match="DEPENDENCY_UNAVAILABLE"):
+        await target.get_work_order(DetailArguments(workOrderId=4),CTX)
+
+
+def test_placeholder_mcp_key_denied():
+    from app.core.delegation import parse_delegation
+    key="REPLACE_"+"x"*43
+    assert parse_delegation({"Authorization":"Bearer fixture","X-FixOps-MCP-Key":key,"X-Organization-Id":"20"},key) is None

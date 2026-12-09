@@ -283,7 +283,7 @@ async def get_conversation_detail(
     if document_role == 'ADMIN' and await effective_document_role(user, conversation['complex_id'], access_token) != 'ADMIN':
         document_role = 'USER'
         result, allowed_ids = await run_in_threadpool(fetch_detail)
-    if user.account_type == "HOUSEHOLD" or user.role == "ADMIN":
+    if user.account_type == "HOUSEHOLD" or user.role in ("ADMIN", "TECHNICIAN"):
         await require_chat_scope(user=user, complex_id=conversation["complex_id"], access_token=access_token)
     decision = await resolve_workorder_access(
         user, conversation["complex_id"], access_token,

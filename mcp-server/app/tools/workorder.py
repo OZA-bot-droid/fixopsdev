@@ -67,7 +67,11 @@ class WorkOrderRestAdapter:
 
     async def _get(self,path,context,params=None):
         try:
-            async with httpx.AsyncClient(timeout=5,follow_redirects=False,transport=self.transport) as client:
+            url=httpx.URL(self.base_url)
+            if (url.scheme not in ("http","https") or not url.host or url.userinfo
+                or url.query or url.fragment or url.path not in ("","/")):
+                raise ValueError("Invalid service origin")
+            async with httpx.AsyncClient(timeout=5,follow_redirects=False,trust_env=False,transport=self.transport) as client:
                 response=await client.get(self.base_url+path,params=params,headers=context.authorization_headers())
             if response.status_code in (401,403): raise WorkOrderToolError("ORG_ACCESS_DENIED")
             if response.status_code==404: raise WorkOrderToolError("RESOURCE_NOT_FOUND")
@@ -76,7 +80,7 @@ class WorkOrderRestAdapter:
             if not isinstance(payload,dict) or payload.get("success") is not True or not isinstance(payload.get("data"),dict):
                 raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE")
             return payload["data"]
-        except (httpx.HTTPError,ValueError):
+        except (httpx.HTTPError,httpx.InvalidURL,ValueError):
             raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE") from None
 
     async def get_work_order(self,arguments:DetailArguments,context:DelegatedContext):
@@ -94,7 +98,8 @@ class WorkOrderRestAdapter:
         rows=data.get("content")
         if (not isinstance(rows,list) or len(rows)>arguments.limit
             or type(data.get("number")) is not int or data["number"]!=0
-            or type(data.get("totalElements")) is not int or data["totalElements"]<len(rows)):
+            or type(data.get("totalElements")) is not int or data["totalElements"]<len(rows)
+            or len(rows)!=min(arguments.limit,data["totalElements"])):
             raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE")
         rows=[_row(row,context) for row in rows]
         if len({r["id"] for r in rows})!=len(rows): raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE")
@@ -114,7 +119,8 @@ class WorkOrderRestAdapter:
         rows=data.get("content")
         if (not isinstance(rows,list) or len(rows)>arguments.limit
             or type(data.get("number")) is not int or data["number"]!=0
-            or type(data.get("totalElements")) is not int or data["totalElements"]<len(rows)):
+            or type(data.get("totalElements")) is not int or data["totalElements"]<len(rows)
+            or len(rows)!=min(arguments.limit,data["totalElements"])):
             raise WorkOrderToolError("DEPENDENCY_UNAVAILABLE")
         # The downstream role check and repository predicate bind assignedTo to
         # the authenticated member. DelegatedContext does not authenticate a

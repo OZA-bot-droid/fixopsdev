@@ -31,7 +31,7 @@ def _timestamp(value):
 
 
 def validate_workorder_result(name, arguments, payload, organization_id, complex_id):
-    """Validate the proposed MCP envelope; project only explicitly allowed fields."""
+    """Validate the MCP envelope; project only explicitly allowed fields."""
     def row(value):
         if not isinstance(value, dict) or not all(k in value for k in _FIELDS):
             raise ValueError()
@@ -49,6 +49,8 @@ def validate_workorder_result(name, arguments, payload, organization_id, complex
         return {k: value[k] for k in _FIELDS}
 
     try:
+        if not _positive(organization_id) or (complex_id is not None and not _positive(complex_id)):
+            raise ValueError()
         meta = payload["meta"]
         if (name not in _NAMES or payload["ok"] is not True
                 or meta["sourceService"] != "workorder"
@@ -64,6 +66,8 @@ def validate_workorder_result(name, arguments, payload, organization_id, complex
             clean_meta["resourceId"] = str(data["id"])
         else:
             raw = payload["data"]
+            if type(arguments.get("limit")) is not int or not 1 <= arguments["limit"] <= 50:
+                raise ValueError()
             items = raw["items"]
             if (not isinstance(items, list) or len(items) > arguments["limit"]
                     or type(raw["count"]) is not int or raw["count"] != len(items)

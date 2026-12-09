@@ -559,3 +559,53 @@ async def test_active_start_workorder_dependency_before_persist(monkeypatch,revo
         assert result["assistant_message"]["sources"]==[]
         persist.assert_called_once()
         raw.assert_called_once_with([marker])
+
+
+@pytest.mark.asyncio
+async def test_final_technician_chat_recheck_observes_role_revocation(monkeypatch):
+    from app.conversations import service
+    check=AsyncMock(side_effect=[None,HTTPException(403)])
+    monkeypatch.setattr(service,"authorize_document_access",check)
+    await service._recheck_chat_permission(TECH,3,"fixture")
+    with pytest.raises(HTTPException) as exc:
+        await service._recheck_chat_permission(TECH,3,"fixture")
+    assert exc.value.status_code==403
+    assert check.await_count==2
+
+
+@pytest.mark.asyncio
+async def test_composite_workorder_inventory_asset_rag_dependencies(monkeypatch):
+    from app.conversations import access
+    markers=[{"kind":"inventory_read"},{"kind":"asset_read"},
+             {"document_id":4,"filename":"manual.pdf","page_number":1}]
+    sources=list(markers)
+    monkeypatch.setattr(wt,"get_settings",lambda:SimpleNamespace(mcp_tools_enabled=True,mcp_service_key="x"*43))
+    monkeypatch.setattr(wt,"authorize_workorder_my_read",AsyncMock())
+    monkeypatch.setattr(wt,"authorize_workorder_items",AsyncMock())
+    monkeypatch.setattr(wt,"invoke_tool",AsyncMock(side_effect=[tool_payload("get_my_work_orders"),tool_payload("get_work_order")]))
+    tools=wt.create_workorder_tools(user=TECH,complex_id=3,access_token="fixture",sources=sources)
+    await tools[1].ainvoke({})
+    await tools[0].ainvoke({"workOrderId":81})
+    assert sources==markers+[{"kind":"workorder_my_read"},item_marker([81])]
+    message={"role":"assistant","content":"mixed private answer","sources":sources}
+    decision=access.WorkOrderAccess(False,frozenset({81}),True)
+    allowed={access._INVENTORY_READ,access._ASSET_READ,4}
+    assert access.message_is_accessible(message,allowed,workorder_access=decision)
+    for missing in allowed:
+        assert not access.message_is_accessible(message,allowed-{missing},workorder_access=decision)
+    for denied in (access.WorkOrderAccess(False,frozenset(),True),access.WorkOrderAccess(False,frozenset({81}),False)):
+        assert not access.message_is_accessible(message,allowed,workorder_access=denied)
+    public=access.mask_inaccessible_messages([message],allowed,workorder_access=decision)[0]
+    assert public["sources"]==[markers[2]]
+    assert message["sources"]==sources
+    # An ADMIN role cannot inherit a technician-list capability by having item grants.
+    monkeypatch.setattr(resource,"authorize_workorder_items",AsyncMock())
+    decision=await access.resolve_workorder_access(ADMIN,3,"fixture",sources)
+    assert not access.workorder_sources_accessible(sources,decision)
+
+
+@pytest.mark.parametrize("limit",[0,51,True])
+def test_independent_workorder_list_rejects_invalid_limit(limit):
+    with pytest.raises(HTTPException) as exc:
+        wt.validate_workorder_result("get_my_work_orders",{"limit":limit},tool_payload("get_my_work_orders"),2,3)
+    assert exc.value.status_code==503

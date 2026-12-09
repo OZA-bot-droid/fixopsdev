@@ -43,7 +43,7 @@ def parse_delegation(headers: Mapping[str, str] | None, service_key: str) -> Del
                 return None
             incoming[name] = value
         supplied = incoming.get("x-fixops-mcp-key", "")
-        if (len(service_key.encode("utf-8")) < 43
+        if (service_key.startswith("REPLACE_") or len(service_key.encode("utf-8")) < 43
                 or not hmac.compare_digest(service_key.encode("utf-8"), supplied.encode("utf-8"))):
             return None
         bearer = incoming.get("authorization", "")
