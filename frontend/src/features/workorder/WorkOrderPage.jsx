@@ -1,3 +1,4 @@
+import { useToast } from "../../components/ui/ToastProvider";
 import { staffOperation } from "../member/businessPermissionPolicy.mjs";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -29,6 +30,7 @@ export default function WorkOrderPage() {
 }
 
 function WorkOrderContent({ base }) {
+  const { notify } = useToast();
   const navigate = useNavigate();
 
   const resident = useResidentScope(base);
@@ -159,6 +161,9 @@ function WorkOrderContent({ base }) {
           onSuccess={(result) => {
             setCreate(null);
             setRevision((r) => r + 1);
+            // Report creation and technician self-assignment already have inbox events.
+            // Keep navigation as the immediate acknowledgement for these cases.
+            if (create === "newWork" && ctx.role !== "TECHNICIAN") notify("작업지시를 등록했습니다.", { tone: "success" });
             open(create === "newReport" ? "report" : "order", result.id);
           }}
         />
