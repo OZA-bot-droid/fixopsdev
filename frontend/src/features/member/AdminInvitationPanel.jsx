@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {Alert,Button,Card,Field,Modal} from "../../components/ui";
 import {explainError} from "../../api/errors";
 import * as api from "./organizationApi";
-import PermissionMatrix from "./PermissionMatrix";
+import PermissionMatrix from "./PermissionMatrix.jsx";
 export default function AdminInvitationPanel({orgId,kind,complexes=[]}){
  const [email,setEmail]=useState(""),[ids,setIds]=useState([]),[rows,setRows]=useState([]),[page,setPage]=useState(0),[rev,setRev]=useState(0),[catalog,setCatalog]=useState(null),[edit,setEdit]=useState(null),[draft,setDraft]=useState({}),[token,setToken]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[loading,setLoading]=useState(true);
  const [lifecycle,setLifecycle]=useState(null);
