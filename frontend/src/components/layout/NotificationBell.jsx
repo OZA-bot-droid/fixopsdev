@@ -7,7 +7,7 @@ import { getGeneration, getSnapshot } from "../../api/authSession";
 import { explainError } from "../../api/errors";
 import { notificationCount, notificationList, notificationRead, notificationReadAll } from "../../api/notificationApi";
 import { waitForNotificationChange } from "../../api/notificationSignal";
-import { canShowNotifications, eventTitle, runNotificationLoop } from "../../api/notificationPolicy.mjs";
+import { canShowNotifications, eventTitle, runNotificationLoop, reconcileNotificationToasts } from "../../api/notificationPolicy.mjs";
 import { workOrderLink } from "../../api/notificationHistory.mjs";
 export default function NotificationBell(props){
   if(!canShowNotifications(props))return null;
@@ -41,13 +41,9 @@ function ScopedBell({organizationId,complexId,role}){
         // Reconcile the newest persisted notifications even if unread count is unchanged.
         const page=await notificationList(organizationId,complexId,signal);
         if(signal.aborted||generation!==getGeneration()||getSnapshot().status!=="authenticated")return count;
-        const previous=notificationBaseline.current;
-        const newest=page.items[0]?.id;
-        if(previous!==null){
-          const fresh=page.items.filter(row=>row.read_at==null&&BigInt(row.id)>previous).reverse();
-          for(const row of fresh.slice(-3))notify(`${eventTitle(row.event_type)} · 업무 #${row.resource_id}`,{tone:"info"});
-        }
-        if(previous===null|| (newest&&BigInt(newest)>previous))notificationBaseline.current=newest?BigInt(newest):0n;
+        const {cursor,fresh}=reconcileNotificationToasts(notificationBaseline.current,page.items);
+        notificationBaseline.current=cursor;
+        for(const row of fresh)notify(`${eventTitle(row.event_type)} · 업무 #${row.resource_id}`,{tone:"info"});
         return count;
       },wait:waitForNotificationChange,
       onCount:value=>{setCount(value);setConnectionError("");setRevision(v=>v+1);},
