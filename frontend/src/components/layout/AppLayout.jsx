@@ -28,8 +28,8 @@ const roleLabels = {
 const titles = {
   "/member/applications": "내 신청 내역",
   "/member": "내 대시보드",
-  "/organizations/apply": "서비스 도입 신청",
-  "/organizations/join": "조직 가입·초대 수락",
+  "/organizations/apply": "새로운 조직 개설",
+  "/organizations/join": "기존 조직 초대 수락",
   "/platform/organizations": "조직 승인 관리",
   "/members/manage": "구성원 관리",
   "/members/permissions": "권한 관리",
