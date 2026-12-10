@@ -36,7 +36,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
     listLocations(organizationId, complexId, controller.signal).then(data => {
       if (!controller.signal.aborted) {
         setItems(data);
-        setSelectedId(old => data.some(x => String(x.id) === String(old)) ? old : data[0]?.id ?? null);
+        setSelectedId(old => data.some(x => String(x.id) === String(old)) ? old : data.find(x => x.parentId == null)?.id ?? null);
       }
     }).catch(e => {
       if (!controller.signal.aborted) { setItems([]); setError(explainError(e)); }
@@ -74,7 +74,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
     }).finally(() => setRootCreating(false));
   }, [kind, writable, organizationId, complexId, complex, loading, error, form, hasBuildingRoot, notify]);
   const selected = items.find(x => String(x.id) === String(selectedId));
-  const parent = selected && items.find(x => x.id === selected.parentId);
+  const parent = selected && items.find(x => String(x.id) === String(selected.parentId));
   const buildings = items.filter(item => item.locationType === "BUILDING");
   const visibleBuildings = buildingStatusFilter === "ALL"
     ? buildings
@@ -86,9 +86,9 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
       : null;
   const activeBuilding = selectedBuilding && visibleBuildings.some(item => String(item.id) === String(selectedBuilding.id))
     ? selectedBuilding
-    : visibleBuildings[0];
+    : null;
   const buildingUnits = activeBuilding
-    ? items.filter(item => item.parentId === activeBuilding.id && item.locationType === "UNIT")
+    ? items.filter(item => String(item.parentId) === String(activeBuilding.id) && item.locationType === "UNIT")
       .sort((a, b) => displayLocationName(a).localeCompare(displayLocationName(b), "ko", { numeric: true }))
     : [];
   const buildingCount = buildings.length;
@@ -108,7 +108,7 @@ function Workspace({ organizationId, complexId, kind, role, writable, assetWrita
     setBuildingStatusFilter(status);
     const nextVisible = status === "ALL" ? buildings : buildings.filter(item => item.status === status);
     if (selectedBuilding && !nextVisible.some(item => String(item.id) === String(selectedBuilding.id))) {
-      setSelectedId(nextVisible[0]?.id ?? items.find(item => item.locationType === "COMPLEX" && item.parentId == null)?.id ?? null);
+      setSelectedId(items.find(item => item.locationType === "COMPLEX" && item.parentId == null)?.id ?? null);
     }
   }
   function openAssetHistory(assetId) {
