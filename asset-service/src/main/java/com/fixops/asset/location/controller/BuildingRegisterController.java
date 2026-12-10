@@ -19,8 +19,11 @@ public class BuildingRegisterController {
                                  @NotNull BuildingRegisterClient.Parcel parcel){}
     public record CommitRequest(@NotNull @Positive Long organizationId,@NotNull @Positive Long complexId,
                                 @NotNull @Positive Long rootId,@NotNull BuildingRegisterClient.Parcel parcel,
-                                @NotEmpty @Size(max=10000) List<@NotBlank @Size(max=100) String> selectedIds,
-                                @NotNull Boolean confirmedParcel){}
+                                @NotNull @Size(max=10000) List<@NotBlank @Size(max=100) String> selectedIds,
+                                @NotNull Boolean confirmedParcel,
+                                @Size(max=10000) List<@Valid BuildingUnitImportService.ReviewDecision> reviews){
+        public CommitRequest(Long organizationId,Long complexId,Long rootId,BuildingRegisterClient.Parcel parcel,List<String> selectedIds,Boolean confirmedParcel){this(organizationId,complexId,rootId,parcel,selectedIds,confirmedParcel,List.of());}
+    }
     @PostMapping("/preview")
     public BuildingUnitImportService.Preview preview(@RequestHeader(value="Authorization",required=false) String bearer,@Valid @RequestBody PreviewRequest req){
         auth.requireLocationWrite(bearer,req.organizationId(),req.complexId());
@@ -30,6 +33,6 @@ public class BuildingRegisterController {
     public BuildingUnitImportService.Result commit(@RequestHeader(value="Authorization",required=false) String bearer,@Valid @RequestBody CommitRequest req){
         auth.requireLocationWrite(bearer,req.organizationId(),req.complexId());
         if(!Boolean.TRUE.equals(req.confirmedParcel()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_INPUT");
-        return service.commit(req.organizationId(),req.complexId(),req.rootId(),req.parcel(),req.selectedIds());
+        return service.commit(req.organizationId(),req.complexId(),req.rootId(),req.parcel(),req.selectedIds(),req.reviews()==null?List.of():req.reviews());
     }
 }
