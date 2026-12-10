@@ -8,11 +8,13 @@ import { explainError } from "../../api/errors";
 import { notificationCount, notificationList, notificationRead, notificationReadAll } from "../../api/notificationApi";
 import { waitForNotificationChange } from "../../api/notificationSignal";
 import { canShowNotifications, eventTitle, runNotificationLoop, reconcileNotificationToasts } from "../../api/notificationPolicy.mjs";
+import { claimNotificationToast, notificationToastScope, browserToastStorage } from "../../api/notificationToastTabs.mjs";
 import { workOrderLink } from "../../api/notificationHistory.mjs";
 export default function NotificationBell(props){
   if(!canShowNotifications(props))return null;
   const {user,organizationId,membershipId,role,kind,complexId}=props;
-  return <ScopedBell key={JSON.stringify([user.id,user.accountType ?? "PERSONAL",user.occupancyVersion ?? null,user.householdScope?.locationId ?? null,organizationId,membershipId,role,kind,complexId])} organizationId={organizationId} complexId={complexId} role={role}/>;
+  const scope=notificationToastScope(props);
+  return <ScopedBell key={scope} toastScope={scope} organizationId={organizationId} complexId={complexId} role={role}/>;
 }
 function displayDate(value){
   if(value==null)return "—";
@@ -20,7 +22,7 @@ function displayDate(value){
   return Number.isNaN(date.getTime())?"—":date.toLocaleString("ko-KR");
 }
 const empty=()=>({items:[],nextCursor:null,loading:true,error:""});
-function ScopedBell({organizationId,complexId,role}){
+function ScopedBell({organizationId,complexId,role,toastScope}){
   const navigate=useNavigate();
   const {notify}=useToast();
   const notificationBaseline=useRef(null);
@@ -46,14 +48,18 @@ function ScopedBell({organizationId,complexId,role}){
         const {cursor,fresh}=reconcileNotificationToasts(notificationBaseline.current,page.items);
         notificationBaseline.current=cursor;
         lastCount.current=count;
-        for(const row of fresh)notify(`${eventTitle(row.event_type)} · 업무 #${row.resource_id}`,{tone:"info"});
+        const current=()=>!signal.aborted&&generation===getGeneration()&&getSnapshot().status==="authenticated";
+        for(const row of fresh){
+          const claimed=await claimNotificationToast({scope:toastScope,id:row.id,current,locks:globalThis.navigator?.locks,storage:browserToastStorage()});
+          if(claimed&&current())notify(`${eventTitle(row.event_type)} · 업무 #${row.resource_id}`,{tone:"info"});
+        }
         return count;
       },wait:waitForNotificationChange,
       onCount:(value,{reconcile})=>{setCount(value);setConnectionError("");if(reconcile||lastRenderedCount.current!==value)setRevision(v=>v+1);lastRenderedCount.current=value;},
       onError:error=>{setCount(null);setConnectionError(explainError(error));}
     });
     return ()=>controller.abort();
-  },[organizationId,complexId,restart,notify]);
+  },[organizationId,complexId,restart,notify,toastScope]);
   useEffect(()=>{
     if(!open||busy)return;
     const controller=new AbortController(), generation=getGeneration();listRequest.current=controller;
