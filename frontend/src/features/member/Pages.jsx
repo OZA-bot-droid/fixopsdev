@@ -176,14 +176,18 @@ export function LoginPage() {
   );
 }
 export function SignupPage() {
-  const initialIntent = onboardingIntent(useLocation().search);
-  const [intent, setIntent] = useState(initialIntent);
+  const { search } = useLocation();
+  const navigate = useNavigate();
+  const { user, loggedIn } = useAuth();
+  const intent = onboardingIntent(search);
+  const setIntent = value => navigate("/signup" + onboardingQuery(value), { replace: true });
   const [email, setEmail] = useState(""),
     [name, setName] = useState(""),
     [password, setPassword] = useState(""),
     [msg, setMsg] = useState(""),
     [error, setError] = useState(""),
     [pending, setPending] = useState(false);
+  if (loggedIn && user) return <Navigate to={onboardingDestination(user, intent)} replace />;
   return (
     <AuthShell title="FixOps 시작하기" description="이용 목적을 선택하고 개인 계정을 만들어 주세요.">
       <form
@@ -269,7 +273,7 @@ export function SignupPage() {
           계정 생성 후 로그인하여 이메일 인증을 완료해 주세요.
         </p>
         {error && <Alert tone="error">{error}</Alert>}
-        {msg && <Alert tone="success">{msg}</Alert>}
+        {msg && <><Alert tone="success">{msg}</Alert><LinkButton to={"/login" + onboardingQuery(intent)} variant="primary" fullWidth>로그인 및 계속</LinkButton></>}
         <Button type="submit" className="mt-4 w-full" disabled={pending || !intent || Boolean(msg)}>
           {pending ? "처리 중…" : "계정 만들기"}
         </Button>
@@ -310,7 +314,7 @@ export function HouseholdActivationPage() {
       {error&&<Alert tone="error">{error}</Alert>}
       <Button type="submit" disabled={busy}>세대 계정 활성화</Button>
     </form>}
-    <Link to="/login" className="mt-6 inline-block text-sm text-fixops-primary">로그인으로 돌아가기</Link>
+    <Link to="/login?account=household" className="mt-6 inline-block text-sm text-fixops-primary">세대 계정 로그인으로 돌아가기</Link>
   </AuthShell>;
 }
 export function EmailFindPage() {
