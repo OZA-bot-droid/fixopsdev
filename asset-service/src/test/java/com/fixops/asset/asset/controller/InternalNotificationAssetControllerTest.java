@@ -22,18 +22,18 @@ class InternalNotificationAssetControllerTest {
         return a;
     }
     @Test void exactComplexAndLocationVerified(){
-        when(assets.findByIdAndOrganizationIdAndComplexId(1L,2L,3L)).thenReturn(Optional.of(asset(3L)));
+        when(assets.findByIdAndOrganizationIdAndComplexId(1L,2L,3L)).thenAnswer(invocation->Optional.of(asset(3L)));
         assertEquals(new InternalNotificationAssetController.Verified(1L,2L,3L,4L),
             api.check("Bearer "+KEY,new InternalNotificationAssetController.Check(1L,2L,3L,4L)));
     }
     @Test void nullComplexIsExactFactoryScopeNotWildcard(){
-        when(assets.findByIdAndOrganizationIdAndComplexIdIsNull(1L,2L)).thenReturn(Optional.of(asset(null)));
+        when(assets.findByIdAndOrganizationIdAndComplexIdIsNull(1L,2L)).thenAnswer(invocation->Optional.of(asset(null)));
         assertEquals(new InternalNotificationAssetController.Verified(1L,2L,null,4L),
             api.check("Bearer "+KEY,new InternalNotificationAssetController.Check(1L,2L,null,4L)));
         verify(assets,never()).findByIdAndOrganizationIdAndComplexId(any(),any(),any());
     }
     @Test void wrongLocationOrForeignOrganizationNotFound(){
-        when(assets.findByIdAndOrganizationIdAndComplexId(1L,2L,3L)).thenReturn(Optional.of(asset(3L)));
+        when(assets.findByIdAndOrganizationIdAndComplexId(1L,2L,3L)).thenAnswer(invocation->Optional.of(asset(3L)));
         assertEquals(404,assertThrows(ResponseStatusException.class,()->api.check("Bearer "+KEY,
             new InternalNotificationAssetController.Check(1L,2L,3L,5L))).getStatusCode().value());
         when(assets.findByIdAndOrganizationIdAndComplexId(1L,9L,3L)).thenReturn(Optional.empty());
