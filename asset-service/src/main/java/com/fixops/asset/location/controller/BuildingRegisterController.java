@@ -2,6 +2,7 @@ package com.fixops.asset.location.controller;
 
 import com.fixops.asset.common.security.AssetAuthorization;
 import com.fixops.asset.location.service.*;
+import com.fixops.asset.location.service.BuildingUnitImportService.ReviewDecision;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.web.bind.annotation.*;
@@ -21,7 +22,7 @@ public class BuildingRegisterController {
                                 @NotNull @Positive Long rootId,@NotNull BuildingRegisterClient.Parcel parcel,
                                 @NotNull @Size(max=10000) List<@NotBlank @Size(max=100) String> selectedIds,
                                 @NotNull Boolean confirmedParcel,
-                                @Size(max=10000) List<@Valid BuildingUnitImportService.ReviewDecision> reviews){
+                                @Size(max=10000) List<@Valid ReviewDecision> reviews){
         public CommitRequest(Long organizationId,Long complexId,Long rootId,BuildingRegisterClient.Parcel parcel,List<String> selectedIds,Boolean confirmedParcel){this(organizationId,complexId,rootId,parcel,selectedIds,confirmedParcel,List.of());}
     }
     @PostMapping("/preview")
