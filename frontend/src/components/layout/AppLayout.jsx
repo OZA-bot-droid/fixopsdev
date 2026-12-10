@@ -14,7 +14,6 @@ import { useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../features/member/AuthProvider";
 import { useOrganization } from "../../features/member/OrganizationProvider";
-import OrganizationSelector from "./OrganizationSelector";
 import ComplexSelector from "./ComplexSelector";
 import { ContextIcon } from "./ContextSelector";
 import Sidebar from "./Sidebar";
@@ -67,8 +66,10 @@ function LayoutContent() {
     activeComplexId,
     activeOrganizationKind,
     activeOrganizationName,
+    memberships,
     complexes, adminKind, hasAdminPermission, adminPermissionsLoading, adminPermissionsError,
   } = useOrganization();
+  const breadcrumbOrganization = user?.platformAdmin === true ? "FixOps" : memberships?.length > 1 ? "조직 소속 확인 필요" : activeOrganizationName?.trim() || "FixOps";
   const notificationProps = {user,organizationId:activeOrganizationId,membershipId:activeMembershipId,role:activeRole,kind:activeOrganizationKind,complexId:activeComplexId,adminKind,hasAdminPermission,adminPermissionsLoading,adminPermissionsError};
   const toastScope = toastProviderScope({...notificationProps,notificationAllowed:canShowNotifications(notificationProps)});
   const visibleNav = nav.filter((item) => item.buildingManagement ? allowsBuildingOnboarding({activeRole,activeOrganizationId,activeOrganizationKind,adminKind,adminPermissionsLoading,adminPermissionsError},eligible,"manage") :
@@ -120,16 +121,13 @@ function LayoutContent() {
             </button>
 
             <p className="min-w-0 break-words text-sm text-fixops-muted">
-              FixOps <span className="mx-2">/</span> {title}
+              <span className="font-medium text-fixops-text">{breadcrumbOrganization}</span> <span className="mx-2">/</span> {title}
             </p>
             <NotificationBell {...notificationProps} />
           </div>
           <div className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center xl:justify-end">
-            {isHousehold(user) ? <div className="flex flex-wrap gap-2 text-sm" aria-label="고정 세대 소속"><span className="rounded-lg border border-fixops-border px-3 py-2">{activeOrganizationName || "소속 조직"}</span><span className="rounded-lg border border-fixops-border px-3 py-2">{complexes[0]?.name || "소속 단지"}</span></div> : user?.platformAdmin !== true && (
-              <>
-                <OrganizationSelector />
-                <ComplexSelector />
-              </>
+            {isHousehold(user) ? <div className="flex flex-wrap gap-2 text-sm" aria-label="고정 세대 소속"><span className="rounded-lg border border-fixops-border px-3 py-2">{complexes[0]?.name || "소속 단지"}</span></div> : user?.platformAdmin !== true && (
+              <ComplexSelector />
             )}
             <span className="inline-flex min-h-9 shrink-0 items-center gap-2 self-start rounded-full bg-fixops-background px-3 py-2 text-[13px] font-semibold sm:self-auto">
               <ContextIcon
