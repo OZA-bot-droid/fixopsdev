@@ -22,6 +22,28 @@ public class NotificationEventConsumer {
     @RabbitListener(queues=NotificationMessagingTopology.INBOX,autoStartup="${FIXOPS_NOTIFICATION_CONSUMER_ENABLED:false}")
     public void receive(Message message,Channel channel) throws IOException {
         long tag=message.getMessageProperties().getDeliveryTag();
+        // V4 is recognized and validated but no candidate type is admitted yet.
+        // Legacy ingress must never see a V4 event.
+        if(message.getBody().length<=16384&&"application/json".equals(message.getMessageProperties().getContentType())){
+            boolean v4=false;
+            String reason=null;
+            int v4Attempt=0;
+            try{
+                var node=json.readTree(message.getBody());
+                v4=NotificationEventV4Decoder.isV4(node);
+                if(v4){
+                    NotificationEventV4Decoder.decode(node,message);
+                    v4Attempt=NotificationRetryPublisher.attempt(message);
+                    reason="UNSUPPORTED_V4_EVENT";
+                }
+            }catch(Exception invalid){
+                if(v4)reason="INVALID_EVENT";
+            }
+            if(v4){
+                transfer(message,channel,tag,v4Attempt,reason,false);
+                return;
+            }
+        }
         final NotificationIngressService.Event event;
         final int attempt;
         try{
