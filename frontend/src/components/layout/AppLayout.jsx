@@ -3,6 +3,7 @@ import { memberRouteAllowed } from "../../features/member/memberManagementPolicy
 import { canAccessAI } from "../../features/ai/aiPermissionPolicy.mjs";
 import { canAccessInventory } from "../../features/inventory/inventoryPermissionPolicy.mjs";
 import NotificationBell from "./NotificationBell";
+import { canShowNotifications, toastProviderScope } from "../../api/notificationPolicy.mjs";
 import { ToastProvider } from "../ui/ToastProvider";
 import { canSeeNavigation, isHousehold } from "../../features/member/onboardingPolicy";
 import {
@@ -68,6 +69,8 @@ function LayoutContent() {
     activeOrganizationName,
     complexes, adminKind, hasAdminPermission, adminPermissionsLoading, adminPermissionsError,
   } = useOrganization();
+  const notificationProps = {user,organizationId:activeOrganizationId,membershipId:activeMembershipId,role:activeRole,kind:activeOrganizationKind,complexId:activeComplexId,adminKind,hasAdminPermission,adminPermissionsLoading,adminPermissionsError};
+  const toastScope = toastProviderScope({...notificationProps,notificationAllowed:canShowNotifications(notificationProps)});
   const visibleNav = nav.filter((item) => item.buildingManagement ? allowsBuildingOnboarding({activeRole,activeOrganizationId,activeOrganizationKind,adminKind,adminPermissionsLoading,adminPermissionsError},eligible,"manage") :
     allowsBusinessRoute({activeRole,activeOrganizationId,activeOrganizationKind,activeComplexId,adminKind,hasAdminPermission,adminPermissionsLoading,adminPermissionsError},item.url) &&
     memberRouteAllowed({activeRole,activeOrganizationId,activeOrganizationKind,adminKind,hasAdminPermission,adminPermissionsLoading,adminPermissionsError},item.url) &&
@@ -80,7 +83,7 @@ function LayoutContent() {
     ),
   );
   return (
-    <ToastProvider key={`${user?.id ?? "none"}:${user?.accountType ?? "PERSONAL"}:${user?.occupancyVersion ?? "none"}:${activeOrganizationId ?? "none"}:${activeMembershipId ?? "none"}:${activeRole ?? "none"}:${activeComplexId ?? "none"}`}>
+    <ToastProvider key={toastScope}>
     <div className="min-h-screen bg-fixops-background text-fixops-text">
       <button
         type="button"
@@ -119,14 +122,7 @@ function LayoutContent() {
             <p className="min-w-0 break-words text-sm text-fixops-muted">
               FixOps <span className="mx-2">/</span> {title}
             </p>
-            <NotificationBell
-              user={user}
-              organizationId={activeOrganizationId}
-              membershipId={activeMembershipId}
-              role={activeRole}
-              kind={activeOrganizationKind}
-              complexId={activeComplexId}
-            />
+            <NotificationBell {...notificationProps} />
           </div>
           <div className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center xl:justify-end">
             {isHousehold(user) ? <div className="flex flex-wrap gap-2 text-sm" aria-label="고정 세대 소속"><span className="rounded-lg border border-fixops-border px-3 py-2">{activeOrganizationName || "소속 조직"}</span><span className="rounded-lg border border-fixops-border px-3 py-2">{complexes[0]?.name || "소속 단지"}</span></div> : user?.platformAdmin !== true && (

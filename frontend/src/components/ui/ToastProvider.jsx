@@ -36,11 +36,13 @@ function ToastItem({ item, dismiss }) {
 export function ToastProvider({ children }) {
   const [items, setItems] = useState([]);
   const sequence = useRef(0);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const correlation = useRef(null);
   if (!correlation.current) correlation.current = createToastCorrelation();
   const dismiss = useCallback(id => setItems(old => removeToast(old, id)), []);
   const notify = useCallback((message, options = {}) => {
-    if (typeof message !== "string" || !message.trim() || !correlation.current(options.correlationKey)) return;
+    if (!mounted.current || typeof message !== "string" || !message.trim() || !correlation.current(options.correlationKey)) return;
     const candidate = { id: ++sequence.current, message, tone: options.tone, announce: options.announce };
     setItems(old => addToast(old, candidate));
   }, []);
