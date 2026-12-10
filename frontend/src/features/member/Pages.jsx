@@ -73,8 +73,9 @@ function AuthShell({ title, description, children }) {
 }
 export function LoginPage() {
   const { signIn, loggedIn, loading, signingIn, user } = useAuth();
-  const intent = onboardingIntent(useLocation().search);
-  const [mode, setMode] = useState("personal");
+  const { search } = useLocation();
+  const intent = onboardingIntent(search);
+  const [mode, setMode] = useState(() => new URLSearchParams(search).get("account") === "household" ? "household" : "personal");
   const [loginId, setLoginId] = useState("");
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
@@ -184,12 +185,12 @@ export function SignupPage() {
     [error, setError] = useState(""),
     [pending, setPending] = useState(false);
   return (
-    <AuthShell title="FixOps 시작하기" description="조직 운영자 또는 직원·기술자는 개인 계정을, 아파트 입주민은 관리사무소에서 발급한 세대 계정을 이용하세요.">
+    <AuthShell title="FixOps 시작하기" description="이용 목적을 선택하고 개인 계정을 만들어 주세요.">
       <form
         className="grid gap-5"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (!intent || pending) return;
+          if (!intent || pending || msg) return;
           setError("");
           setMsg("");
           setPending(true);
@@ -207,12 +208,35 @@ export function SignupPage() {
           }
         }}
       >
-        <div className="grid gap-3">
-          <LinkButton to="/household/activate" variant="secondary">아파트 입주민 · 세대 계정 활성화</LinkButton>
-          <Button type="button" variant={intent === "organization" || intent === "invitation" ? "primary" : "secondary"} onClick={() => setIntent("organization")}>새로운 조직 개설</Button>
-          <Button type="button" variant={intent === "member" ? "primary" : "secondary"} onClick={() => setIntent("member")}>기존 조직 이용하기</Button>
-          <p className="text-xs text-fixops-muted">{intent === "organization" || intent === "invitation" ? "이메일 인증 후 조직 개설을 신청하거나 플랫폼 개설 초대를 수락하세요." : "조직 관리자에게 받은 초대 코드를 이용하세요."} 이용 목적은 권한을 부여하지 않습니다.</p>
-        </div>
+        <fieldset className="grid gap-3" disabled={pending || Boolean(msg)}>
+          <legend className="mb-3 text-sm font-semibold">어떤 목적으로 이용하시나요?</legend>
+          {[
+            { value: "organization", title: "새로운 조직 개설하기", description: "아파트 또는 공장의 시설관리 조직을 개설하고 대표 관리자로 운영합니다.", requirement: "플랫폼 관리자 승인 필요" },
+            { value: "member", title: "기존 조직에 초대받으셨나요?", description: "위임관리자, 현장 기술자 등 기존 조직의 구성원으로 참여합니다.", requirement: "조직 관리자의 초대 코드 필요" },
+          ].map(option => {
+            const selected = intent === option.value || (option.value === "organization" && intent === "invitation");
+            return (
+              <label key={option.value} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition-colors focus-within:ring-2 focus-within:ring-fixops-primary/30 ${selected ? "border-fixops-primary bg-blue-50" : "border-fixops-border bg-white hover:border-fixops-primary"}`}>
+                <input type="radio" name="signup-purpose" required checked={selected} onChange={() => setIntent(option.value)} className="mt-1 h-4 w-4 shrink-0 accent-fixops-primary" />
+                <span className="grid min-w-0 gap-1">
+                  <span className="text-sm font-semibold">{option.title}</span>
+                  <span className="text-xs leading-5 text-fixops-muted">{option.description}</span>
+                  <span className="text-xs font-medium text-fixops-primary">{option.requirement}</span>
+                </span>
+              </label>
+            );
+          })}
+          {intent === "invitation" && <Alert>플랫폼에서 받은 조직 개설 초대는 이메일 인증 후 조직 개설 화면에서 수락할 수 있습니다.</Alert>}
+          <p className="text-xs text-fixops-muted">이용 목적 선택만으로 조직 권한이 부여되지는 않습니다.</p>
+        </fieldset>
+        <aside className="grid gap-2 rounded-xl border border-fixops-border bg-fixops-background p-4">
+          <p className="text-sm font-semibold">아파트 입주민이신가요?</p>
+          <p className="text-xs leading-5 text-fixops-muted">별도의 회원가입 없이 관리사무소에서 발급받은 세대 계정을 이용하세요.</p>
+          <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs font-semibold text-fixops-primary">
+            <Link to="/login?account=household" className="hover:underline">세대 계정 로그인</Link>
+            <Link to="/household/activate" className="hover:underline">처음 이용 · 세대 계정 활성화</Link>
+          </div>
+        </aside>
         <Field
           label="이메일 주소"
           type="email"
@@ -246,7 +270,7 @@ export function SignupPage() {
         </p>
         {error && <Alert tone="error">{error}</Alert>}
         {msg && <Alert tone="success">{msg}</Alert>}
-        <Button type="submit" className="mt-4 w-full" disabled={pending || !intent}>
+        <Button type="submit" className="mt-4 w-full" disabled={pending || !intent || Boolean(msg)}>
           {pending ? "처리 중…" : "계정 만들기"}
         </Button>
         <p className="text-center text-xs">
