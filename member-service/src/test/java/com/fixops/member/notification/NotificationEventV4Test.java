@@ -46,7 +46,7 @@ class NotificationEventV4Test {
     @Test void validV4CannotReachLegacyIngressOrBeAcknowledgedBeforeDeadTransfer() throws Exception{
         var ingress=mock(NotificationIngressService.class);var retries=mock(NotificationRetryPublisher.class);var channel=mock(Channel.class);
         when(retries.dead(any(),eq(0),eq("UNSUPPORTED_V4_EVENT"))).thenReturn(true);
-        new NotificationEventConsumer(ingress,json,retries).receive(inventory(),channel);
+        new NotificationEventConsumer(ingress,json,retries,new NotificationEventDispatcher(java.util.List.of())).receive(inventory(),channel);
         verifyNoInteractions(ingress);
         var order=inOrder(retries,channel);order.verify(retries).dead(any(),eq(0),eq("UNSUPPORTED_V4_EVENT"));order.verify(channel).basicAck(7,false);
     }
