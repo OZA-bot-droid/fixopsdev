@@ -1,4 +1,5 @@
 import { useToast } from "../../components/ui/ToastProvider";
+import { reportCreatedToastKey } from "../../components/ui/toastCorrelation.mjs";
 import { staffOperation } from "../member/businessPermissionPolicy.mjs";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -161,9 +162,8 @@ function WorkOrderContent({ base }) {
           onSuccess={(result) => {
             setCreate(null);
             setRevision((r) => r + 1);
-            // Report creation and technician self-assignment already have inbox events.
-            // Keep navigation as the immediate acknowledgement for these cases.
-            if (create === "newWork" && ctx.role !== "TECHNICIAN") notify("작업지시를 등록했습니다.", { tone: "success" });
+            if (create === "newReport") notify("고장 신고를 등록했습니다.", { tone: "success", correlationKey: reportCreatedToastKey("WORK_ORDER_REPORTED",result.id) });
+            else if (create === "newWork" && ctx.role !== "TECHNICIAN") notify("작업지시를 등록했습니다.", { tone: "success" });
             open(create === "newReport" ? "report" : "order", result.id);
           }}
         />

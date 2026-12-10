@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { Alert, Button, EmptyState, Modal } from "../ui";
 import { useToast } from "../ui/ToastProvider";
+import { reportCreatedToastKey } from "../ui/toastCorrelation.mjs";
 import { getGeneration, getSnapshot } from "../../api/authSession";
 import { explainError } from "../../api/errors";
 import { notificationCount, notificationList, notificationRead, notificationReadAll } from "../../api/notificationApi";
@@ -51,7 +52,7 @@ function ScopedBell({organizationId,complexId,role,toastScope}){
         const current=()=>!signal.aborted&&generation===getGeneration()&&getSnapshot().status==="authenticated";
         for(const row of fresh){
           const claimed=await claimNotificationToast({scope:toastScope,id:row.id,current,locks:globalThis.navigator?.locks,storage:browserToastStorage()});
-          if(claimed&&current())notify(`${eventTitle(row.event_type)} · 업무 #${row.resource_id}`,{tone:"info"});
+          if(claimed&&current())notify(`${eventTitle(row.event_type)} · 업무 #${row.resource_id}`,{tone:"info",correlationKey:reportCreatedToastKey(row.event_type,row.resource_id)});
         }
         return count;
       },wait:waitForNotificationChange,

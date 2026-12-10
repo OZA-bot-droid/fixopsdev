@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createPortal } from "react-dom";
 import { addToast, removeToast, TOAST_DURATION } from "./toastPolicy.mjs";
 
+import { createToastCorrelation } from "./toastCorrelation.mjs";
+
 const ToastContext = createContext(null);
 const styles = {
   success: ["border-emerald-200 bg-emerald-50 text-emerald-900", "완료", "✓"],
@@ -34,8 +36,11 @@ function ToastItem({ item, dismiss }) {
 export function ToastProvider({ children }) {
   const [items, setItems] = useState([]);
   const sequence = useRef(0);
+  const correlation = useRef(null);
+  if (!correlation.current) correlation.current = createToastCorrelation();
   const dismiss = useCallback(id => setItems(old => removeToast(old, id)), []);
   const notify = useCallback((message, options = {}) => {
+    if (typeof message !== "string" || !message.trim() || !correlation.current(options.correlationKey)) return;
     const candidate = { id: ++sequence.current, message, tone: options.tone, announce: options.announce };
     setItems(old => addToast(old, candidate));
   }, []);
