@@ -40,3 +40,14 @@ test("empty initial snapshot still allows future alerts",()=>{
   assert.equal(initial.cursor,0n);
   assert.deepEqual(reconcileNotificationToasts(initial.cursor,[row]).fresh,[row]);
 });
+
+test("loop requests history reconciliation on signal and every third quiet wait",async()=>{
+  const c=new AbortController(),flags=[],waits=[false,false,false,true,false];
+  await runNotificationLoop({signal:c.signal,current:()=>true,readCount:async(_signal,meta)=>{flags.push(meta.reconcile);return 0;},wait:async()=>waits.shift(),onCount:()=>{if(flags.length===5)c.abort();},onError:()=>assert.fail(),delay:async()=>{}});
+  assert.deepEqual(flags,[true,false,false,true,true]);
+});
+test("loop forces history reconciliation after transient failure",async()=>{
+  const c=new AbortController(),flags=[];let calls=0;
+  await runNotificationLoop({signal:c.signal,current:()=>true,readCount:async(_signal,meta)=>{flags.push(meta.reconcile);if(++calls===2)throw Error("network");return 0;},wait:async()=>false,onCount:()=>{if(calls===3)c.abort();},onError:()=>{},delay:async()=>{}});
+  assert.deepEqual(flags,[true,false,true]);
+});

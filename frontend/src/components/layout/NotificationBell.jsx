@@ -24,6 +24,7 @@ function ScopedBell({organizationId,complexId,role}){
   const navigate=useNavigate();
   const {notify}=useToast();
   const notificationBaseline=useRef(null);
+  const lastCount=useRef(null), lastRenderedCount=useRef(null);
   const [open,setOpen]=useState(false), [count,setCount]=useState(null);
   const [connectionError,setConnectionError]=useState("");
   const [revision,setRevision]=useState(0),[retry,setRetry]=useState(0),[restart,setRestart]=useState(0);
@@ -36,17 +37,19 @@ function ScopedBell({organizationId,complexId,role}){
   useEffect(()=>{
     const controller=new AbortController(), generation=getGeneration();loopRequest.current=controller;
     runNotificationLoop({signal:controller.signal,current:()=>generation===getGeneration()&&getSnapshot().status==="authenticated",
-      readCount:async signal=>{
+      readCount:async (signal,{reconcile})=>{
         const count=await notificationCount(organizationId,complexId,signal);
-        // Reconcile the newest persisted notifications even if unread count is unchanged.
+        // Reconcile on signals, count changes, and periodic fallback even if count stays unchanged.
+        if(!reconcile && notificationBaseline.current!==null && lastCount.current===count)return count;
         const page=await notificationList(organizationId,complexId,signal);
         if(signal.aborted||generation!==getGeneration()||getSnapshot().status!=="authenticated")return count;
         const {cursor,fresh}=reconcileNotificationToasts(notificationBaseline.current,page.items);
         notificationBaseline.current=cursor;
+        lastCount.current=count;
         for(const row of fresh)notify(`${eventTitle(row.event_type)} · 업무 #${row.resource_id}`,{tone:"info"});
         return count;
       },wait:waitForNotificationChange,
-      onCount:value=>{setCount(value);setConnectionError("");setRevision(v=>v+1);},
+      onCount:(value,{reconcile})=>{setCount(value);setConnectionError("");if(reconcile||lastRenderedCount.current!==value)setRevision(v=>v+1);lastRenderedCount.current=value;},
       onError:error=>{setCount(null);setConnectionError(explainError(error));}
     });
     return ()=>controller.abort();

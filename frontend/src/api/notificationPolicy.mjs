@@ -47,21 +47,25 @@ export function abortableDelay(ms, signal) {
 }
 // One sequential loop; reconcile after both changed=true and changed=false.
 export async function runNotificationLoop({signal, current, readCount, wait, onCount, onError, delay=abortableDelay}) {
-  let failures=0;
+  let failures=0, changed=true, quietCycles=0;
   const alive=()=>!signal.aborted && current();
   while(alive()) {
     try {
-      const count=await readCount(signal);
+      const reconcile=changed || quietCycles>=3;
+      const count=await readCount(signal,{reconcile});
+      if(reconcile)quietCycles=0;
       if(!alive())return;
-      onCount(count);
+      onCount(count,{reconcile});
       if(!alive())return;
-      await wait(signal);
+      changed=await wait(signal);
+      if(!changed)quietCycles++;
       if(!alive())return;
       failures=0;
       // Avoid hot looping on bursts or unusually fast wait responses.
       await delay(2000,signal);
     } catch(error) {
       if(!alive())return;
+      changed=true;
       onError(error);
       if(error?.message==="AUTH_STATE_CHANGED")return;
       await delay(retryDelay(error,++failures),signal);
