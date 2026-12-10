@@ -229,3 +229,15 @@ a {
 @media (max-width: 639px) {
   input.fixops-input-control { font-size: 16px; }
 }
+
+/* Toast entrance: short vertical motion, independent of viewport positioning. */
+@keyframes fixops-toast-enter {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.fixops-toast-item {
+  animation: fixops-toast-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fixops-toast-item { animation: none; }
+}
