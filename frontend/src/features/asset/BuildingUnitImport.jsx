@@ -116,16 +116,18 @@ export default function BuildingUnitImport({organizationId,complexId,complex,roo
       </div>
       {tab==="review"&&<div className="grid gap-2 rounded-xl border border-fixops-border p-3">
         <Alert>실제 용도를 확인한 항목만 분류하세요. 비주거 후보는 공용 위치 또는 제외로 처리할 수 있습니다. 제외 결정은 이번 등록에만 적용됩니다.</Alert>
-        {!preview.excludedUnits?.length&&<p>검토할 항목이 없습니다.</p>}
-        {(preview.excludedUnits??[]).slice(excludedPage*50,(excludedPage+1)*50).map(x=><div key={x.recordId} className="grid gap-2 border-t py-2 sm:grid-cols-2">
-          <div><strong>{x.buildingName||"단일동"} · {x.unitName||"호명 없음"}</strong><p className="text-sm text-fixops-muted">{x.buildingLabel} — {x.reason}</p></div>
-          <Field label="검토 결과" as="select" disabled={busy} value={reviewChoices[x.recordId]||""} onChange={e=>{setReviewChoices(old=>({...old,[x.recordId]:e.target.value}));setConfirmed(false);}}>
-            <option value="">검토 보류</option>
-            {x.classification==="REVIEW_REQUIRED"&&x.unitName&&<option value="UNIT">주거 세대로 등록</option>}
-            <option value="COMMON_AREA">공용 위치로 등록 (단지 루트)</option>
-            <option value="EXCLUDE">등록 제외</option>
-          </Field>
-        </div>)}
+        <div className="max-h-[420px] overflow-y-auto rounded-lg border border-fixops-border" aria-label="제외 및 검토 필요 항목 목록">
+          {!preview.excludedUnits?.length&&<p className="p-4 text-sm text-fixops-muted">검토할 항목이 없습니다.</p>}
+          {(preview.excludedUnits??[]).slice(excludedPage*50,(excludedPage+1)*50).map(x=><div key={x.recordId} className="grid gap-2 border-b border-fixops-border p-3 last:border-b-0 sm:grid-cols-2">
+            <div><strong>{x.buildingName||"단일동"} · {x.unitName||"호명 없음"}</strong><p className="text-sm text-fixops-muted">{x.buildingLabel} — {x.reason}</p></div>
+            <Field label="검토 결과" as="select" disabled={busy} value={reviewChoices[x.recordId]||""} onChange={e=>{setReviewChoices(old=>({...old,[x.recordId]:e.target.value}));setConfirmed(false);}}>
+              <option value="">검토 보류</option>
+              {x.classification==="REVIEW_REQUIRED"&&x.unitName&&<option value="UNIT">주거 세대로 등록</option>}
+              <option value="COMMON_AREA">공용 위치로 등록 (단지 루트)</option>
+              <option value="EXCLUDE">등록 제외</option>
+            </Field>
+          </div>)}
+        </div>
         <div className="flex items-center gap-3"><Button type="button" variant="secondary" disabled={busy||excludedPage===0} onClick={()=>setExcludedPage(v=>v-1)}>이전</Button><span>{excludedPage+1} 페이지</span><Button type="button" variant="secondary" disabled={busy||(excludedPage+1)*50>=(preview.excludedUnits?.length??0)} onClick={()=>setExcludedPage(v=>v+1)}>다음</Button></div>
       </div>}
       {tab==="summary"&&<div className="grid gap-2 rounded-xl border border-fixops-border p-3 text-sm">
