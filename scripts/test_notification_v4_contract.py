@@ -44,6 +44,14 @@ class ContractTest(unittest.TestCase):
             self.assertTrue(valid_route(fixture(r), r["routingKey"]))
             self.assertFalse(valid_route(fixture(r), "workorder.reported"))
 
+    def test_candidate_java_routes_match_registry(self):
+        import re
+        java = (ROOT / "member-service/src/main/java/com/fixops/member/notification/NotificationMessagingTopology.java").read_text()
+        block = re.search(r"V4_CANDIDATE_ROUTES\s*=\s*List\.of\((.*?)\);", java, re.S)
+        self.assertIsNotNone(block)
+        self.assertEqual(sorted(re.findall(r'"([^"]+)"', block.group(1))),
+                         sorted(r["routingKey"] for r in REGISTRY["routes"]))
+
     def test_invalid_envelopes(self):
         for r in REGISTRY["routes"]:
             base = fixture(r)
